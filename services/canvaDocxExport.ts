@@ -142,7 +142,14 @@ const textBoxXml = (node: PositionedTextNode, index: number, includeShapeType: b
   const y = pxToPtY(node.absoluteY + textboxNodeYOffsetPx(node, profile), pageHeight, profile);
   const width = pxWidthToPt(node.width, pageWidth, profile);
   const height = pxHeightToPt(textboxHeightPx(node, profile), pageHeight, profile);
-  const paragraphAlign = node.align === 'justify' ? 'both' : node.align;
+  // `justify` NAO vira `both`. O motor entrega o texto ja quebrado linha a linha, e o
+  // textRuns abaixo emite um <w:r> por linha separado por <w:br/> dentro de um unico <w:p>.
+  // Com w:jc="both" o Word estica toda linha terminada em quebra manual — ou seja, todas
+  // menos a ultima — abrindo buracos entre as palavras. Nenhum outro render faz isso: o
+  // Konva recebe o mesmo texto pre-quebrado e marca cada linha como lastInParagraph (o que
+  // torna o justify dele um no-op), e o PDF do servidor (pdfmake) nunca pede justificado.
+  // Mapear para `left` deixa o DOCX igual ao PDF/PNG que o usuario baixa no mesmo clique.
+  const paragraphAlign = node.align === 'justify' ? 'left' : node.align;
   const verticalAnchor = node.verticalAlign === 'middle'
     ? 'middle'
     : node.verticalAlign === 'bottom'

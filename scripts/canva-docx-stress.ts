@@ -247,6 +247,10 @@ const validateDocxPackage = async (documentModel: CanvasDocument, blob: Blob, la
   assert(appXml.includes(`<Pages>${documentModel.pages.length}</Pages>`), `${label}: contador de paginas do app.xml divergente.`);
   assert(shapes.size === textNodes.length, `${label}: quantidade de textboxes divergente (${shapes.size}/${textNodes.length}).`);
   assert(!/NaN|Infinity|undefined|nullpt/.test(documentXml), `${label}: XML contem valor numerico invalido.`);
+  // O texto chega pre-quebrado e cada linha vira um <w:r> com <w:br/> dentro de um unico
+  // <w:p>: com w:jc="both" o Word estica toda linha terminada em quebra manual. Nenhum
+  // textbox do pacote pode pedir justificado, em nenhum no.
+  assert(!documentXml.includes('w:jc w:val="both"'), `${label}: DOCX pede justificado (w:jc="both"), o que faz o Word abrir buracos entre as palavras.`);
 
   for (const source of DOCX_FONT_SOURCES) {
     const fontPath = `word/fonts/${source.targetFileName}`;
@@ -284,7 +288,10 @@ const validateDocxPackage = async (documentModel: CanvasDocument, blob: Blob, la
     const expectedWidth = pxWidthToPt(node.width, node.pageWidth, profile);
     const expectedHeight = pxHeightToPt(textboxHeightPx(node, profile), node.pageHeight, profile);
     const expectedAnchor = node.verticalAlign === 'middle' ? 'middle' : node.verticalAlign === 'bottom' ? 'bottom' : 'top';
-    const expectedAlign = node.align === 'justify' ? 'both' : node.align;
+    // Intencao, nao espelho da producao: um no `justify` tem de sair `left` no DOCX, igual
+    // ao PDF/PNG que o usuario baixa. Repetir aqui a expressao de canvaDocxExport faria o
+    // teste concordar com qualquer coisa que a producao decidisse emitir.
+    const expectedAlign = node.align === 'justify' ? 'left' : node.align;
     const expectedLetterSpacing = letterSpacingPxToTwips(node.letterSpacing || 0, profile);
 
     assert(isAlmost(x, expectedX), `${label}: x divergente em ${shapeId} (${x}/${expectedX}).`);
@@ -360,6 +367,7 @@ let maxVisualDocxBytes = 0;
 let qrDocs = 0;
 let middleAlignedTexts = 0;
 let letterSpacedTexts = 0;
+let justifiedTexts = 0;
 
 for (let index = 0; index < DOCS_TO_TEST; index++) {
   const resume = resumeFor(index);
@@ -380,10 +388,14 @@ for (let index = 0; index < DOCS_TO_TEST; index++) {
   if (diagnostics.assets.qrCount > 0) qrDocs++;
   middleAlignedTexts += textNodes.filter(node => node.verticalAlign === 'middle').length;
   letterSpacedTexts += textNodes.filter(node => (node.letterSpacing || 0) !== 0).length;
+  justifiedTexts += textNodes.filter(node => node.align === 'justify').length;
 }
 
 assert(middleAlignedTexts > 0, 'Stress precisa cobrir textos com verticalAlign middle.');
 assert(letterSpacedTexts > 0, 'Stress precisa cobrir textos com letterSpacing.');
+// Sem isso a assercao de alinhamento acima passa de graca em qualquer fixture que nao
+// tenha resumo nem descricao — exatamente o tipo de teste que so concorda consigo mesmo.
+assert(justifiedTexts > 0, 'Stress precisa cobrir textos com align justify (resumo/descricao).');
 
 console.log(JSON.stringify({
   docsTestados: DOCS_TO_TEST,
@@ -393,6 +405,7 @@ console.log(JSON.stringify({
   curriculosComQr: qrDocs,
   textosComAlinhamentoVertical: middleAlignedTexts,
   textosComLetterSpacing: letterSpacedTexts,
+  textosJustificados: justifiedTexts,
   maiorDocxBytes: maxDocxBytes,
   maiorDocxVisualBytes: maxVisualDocxBytes,
   docxVisuaisValidados: DOCS_TO_TEST,
