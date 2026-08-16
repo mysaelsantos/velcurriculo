@@ -3,7 +3,6 @@ import { resolve } from 'node:path';
 import {
   buildCanvasDocument,
   hydrateCanvasDocumentAssets,
-  measureCanvasText,
   type CanvasDocument,
   type CanvasNode,
   type CanvasTextNode,
@@ -48,17 +47,12 @@ const xDaLinha = (node: CanvasTextNode, x: number) => {
   return x;
 };
 
-/**
- * Justificado: o Konva distribui o espaco extra entre as palavras. Aqui isso vira
- * `textLength` na linha, que produz o mesmo efeito no SVG. A ultima linha nunca e esticada.
- */
-const atributosDeJustificado = (node: CanvasTextNode, linha: string, ehUltima: boolean) => {
-  if (node.align !== 'justify' || ehUltima || !linha.trim() || !linha.includes(' ')) return '';
-  const medida = measureCanvasText(linha, node.fontSize, node.fontWeight, node.fontFamily, node.letterSpacing || 0);
-  if (medida >= node.width || medida < node.width * 0.5) return '';
-  return ` textLength="${node.width.toFixed(2)}" lengthAdjust="spacing"`;
-};
-
+// A galeria nao estica linha justificada, porque o export tambem nao estica. O motor
+// entrega o texto ja quebrado, e o Konva so distribui espaco extra em linha que NAO
+// termina paragrafo (`lastInParagraph`) — como cada linha chega separada por \n, todas
+// terminam paragrafo e o justify vira no-op no PNG/PDF baixado. O pdfmake do servidor
+// nunca pede justificado. Esticar aqui faria a galeria mostrar algo que nenhum arquivo
+// entregue ao usuario tem.
 const textoSvg = (node: CanvasTextNode, x: number, y: number) => {
   const linhas = node.layout?.lines?.length ? node.layout.lines : String(node.text || '').split('\n');
   const alturaLinha = node.fontSize * node.lineHeight;
@@ -68,11 +62,10 @@ const textoSvg = (node: CanvasTextNode, x: number, y: number) => {
 
   return linhas.map((linha, indice) => {
     if (!linha) return '';
-    const ehUltima = indice === linhas.length - 1;
     return `<text x="${xDaLinha(node, x).toFixed(2)}" y="${(baseInicial + indice * alturaLinha).toFixed(2)}"`
       + ` font-family="${node.fontFamily}" font-size="${node.fontSize}" font-weight="${node.fontWeight}"`
       + ` fill="${node.fill}" text-anchor="${ancoraDe(node.align)}"${espacamento}`
-      + `${atributosDeJustificado(node, linha, ehUltima)}>${escapar(linha)}</text>`;
+      + `>${escapar(linha)}</text>`;
   }).join('');
 };
 
