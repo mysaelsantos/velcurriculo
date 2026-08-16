@@ -1,0 +1,144 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/**/*.ts": {
+      "maxDuration": 30
+    }
+  },
+  "headers": [
+    {
+      "source": "/",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store, max-age=0"
+        }
+      ]
+    },
+    {
+      "source": "/index.html",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store, max-age=0"
+        }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/api/profile/setup-pin",
+      "destination": "/api/profile?route=setup-pin"
+    },
+    {
+      "source": "/api/profile/login",
+      "destination": "/api/profile?route=login"
+    },
+    {
+      "source": "/api/profile/logout",
+      "destination": "/api/profile?route=logout"
+    },
+    {
+      "source": "/api/profile/me",
+      "destination": "/api/profile?route=me"
+    },
+    {
+      "source": "/api/profile/resumes",
+      "destination": "/api/profile?route=resumes"
+    },
+    {
+      "source": "/api/profile/site/check-slug",
+      "destination": "/api/profile?route=check-slug"
+    },
+    {
+      "source": "/api/profile/site",
+      "destination": "/api/profile?route=site"
+    },
+    {
+      "source": "/api/public-site/:slug/pdf",
+      "destination": "/api/profile?route=public-site-pdf&slug=:slug"
+    },
+    {
+      "source": "/api/public-site/:slug",
+      "destination": "/api/profile?route=public-site&slug=:slug"
+    },
+    {
+      "source": "/api/portal/settings",
+      "destination": "/api/profile?route=portal-settings"
+    },
+    {
+      "source": "/api/portal/me",
+      "destination": "/api/profile?route=portal-me"
+    },
+    {
+      "source": "/api/portal/notifications/read",
+      "destination": "/api/profile?route=portal-notification-read"
+    },
+    {
+      "source": "/api/portal/saved-job",
+      "destination": "/api/profile?route=portal-saved-job"
+    },
+    {
+      "source": "/api/portal/site",
+      "destination": "/api/profile?route=portal-site"
+    },
+    {
+      "source": "/api/portal/job-application",
+      "destination": "/api/profile?route=portal-job-application"
+    },
+    {
+      "source": "/api/admin/portal-settings",
+      "destination": "/api/profile?route=admin-portal-settings"
+    },
+    {
+      "source": "/api/coupons/validate",
+      "destination": "/api/profile?route=coupons-validate"
+    },
+    {
+      "source": "/api/admin/dashboard",
+      "destination": "/api/profile?route=admin-v2-dashboard"
+    },
+    {
+      "source": "/api/admin/leads",
+      "destination": "/api/profile?route=admin-v2-leads"
+    },
+    {
+      "source": "/api/admin/transactions",
+      "destination": "/api/profile?route=admin-v2-transactions"
+    },
+    {
+      "source": "/api/admin/pdfs",
+      "destination": "/api/profile?route=admin-v2-pdfs"
+    },
+    {
+      "source": "/api/admin/reviews",
+      "destination": "/api/profile?route=admin-v2-reviews"
+    },
+    {
+      "source": "/api/admin/bugs",
+      "destination": "/api/profile?route=admin-v2-bugs"
+    },
+    {
+      "source": "/api/admin/coupons",
+      "destination": "/api/profile?route=admin-v2-coupons"
+    },
+    {
+      "source": "/api/admin/sites",
+      "destination": "/api/profile?route=admin-v2-sites"
+    },
+    {
+      "source": "/api/admin/activity",
+      "destination": "/api/profile?route=admin-v2-activity"
+    },
+    {
+      "source": "/api/admin/realtime-health",
+      "destination": "/api/profile?route=admin-v2-realtime-health"
+    },
+    {
+      "source": "/((?!api/|@vite/|@react-refresh|@fs/|@id/|node_modules/|.*\\..*).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

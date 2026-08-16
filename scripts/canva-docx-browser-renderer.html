@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <title>Canva DOCX Browser Renderer</title>
+  </head>
+  <body>
+    <script type="module">
+      import { buildCanvasDocument } from '/services/canvaDocument.ts';
+      import { exportCanvasDocument } from '/services/canvaExport.ts';
+
+      const jobs = new Map();
+      let nextJobId = 0;
+
+      window.__startCanvaDocxCase = payload => {
+        const jobId = `job-${Date.now()}-${++nextJobId}`;
+        const job = {
+          id: jobId,
+          status: 'running',
+          step: 'queued',
+          error: null,
+          documentModel: null,
+          diagnostics: null,
+          fullPages: [],
+          backgroundPages: [],
+        };
+        jobs.set(jobId, job);
+
+        (async () => {
+          try {
+            job.step = 'build-document';
+            const documentModel = buildCanvasDocument(payload.resume);
+            const pixelRatio = payload.pixelRatio || 2;
+            job.documentModel = documentModel;
+
+            job.step = 'export-full-pages';
+            const full = await exportCanvasDocument(documentModel, {
+              pixelRatio,
+              mimeType: 'image/png',
+            });
+            job.fullPages = full.pages;
+            job.diagnostics = full.diagnostics;
+
+            job.step = 'export-background-pages';
+            const background = await exportCanvasDocument(documentModel, {
+              pixelRatio,
+              mimeType: 'image/png',
+              hiddenNodeTypes: ['text'],
+            });
+            job.backgroundPages = background.pages;
+
+            job.step = 'done';
+            job.status = 'done';
+          } catch (error) {
+            job.step = 'error';
+            job.status = 'error';
+            job.error = error instanceof Error ? error.message : String(error);
+          }
+        })();
+
+        return jobId;
+      };
+
+      window.__getCanvaDocxJob = jobId => {
+        const job = jobs.get(jobId);
+        if (!job) return { status: 'missing', step: 'missing', error: `Job ${jobId} nao encontrado.` };
+        return {
+          id: job.id,
+          status: job.status,
+          step: job.step,
+          error: job.error,
+          documentPages: job.documentModel?.pages?.length || 0,
+          fullPages: job.fullPages.length,
+          backgroundPages: job.backgroundPages.length,
+          diagnostics: job.diagnostics
+            ? {
+              pageCount: job.diagnostics.pageCount,
+              missingAssets: job.diagnostics.missingAssets,
+              overflowNodeIds: job.diagnostics.overflowNodeIds,
+              renderMs: job.diagnostics.renderMs,
+            }
+            : null,
+        };
+      };
+
+      window.__getCanvaDocxDocument = jobId => {
+        const job = jobs.get(jobId);
+        if (!job) throw new Error(`Job ${jobId} nao encontrado.`);
+        return {
+          documentModel: job.documentModel,
+          diagnostics: job.diagnostics,
+        };
+      };
+
+      window.__readCanvaDocxPage = (jobId, kind, pageIndex) => {
+        const job = jobs.get(jobId);
+        if (!job) throw new Error(`Job ${jobId} nao encontrado.`);
+        const pages = kind === 'background' ? job.backgroundPages : job.fullPages;
+        const page = pages[pageIndex];
+        if (!page) throw new Error(`Pagina ${kind}/${pageIndex} nao encontrada no job ${jobId}.`);
+        return page;
+      };
+
+      document.body.dataset.ready = 'true';
+    </script>
+  </body>
+</html>

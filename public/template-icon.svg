@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="ERP">
+  <rect width="512" height="512" rx="96" fill="#0f172a"/>
+  <path d="M132 154h248v52H132zM132 230h248v52H132zM132 306h248v52H132z" fill="#38bdf8"/>
+  <path d="M132 154h86v204h-86z" fill="#10b981"/>
+</svg>

@@ -1,0 +1,1165 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#f9fafb">
+
+    <title>Vel Currículo | Gerador de Currículo Profissional com IA</title>
+    <meta name="description"
+        content="Crie seu currículo profissional em minutos com a IA da Vel Currículo. Modelos modernos, exportação em PDF e otimização para recrutadores.">
+    <meta name="keywords"
+        content="currículo, criador de currículo, inteligência artificial, currículo pdf, currículo grátis, modelos de currículo, fazer curriculo, currículo profissional, currículo barato, rh">
+    <meta name="author" content="Vel Currículo">
+    <link rel="canonical" href="https://velcurriculo.com.br/" />
+
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://velcurriculo.com.br/">
+    <meta property="og:title" content="Vel Currículo | Crie seu Currículo com IA">
+    <meta property="og:description"
+        content="Destaque-se no mercado de trabalho. Crie currículos profissionais, otimizados e modernos em instantes com nossa IA.">
+    <meta property="og:image" content="https://velcurriculo.com.br/logo-azul.png">
+
+    <meta property="twitter:card" content="summary_large_image">
+    <meta property="twitter:url" content="https://velcurriculo.com.br/">
+    <meta property="twitter:title" content="Vel Currículo | Crie seu Currículo com IA">
+    <meta property="twitter:description"
+        content="Destaque-se no mercado de trabalho. Crie currículos profissionais, otimizados e modernos em instantes com nossa IA.">
+    <meta property="twitter:image" content="https://velcurriculo.com.br/logo-azul.png">
+
+    <link rel="shortcut icon" href="/favicon.ico" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+
+    <link rel="manifest" href="/manifest.json">
+
+    <!-- iOS Safari Enhancements -->
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Vel Curriculo">
+    <meta name="format-detection" content="telephone=no">
+
+    <style>
+        html {
+            scroll-behavior: smooth;
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+            /* Safari/iOS: Scroll suave com momentum */
+            -webkit-overflow-scrolling: touch;
+        }
+
+        /* Safari/iOS: Remove highlight azul de toque */
+        * {
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        :root {
+            --theme-color: #002e9e;
+            --modern-header-text-color: #ffffff;
+            --modern-header-muted-color: #e0e7ff;
+            --modern-header-rule-color: rgba(255,255,255,0.30);
+            --theme-section-title-color: #002e9e;
+            --cor-primaria: #002e9e;
+            --cor-secundaria: #0078e8;
+            --gradiente-texto: linear-gradient(135deg, var(--cor-primaria), var(--cor-secundaria));
+        }
+
+        body {
+            font-family: 'Poppins', sans-serif;
+            background-color: #f9fafb;
+            /* Safari/iOS: Previne pull-to-refresh acidental */
+            overscroll-behavior-y: none;
+            -webkit-touch-callout: none;
+        }
+
+        /* Safari/iOS: Evita zoom automático em inputs (font-size >= 16px) */
+        input,
+        textarea,
+        select {
+            font-size: 16px;
+        }
+
+        .form-container {
+            display: flex;
+            flex-direction: column;
+            position: relative;
+        }
+
+        #wizard-steps-container {
+            position: relative;
+            transition: height 0.4s ease-in-out;
+        }
+
+        .wizard-step {
+            transition: opacity 0.4s ease-in-out, transform 0.4s ease-in-out;
+            position: absolute;
+            width: 100%;
+        }
+
+        .wizard-step:not(.step-active) {
+            opacity: 0;
+            transform: translateX(20px);
+            pointer-events: none;
+        }
+
+        .wizard-step.step-active {
+            opacity: 1;
+            transform: translateX(0);
+            position: relative;
+        }
+
+        #wizard-nav {
+            position: sticky;
+            bottom: 0;
+            background-color: rgba(255, 255, 255, 0.9);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border-top: 1px solid #e5e7eb;
+            margin: 0 -1.5rem -1.5rem;
+            border-bottom-left-radius: 0.5rem;
+            border-bottom-right-radius: 0.5rem;
+        }
+
+        /* Desktop: Layout estável para form, preview e paginação */
+        @media (min-width: 1024px) {
+            #wizard-nav {
+                position: relative;
+                bottom: auto;
+                margin: 1.5rem -1.5rem -1.5rem;
+                border-top: none;
+                background-color: white;
+                backdrop-filter: none;
+            }
+
+            /* Container principal centralizado */
+            #form-layout {
+                display: flex;
+                justify-content: center;
+                align-items: stretch;
+                gap: 24px;
+            }
+
+            /* Container do preview + paginação - posição relativa */
+            .preview-pagination-container {
+                position: relative;
+                display: flex;
+                align-items: center;
+                flex-shrink: 0;
+            }
+
+            /* Preview com largura fixa baseada em A4 */
+            .preview-wrapper {
+                width: 595px;
+                flex-shrink: 0;
+            }
+
+            /* Paginação posicionada absolutamente à direita do preview */
+            .pagination-controls {
+                position: absolute;
+                right: -48px;
+                top: 50%;
+                transform: translateY(-50%);
+                display: flex;
+                flex-direction: column;
+                gap: 8px;
+            }
+        }
+
+        /* Estilo Base da Pré-visualização (Na Tela) */
+        .resume-preview {
+            width: 794px;
+            /* Largura A4 base (96dpi) */
+            background-color: white;
+            transition: all 0.3s ease-in-out;
+            transform-origin: top left;
+            position: relative;
+            box-sizing: border-box;
+            /* Safari/iOS: Garante transforms funcionem corretamente */
+            -webkit-transform-style: preserve-3d;
+            transform-style: preserve-3d;
+            -webkit-backface-visibility: hidden;
+            backface-visibility: hidden;
+            -webkit-text-size-adjust: 100%;
+            text-size-adjust: 100%;
+        }
+
+        .resume-preview .text-xs {
+            font-size: 12px;
+            line-height: 16px;
+        }
+
+        .resume-preview .text-sm {
+            font-size: 14px;
+            line-height: 20px;
+        }
+
+        .resume-preview .space-y-4 > :not([hidden]) ~ :not([hidden]) {
+            margin-top: 16px;
+        }
+
+        .resume-preview .space-y-2 > :not([hidden]) ~ :not([hidden]) {
+            margin-top: 8px;
+        }
+
+        .resume-preview-paginated {
+            height: 1123px;
+            /* Altura A4 base */
+            overflow: hidden;
+        }
+
+        /* ESTRATÉGIA "SANDBOX" PARA GERAÇÃO DE PDF MOBILE
+           O container tem tamanho 0x0 para não ser visto, mas não usa display:none
+           para que o conteúdo interno seja renderizado pelo navegador.
+        */
+        #print-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 0;
+            height: 0;
+            overflow: hidden;
+            z-index: -9999;
+            /* Fica atrás de tudo */
+        }
+
+        /* A área real que será capturada pelo html-to-image */
+        #print-area {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 794px;
+            /* Largura fixa A4 */
+            background: white;
+            transform: none !important;
+            -webkit-transform: none !important;
+            /* Safari/iOS: Força composição de camada para captura correta */
+            -webkit-transform-style: preserve-3d;
+            transform-style: preserve-3d;
+            /* Importante para cálculos de coordenadas precisos */
+        }
+
+        #print-area .resume-page {
+            width: 794px;
+            height: 1123px;
+            /* Altura Fixa A4 */
+            background: white;
+            position: relative;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            page-break-after: always;
+        }
+
+        .pagination-controls {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 0.5rem;
+            margin-top: 1rem;
+        }
+
+        .pagination-btn {
+            width: 2rem;
+            height: 2rem;
+            border-radius: 9999px;
+            border: 1px solid #d1d5db;
+            background-color: white;
+            color: #374151;
+            font-weight: 500;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .pagination-btn:hover {
+            background-color: #f3f4f6;
+        }
+
+        .pagination-btn.active {
+            background-color: var(--theme-color);
+            color: white;
+            border-color: var(--theme-color);
+        }
+
+        .section-title {
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            padding-bottom: 3px;
+            margin-bottom: 10px;
+            border-bottom-width: 1px;
+            font-size: 14px;
+            line-height: 18px;
+        }
+
+        /* Espaçamentos ajustados nos templates */
+        .template-classic {
+            padding: 40px;
+            font-size: 14px;
+            line-height: 1.45;
+        }
+
+        .template-classic header {
+            text-align: left;
+            border-bottom: 1px solid #e5e7eb;
+            padding-bottom: 16px;
+            position: relative;
+            margin-top: 0;
+        }
+
+        .template-classic main {
+            margin-top: 28px;
+        }
+
+        .template-classic #resume-name {
+            color: var(--theme-section-title-color, var(--theme-color));
+            font-size: 32px;
+            line-height: 38px;
+            font-weight: 650;
+            transition: color 420ms ease;
+        }
+
+        .template-classic #resume-job-title {
+            font-size: 18px;
+            line-height: 24px;
+        }
+
+        .template-classic #contact-info {
+            display: flex;
+            justify-content: flex-start;
+            flex-wrap: wrap;
+            gap: 8px 24px;
+            font-size: 13px;
+            line-height: 18px;
+        }
+
+        .template-classic #contact-info a,
+        .template-classic #contact-info div {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .template-classic #contact-info svg {
+            width: 14px;
+            height: 14px;
+            flex-shrink: 0;
+        }
+
+        .template-classic .section-title {
+            font-size: 16px;
+            line-height: 21px;
+            color: var(--theme-section-title-color, var(--theme-color));
+            border-color: #d1d5db;
+            transition: color 420ms ease;
+        }
+
+        .template-classic h4 {
+            font-size: 15px;
+            line-height: 20px;
+        }
+
+        .template-classic p {
+            font-size: 14px;
+            line-height: 20px;
+        }
+
+        .template-modern {
+            padding: 0;
+            font-size: 14px;
+            line-height: 1.45;
+        }
+
+        .template-modern header {
+            background-color: var(--theme-color);
+            color: var(--modern-header-text-color, #ffffff);
+            text-align: left;
+            padding: 25px 40px 15px;
+            border-bottom: none;
+            position: relative;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+            transition: background-color 420ms ease, color 420ms ease;
+        }
+
+        .template-modern header::after {
+            content: '';
+            position: absolute;
+            left: 0;
+            right: 0;
+            top: calc(100% - 1px);
+            height: 9px;
+            background-color: var(--theme-color);
+            pointer-events: none;
+            transition: background-color 420ms ease;
+        }
+
+        .template-modern #resume-name {
+            color: var(--modern-header-text-color, #ffffff);
+            font-size: 29px;
+            line-height: 36px;
+            transition: color 420ms ease;
+        }
+
+        .template-modern #resume-job-title {
+            color: var(--modern-header-muted-color, #e0e7ff);
+            font-size: 16px;
+            line-height: 22px;
+            transition: color 420ms ease;
+        }
+
+        .template-modern #contact-info {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 5px 20px;
+            margin-top: 16px;
+            padding-top: 16px;
+            border-top: 1px solid var(--modern-header-rule-color, rgba(255,255,255,0.30));
+            font-size: 14px;
+            line-height: 19px;
+            transition: border-color 420ms ease;
+        }
+
+        .template-modern #contact-info a,
+        .template-modern #contact-info div {
+            color: var(--modern-header-muted-color, #e0e7ff);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: color 420ms ease;
+        }
+
+        .template-modern #contact-info svg {
+            width: 14px;
+            height: 14px;
+            flex-shrink: 0;
+            transition: color 420ms ease;
+        }
+
+        .template-modern main {
+            padding: 24px 40px 25px;
+        }
+
+        .template-modern .section-title {
+            color: var(--theme-section-title-color, var(--theme-color));
+            border-color: #d1d5db;
+            transition: color 420ms ease;
+        }
+
+        .template-modern h4 {
+            font-size: 15px;
+            line-height: 20px;
+        }
+
+        .template-modern p {
+            font-size: 14px;
+            line-height: 20px;
+        }
+
+        .template-minimalist {
+            padding: 40px;
+            font-family: 'Lato', sans-serif;
+            font-size: 13px;
+            line-height: 1.45;
+        }
+
+        .template-minimalist header {
+            text-align: left;
+            border-bottom: 2px solid #111827;
+            padding-bottom: 19px;
+            position: relative;
+        }
+
+        .template-minimalist #resume-name {
+            color: #111827;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            font-size: 26px;
+            line-height: 32px;
+        }
+
+        .template-minimalist #resume-job-title {
+            font-weight: 400;
+            color: #6B7280;
+            margin-top: 2px;
+            font-size: 16px;
+            line-height: 22px;
+        }
+
+        .template-minimalist #contact-info {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: flex-start;
+            margin-top: 10px;
+            gap: 8px 24px;
+            font-size: 12px;
+            line-height: 17px;
+        }
+
+        .template-minimalist #contact-info a,
+        .template-minimalist #contact-info div {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .template-minimalist #contact-info svg {
+            width: 14px;
+            height: 14px;
+            flex-shrink: 0;
+            color: #4b5563;
+        }
+
+        .template-minimalist main {
+            margin-top: 19px;
+        }
+
+        .template-minimalist .section-title {
+            font-size: 13px;
+            line-height: 18px;
+            font-weight: 700;
+            color: #111827;
+            border: none;
+            margin-bottom: 6px;
+        }
+
+        .template-minimalist section {
+            padding-bottom: 10px;
+            border-bottom: 1px solid #e5e7eb;
+        }
+
+        .template-minimalist section:last-child {
+            border-bottom: none;
+        }
+
+        .template-minimalist h4 {
+            font-size: 14px;
+            line-height: 19px;
+        }
+
+        .template-minimalist p {
+            font-size: 13px;
+            line-height: 19px;
+        }
+
+        .gradient-text {
+            background: var(--gradiente-texto);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #002e9e, #0078e8);
+            transition: all 0.3s ease;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 15px rgba(0, 120, 232, 0.3);
+        }
+
+        .footer-logo {
+            width: 130px;
+            height: auto;
+        }
+
+        .footer-social-icon {
+            transition: all 0.3s ease;
+        }
+
+        .footer-social-icon:hover {
+            background-color: rgba(255, 255, 255, 0.4) !important;
+            transform: scale(1.1);
+        }
+
+        .scroller__inner {
+            padding-block: 1.5rem;
+            padding-inline: 1rem;
+            display: flex;
+            flex-wrap: nowrap;
+            gap: 1.25rem;
+        }
+
+        .scroller[data-animated="true"] {
+            overflow: hidden;
+            -webkit-mask: linear-gradient(90deg, transparent, white 20%, white 80%, transparent);
+            mask: linear-gradient(90deg, transparent, white 20%, white 80%, transparent);
+        }
+
+        .scroller[data-animated="true"] .scroller__inner {
+            width: max-content;
+            animation: scroll 80s linear infinite;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .scroller[data-animated="true"] .scroller__inner {
+                animation-play-state: paused;
+            }
+        }
+
+        .scroller[data-direction="right"] .scroller__inner {
+            animation-direction: reverse;
+        }
+
+        @keyframes scroll {
+            to {
+                transform: translate(calc(-50% - .5rem));
+            }
+        }
+
+        @keyframes fade-in-scale {
+            from {
+                opacity: 0;
+                transform: scale(0.95);
+            }
+
+            to {
+                opacity: 1;
+                transform: scale(1);
+            }
+        }
+
+        .animate-fade-in-scale {
+            animation: fade-in-scale 0.2s ease-out forwards;
+        }
+
+        /* Animação de Fade In Up para seção de destaques */
+        @keyframes fade-in-up {
+            from {
+                opacity: 0;
+                transform: translateY(30px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .animate-fade-in-up {
+            animation: fade-in-up 0.6s ease-out forwards;
+            opacity: 0;
+        }
+
+        .animate-fade-in-up-delay-1 {
+            animation: fade-in-up 0.6s ease-out 0.2s forwards;
+            opacity: 0;
+        }
+
+        .animate-fade-in-up-delay-2 {
+            animation: fade-in-up 0.6s ease-out 0.4s forwards;
+            opacity: 0;
+        }
+
+        /* 3D Hero Card Float Animation */
+        @keyframes float {
+
+            0%,
+            100% {
+                transform: translateY(0) translateZ(40px);
+            }
+
+            50% {
+                transform: translateY(-10px) translateZ(40px);
+            }
+        }
+
+        .animate-float {
+            animation: float 3s ease-in-out infinite;
+        }
+
+        /* 3D Hero Card Entrance Animation */
+        @keyframes card-entrance {
+            0% {
+                opacity: 0;
+                transform: perspective(1000px) rotateX(15deg) rotateY(-20deg) translateY(30px);
+            }
+
+            100% {
+                opacity: 1;
+                transform: perspective(1000px) rotateX(5deg) rotateY(-10deg) translateY(0);
+            }
+        }
+
+        .animate-card-entrance {
+            animation: card-entrance 0.8s ease-out forwards;
+        }
+
+        /* ============================================
+           SCROLL REVEAL ANIMATION SYSTEM
+           ============================================ */
+
+        /* Estado inicial - elemento invisível */
+        .scroll-reveal {
+            opacity: 0;
+            transform: translate3d(0, 18px, 0);
+            filter: none;
+            transition:
+                opacity 520ms cubic-bezier(0.16, 1, 0.3, 1),
+                transform 520ms cubic-bezier(0.16, 1, 0.3, 1),
+                filter 520ms cubic-bezier(0.16, 1, 0.3, 1);
+            will-change: opacity, transform, filter;
+        }
+
+        /* Estado revelado */
+        .scroll-reveal.revealed {
+            opacity: 1;
+            transform: translate3d(0, 0, 0);
+            filter: none;
+            animation: none !important;
+            animation-timeline: auto !important;
+        }
+
+        /* Variações de animação */
+        .scroll-reveal.reveal-up {
+            transform: translate3d(0, 18px, 0);
+        }
+
+        .scroll-reveal.reveal-down {
+            transform: translate3d(0, -18px, 0);
+        }
+
+        .scroll-reveal.reveal-left {
+            transform: translate3d(-18px, 0, 0);
+        }
+
+        .scroll-reveal.reveal-right {
+            transform: translate3d(18px, 0, 0);
+        }
+
+        .scroll-reveal.reveal-scale {
+            transform: scale(0.985);
+        }
+
+        .scroll-reveal.reveal-blur {
+            filter: blur(8px);
+            transform: translate3d(0, 18px, 0);
+        }
+
+        .scroll-reveal.reveal-up.revealed,
+        .scroll-reveal.reveal-down.revealed,
+        .scroll-reveal.reveal-left.revealed,
+        .scroll-reveal.reveal-right.revealed,
+        .scroll-reveal.reveal-scale.revealed,
+        .scroll-reveal.reveal-blur.revealed {
+            transform: translate3d(0, 0, 0);
+            filter: none;
+        }
+
+        /* Delays para efeito stagger (elementos aparecem em sequência) */
+        @keyframes scrollRevealFade {
+            from {
+                opacity: 0;
+            }
+
+            to {
+                opacity: 1;
+            }
+        }
+
+        @keyframes scrollRevealUp {
+            from {
+                opacity: 0;
+                transform: translateY(14px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @keyframes scrollRevealDown {
+            from {
+                opacity: 0;
+                transform: translateY(-14px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @keyframes scrollRevealLeft {
+            from {
+                opacity: 0;
+                transform: translateX(-14px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        @keyframes scrollRevealRight {
+            from {
+                opacity: 0;
+                transform: translateX(14px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        @keyframes scrollRevealScale {
+            from {
+                opacity: 0;
+                transform: scale(0.985);
+            }
+
+            to {
+                opacity: 1;
+                transform: scale(1);
+            }
+        }
+
+        @supports (animation-timeline: view()) {
+            .scroll-reveal,
+            .scroll-reveal.revealed {
+                animation: none !important;
+                animation-timeline: auto !important;
+            }
+        }
+
+        .scroll-reveal.reveal-delay-1 {
+            animation-delay: 0.04s;
+            transition-delay: 0.04s;
+        }
+
+        .scroll-reveal.reveal-delay-2 {
+            animation-delay: 0.07s;
+            transition-delay: 0.07s;
+        }
+
+        .scroll-reveal.reveal-delay-3 {
+            animation-delay: 0.1s;
+            transition-delay: 0.1s;
+        }
+
+        .scroll-reveal.reveal-delay-4 {
+            animation-delay: 0.13s;
+            transition-delay: 0.13s;
+        }
+
+        .scroll-reveal.reveal-delay-5 {
+            animation-delay: 0.16s;
+            transition-delay: 0.16s;
+        }
+
+        .scroll-reveal.reveal-delay-6 {
+            animation-delay: 0.19s;
+            transition-delay: 0.19s;
+        }
+
+        /* Durações customizáveis */
+        .scroll-reveal.reveal-fast {
+            animation-duration: 0.24s;
+            transition-duration: 0.24s;
+        }
+
+        .scroll-reveal.reveal-slow {
+            animation-duration: 0.42s;
+            transition-duration: 0.42s;
+        }
+
+        /* Respeita preferência de movimento reduzido */
+        @media (prefers-reduced-motion: reduce) {
+            .scroll-reveal {
+                opacity: 1;
+                transform: none !important;
+                filter: none !important;
+                animation: none !important;
+                transition: none;
+            }
+        }
+
+        #whatsapp-qr-code-container {
+            position: absolute;
+            bottom: 24px;
+            right: 24px;
+            flex-direction: row;
+            align-items: flex-end;
+            background-color: white;
+            padding: 12px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            z-index: 10;
+            gap: 16px;
+        }
+
+        /* CORREÇÃO DO PERFIL */
+        #profile-pic-container {
+            display: none;
+            position: absolute;
+            z-index: 5;
+            overflow: hidden;
+            overflow: clip;
+            background-color: #e5e7eb;
+            clip-path: circle(50% at 50% 50%);
+            /* FIX 1: Força o navegador a criar uma camada de composição, evitando cortes na rasterização */
+            transform: translateZ(0);
+            -webkit-transform: translateZ(0);
+            backface-visibility: hidden;
+        }
+
+        #profile-pic-container.visible {
+            display: block;
+        }
+
+        #profile-pic-img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            /* FIX 2: Aplica o arredondamento diretamente na imagem também */
+            border-radius: 50%;
+            clip-path: circle(50% at 50% 50%);
+        }
+
+        .template-modern #profile-pic-container {
+            width: 100px;
+            height: 100px;
+            border-radius: 9999px;
+            top: 40px;
+            right: 50px;
+            border: 3px solid white;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+            z-index: 6;
+            /* Garante que a borda não corte o conteúdo */
+            box-sizing: border-box;
+        }
+
+        .template-classic #profile-pic-container {
+            width: 100px;
+            height: 100px;
+            border-radius: 9999px;
+            top: 40px;
+            right: 50px;
+            border: 3px solid #e5e7eb;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+            z-index: 6;
+            box-sizing: border-box;
+        }
+
+        .template-minimalist #profile-pic-container {
+            width: 100px;
+            height: 100px;
+            border-radius: 9999px;
+            top: 40px;
+            right: 50px;
+            border: 3px solid #e5e7eb;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+            z-index: 6;
+            box-sizing: border-box;
+        }
+
+        /* Safari/iOS rasteriza sombras como manchas retangulares no canvas do PDF. */
+        #print-area #whatsapp-qr-code-container,
+        #print-area #profile-pic-container,
+        #print-area #profile-pic-img {
+            box-shadow: none !important;
+            filter: none !important;
+            -webkit-filter: none !important;
+        }
+
+        #print-area #profile-pic-container {
+            transform: none !important;
+            -webkit-transform: none !important;
+            backface-visibility: visible !important;
+        }
+
+        .template-classic header.has-photo,
+        .template-minimalist header.has-photo {
+            padding-right: 170px;
+        }
+
+        .template-minimalist header.has-photo {
+            border-bottom: none;
+        }
+
+        .template-minimalist header.has-photo::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 170px;
+            height: 2px;
+            background-color: #111827;
+        }
+
+        .template-modern header.has-photo #contact-info {
+            border-top: none;
+            position: relative;
+        }
+
+        .template-modern header.has-photo #contact-info::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            height: 1px;
+            width: calc(100% - 170px);
+            /* Space for photo (100px) + right offset (50px) + gap (20px) */
+            background-color: var(--modern-header-rule-color, rgba(255,255,255,0.30));
+            transition: background-color 420ms ease;
+        }
+
+        ::-webkit-scrollbar {
+            display: none;
+        }
+    </style>
+</head>
+
+<body>
+    <noscript>You need to enable JavaScript to run this app.</noscript>
+    <div id="root"></div>
+    <script type="module" src="/index.tsx"></script>
+    <script>
+        // PWA Install Prompt - Captura o evento para uso posterior
+        window.deferredPrompt = null;
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            window.deferredPrompt = e;
+            console.log('PWA install prompt captured');
+        });
+
+        window.addEventListener('appinstalled', () => {
+            window.deferredPrompt = null;
+            console.log('PWA installed');
+        });
+
+        // ============================================
+        // SCROLL REVEAL - Intersection Observer
+        // ============================================
+        (function initScrollReveal() {
+            // Verifica preferência de movimento reduzido
+            const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            if (prefersReducedMotion) return;
+
+            const observerOptions = {
+                root: null, // viewport
+                rootMargin: '0px 0px -12% 0px',
+                threshold: 0.14
+            };
+
+            if (typeof window.IntersectionObserver !== 'function') {
+                let frame;
+                const requestFrame = (callback) => (
+                    typeof window.requestAnimationFrame === 'function'
+                        ? window.requestAnimationFrame(callback)
+                        : window.setTimeout(() => callback(Date.now()), 16)
+                );
+                const cancelFrame = (handle) => {
+                    if (typeof window.cancelAnimationFrame === 'function') {
+                        window.cancelAnimationFrame(handle);
+                        return;
+                    }
+                    window.clearTimeout(handle);
+                };
+
+                const revealVisibleElements = () => {
+                    frame = undefined;
+                    const viewportHeight = window.visualViewport?.height || window.innerHeight;
+                    const revealLine = viewportHeight * 0.88;
+                    const upperGuard = viewportHeight * 0.04;
+
+                    document.querySelectorAll('.scroll-reveal:not(.revealed)').forEach(el => {
+                        const rect = el.getBoundingClientRect();
+                        if (rect.top <= revealLine && rect.bottom >= upperGuard) {
+                            el.classList.add('revealed');
+                        }
+                    });
+                };
+
+                const scheduleReveal = () => {
+                    if (frame) cancelFrame(frame);
+                    frame = requestFrame(revealVisibleElements);
+                };
+
+                if (document.readyState === 'loading') {
+                    document.addEventListener('DOMContentLoaded', scheduleReveal);
+                } else {
+                    scheduleReveal();
+                }
+
+                window.addEventListener('scroll', scheduleReveal, { passive: true });
+                window.addEventListener('resize', scheduleReveal);
+                window.visualViewport?.addEventListener('scroll', scheduleReveal);
+                window.visualViewport?.addEventListener('resize', scheduleReveal);
+
+                new MutationObserver(scheduleReveal).observe(document.body, {
+                    childList: true,
+                    subtree: true
+                });
+
+                return;
+            }
+
+            const revealCallback = (entries, observer) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        entry.target.classList.add('revealed');
+                        // Opcional: Para de observar após revelar (performance)
+                        if (entry.target.dataset.revealOnce !== 'false') {
+                            observer.unobserve(entry.target);
+                        }
+                    }
+                });
+            };
+
+            const scrollObserver = new IntersectionObserver(revealCallback, observerOptions);
+
+            // Função para observar novos elementos
+            const observeElements = () => {
+                document.querySelectorAll('.scroll-reveal:not(.revealed)').forEach(el => {
+                    scrollObserver.observe(el);
+                });
+            };
+
+            // Observa elementos iniciais quando DOM carrega
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', observeElements);
+            } else {
+                observeElements();
+            }
+
+            // MutationObserver para detectar elementos adicionados dinamicamente (React)
+            const mutationObserver = new MutationObserver((mutations) => {
+                let hasNewElements = false;
+                mutations.forEach(mutation => {
+                    mutation.addedNodes.forEach(node => {
+                        if (node.nodeType === 1) { // Element node
+                            if (node.classList?.contains('scroll-reveal')) {
+                                hasNewElements = true;
+                            }
+                            // Também verifica filhos
+                            if (node.querySelectorAll?.('.scroll-reveal').length > 0) {
+                                hasNewElements = true;
+                            }
+                        }
+                    });
+                });
+                if (hasNewElements) {
+                    // Pequeno delay para garantir que o React terminou
+                    setTimeout(observeElements, 100);
+                }
+            });
+
+            mutationObserver.observe(document.body, {
+                childList: true,
+                subtree: true
+            });
+        })();
+    </script>
+</body>
+
+</html>

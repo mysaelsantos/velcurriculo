@@ -1,0 +1,836 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import PdfPrinter from 'pdfmake';
+import sharp from 'sharp';
+import type {
+  PdfLayoutBlockDiagnostic,
+  PdfRenderDiagnostics,
+  PdfRenderRequest,
+  PdfRenderResult,
+  ResumeData,
+  Style
+} from '../../types.js';
+import { MAX_PROFESSIONAL_EXPERIENCES } from '../../shared/resumeLimits.js';
+import { resumeFileName } from '../../shared/resumeFileName.js';
+import { buildLinkedinQrUrl, buildWhatsappQrUrl, QR_ERROR_CORRECTION } from '../../shared/qrContract.js';
+import { MAX_JSON_BODY_BYTES } from '../http/guards.js';
+import { extractPdfTextItems } from './pdfTextPositions.js';
+import { pdfFontDescriptors, pdfFontFamilyFor } from './pdfFonts.js';
+import { sanitizePdfText } from './pdfTextSanitizer.js';
+
+type Content = any;
+type DynamicContent = any;
+type TDocumentDefinitions = any;
+
+/**
+ * `page-1-only` mantem a margem inferior do template e empurra so o conteudo da pagina 1
+ * para fora do cartao de QR. `reserve-all-pages` infla `pageMargins.bottom` — sempre seguro,
+ * porem gasta a mesma altura em todas as paginas.
+ */
+type QrReserveStrategy = 'page-1-only' | 'reserve-all-pages';
+
+const A4 = {
+  width: 595.28,
+  height: 841.89
+};
+
+type TemplateName = Style['template'];
+
+interface TemplateSpec {
+  margins: [number, number, number, number];
+  baseFontSize: number;
+  header: 'band' | 'plain' | 'minimal';
+  sectionColor: 'theme' | 'dark';
+}
+
+const TEMPLATE_SPECS: Record<TemplateName, TemplateSpec> = {
+  'template-modern': {
+    margins: [42, 38, 42, 46],
+    baseFontSize: 9.8,
+    header: 'band',
+    sectionColor: 'theme'
+  },
+  'template-classic': {
+    margins: [54, 46, 54, 50],
+    baseFontSize: 9.8,
+    header: 'plain',
+    sectionColor: 'theme'
+  },
+  'template-minimalist': {
+    margins: [56, 48, 56, 50],
+    baseFontSize: 9.4,
+    header: 'minimal',
+    sectionColor: 'dark'
+  }
+};
+
+const QR_BOX = {
+  size: 50,
+  labelSize: 6.5,
+  labelHeight: 14,
+  gap: 11,
+  padding: 7.5,
+  singleSpacerWidth: 84,
+  doubleSpacerWidth: 133.5,
+  spacerHeight: 84,
+  horizontalSafetyPadding: 10.5,
+  verticalSafetyPadding: 10.5,
+  positions: {
+    'template-modern': { bottom: 30, right: 30 },
+    'template-classic': { bottom: 37.5, right: 45 },
+    'template-minimalist': { bottom: 37.5, right: 45 }
+  } satisfies Record<TemplateName, { bottom: number; right: number }>
+};
+
+/**
+ * O limite de imagem precisa caber no limite de corpo da requisicao.
+ *
+ * Com os dois iguais a 1,5 MB o guarda era inalcancavel: base64 infla ~33%, entao uma foto no
+ * limite aceito pelo renderizador nunca chegava ao endpoint — o usuario levava 413 em vez do
+ * aviso `image_too_large`. Aqui a foto pode ocupar ate 70% do corpo **ja em base64**, deixando
+ * 30% para o texto do curriculo.
+ */
+const IMAGE_BODY_SHARE = 0.7;
+const BASE64_INFLATION = 4 / 3;
+const MAX_IMAGE_BYTES = Math.floor((MAX_JSON_BODY_BYTES * IMAGE_BODY_SHARE) / BASE64_INFLATION);
+const PROFILE_IMAGE_SIZE = 320;
+/**
+ * O recorte do cliente entrega 512x512, mas foto vinda de importacao, do perfil do ERP ou de
+ * snapshot antigo chega no tamanho original. 8 MP barrava qualquer celular moderno; 50 MP
+ * cobre esse caso sem abrir espaco para bomba de descompressao (o guarda de bytes continua).
+ */
+const MAX_IMAGE_PIXELS = 50_000_000;
+const SUPPORTED_IMAGE_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
+const SUPPORTED_LOCAL_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
+const ALLOWED_ROOT_IMAGE_ASSETS = new Set(['perfil.png']);
+
+function text(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  return sanitizePdfText(String(value)).replace(/\s+/g, ' ').trim();
+}
+
+function multiline(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  return sanitizePdfText(String(value)).replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function fileNameFor(resume: ResumeData): string {
+  return resumeFileName(resume.personalInfo?.name, 'pdf');
+}
+
+function themeColor(resume: ResumeData): string {
+  const color = text(resume.style?.color);
+  return /^#[0-9a-f]{6}$/i.test(color) ? color : '#002e9e';
+}
+
+function normalizeTemplate(value: unknown): TemplateName {
+  if (value === 'template-classic' || value === 'template-minimalist' || value === 'template-modern') {
+    return value;
+  }
+  return 'template-modern';
+}
+
+function whatsappLink(phone: string): string | null {
+  return buildWhatsappQrUrl(phone) || null;
+}
+
+function linkedinLink(linkedin?: string): string | null {
+  return buildLinkedinQrUrl(text(linkedin)) || null;
+}
+
+function getQrItems(resume: ResumeData) {
+  const phone = text(resume.personalInfo?.whatsappPhone || resume.personalInfo?.phone);
+  const items: Array<{ label: string; value: string }> = [];
+  const whatsapp = resume.style?.showQRCode ? whatsappLink(phone) : null;
+  const linkedin = resume.style?.showLinkedinQr !== false ? linkedinLink(resume.personalInfo?.linkedin) : null;
+  if (linkedin) items.push({ label: 'LinkedIn', value: linkedin });
+  if (whatsapp) items.push({ label: 'WhatsApp', value: whatsapp });
+  return items;
+}
+
+type QrSafeZone = PdfRenderDiagnostics['qr']['safeZone'];
+
+function qrSafeZone(qrCount: number, template: TemplateName): QrSafeZone {
+  if (qrCount === 0) {
+    return { width: 0, height: 0, bottom: 0, right: 0 };
+  }
+
+  const position = QR_BOX.positions[template];
+  const spacerWidth = qrCount === 1 ? QR_BOX.singleSpacerWidth : QR_BOX.doubleSpacerWidth;
+  const cardWidth = QR_BOX.padding * 2 + qrCount * QR_BOX.size + Math.max(0, qrCount - 1) * QR_BOX.gap;
+  const cardHeight = QR_BOX.padding * 2 + QR_BOX.labelHeight + QR_BOX.size;
+  return {
+    width: Math.max(cardWidth + QR_BOX.horizontalSafetyPadding, spacerWidth + QR_BOX.horizontalSafetyPadding),
+    height: Math.max(cardHeight + QR_BOX.verticalSafetyPadding, QR_BOX.spacerHeight + QR_BOX.verticalSafetyPadding * 2),
+    bottom: position.bottom,
+    right: position.right,
+    cardWidth,
+    cardHeight,
+    horizontalPadding: QR_BOX.horizontalSafetyPadding,
+    verticalPadding: QR_BOX.verticalSafetyPadding
+  };
+}
+
+function imageMimeFromExtension(file: string) {
+  const ext = path.extname(file).toLowerCase();
+  if (ext === '.png') return 'image/png';
+  if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg';
+  if (ext === '.webp') return 'image/webp';
+  return null;
+}
+
+function addWarning(diagnostics: PdfRenderDiagnostics, code: string, message: string) {
+  diagnostics.warnings.push({ code, message });
+}
+
+function circularMask(size: number): Buffer {
+  return Buffer.from(
+    `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><circle cx="${size / 2}" cy="${size / 2}" r="${size / 2}" fill="#fff"/></svg>`
+  );
+}
+
+async function normalizeProfileImageBuffer(buffer: Buffer, diagnostics: PdfRenderDiagnostics, source: 'data-url' | 'local-asset'): Promise<string | null> {
+  if (buffer.byteLength > MAX_IMAGE_BYTES) {
+    addWarning(diagnostics, 'image_too_large', `Imagem ignorada por exceder ${MAX_IMAGE_BYTES} bytes.`);
+    return null;
+  }
+
+  try {
+    // `failOn: 'error'` aceita os avisos que fotos de celular costumam gerar (JPEG com marcador
+    // fora do padrao, por exemplo) e ainda recusa arquivo de fato corrompido.
+    const png = await sharp(buffer, { limitInputPixels: MAX_IMAGE_PIXELS, failOn: 'error' })
+      .rotate()
+      .resize(PROFILE_IMAGE_SIZE, PROFILE_IMAGE_SIZE, {
+        fit: 'cover',
+        position: 'centre'
+      })
+      .composite([{ input: circularMask(PROFILE_IMAGE_SIZE), blend: 'dest-in' }])
+      .png()
+      .toBuffer();
+
+    diagnostics.image = {
+      included: true,
+      source,
+      byteLength: png.byteLength
+    };
+
+    return `data:image/png;base64,${png.toString('base64')}`;
+  } catch {
+    addWarning(diagnostics, 'image_normalize_failed', 'Imagem ignorada por falha ao normalizar no servidor.');
+    return null;
+  }
+}
+
+async function parseDataImage(src: string, diagnostics: PdfRenderDiagnostics): Promise<string | null> {
+  const match = src.match(/^data:(image\/[a-z0-9.+-]+);base64,([a-z0-9+/=\s]+)$/i);
+  if (!match) {
+    addWarning(diagnostics, 'invalid_data_image', 'Imagem data URL inválida foi ignorada.');
+    return null;
+  }
+
+  const mime = match[1].toLowerCase();
+  if (!SUPPORTED_IMAGE_MIME_TYPES.has(mime)) {
+    addWarning(diagnostics, 'unsupported_image_type', `Tipo de imagem não suportado no PDF: ${mime}.`);
+    return null;
+  }
+
+  return normalizeProfileImageBuffer(Buffer.from(match[2].replace(/\s+/g, ''), 'base64'), diagnostics, 'data-url');
+}
+
+async function imageToDataUrl(src: string, diagnostics: PdfRenderDiagnostics): Promise<string | null> {
+  const value = text(src);
+  if (!value) return null;
+  if (value.startsWith('data:image/')) return parseDataImage(value, diagnostics);
+
+  if (/^https?:\/\//i.test(value)) {
+    addWarning(diagnostics, 'external_image_blocked', 'Imagem externa bloqueada para evitar SSRF.');
+    return null;
+  }
+
+  try {
+    if (value.startsWith('/')) {
+      const normalized = path.normalize(value.slice(1)).replace(/^(\.\.(\/|\\|$))+/, '');
+      const ext = path.extname(normalized).toLowerCase();
+      if (!SUPPORTED_LOCAL_EXTENSIONS.has(ext)) {
+        addWarning(diagnostics, 'unsupported_local_image_type', `Extensão de imagem não suportada: ${ext || 'sem extensão'}.`);
+        return null;
+      }
+
+      const workspaceRoot = path.resolve(process.cwd());
+      const publicRoot = path.resolve(workspaceRoot, 'public');
+      const candidates = [
+        path.resolve(publicRoot, normalized)
+      ];
+
+      if (ALLOWED_ROOT_IMAGE_ASSETS.has(normalized.replace(/\\/g, '/'))) {
+        candidates.push(path.resolve(workspaceRoot, normalized));
+      }
+
+      const file = candidates.find(candidate => (
+        fs.existsSync(candidate)
+        && (
+          candidate === path.resolve(workspaceRoot, normalized)
+            ? ALLOWED_ROOT_IMAGE_ASSETS.has(normalized.replace(/\\/g, '/'))
+            : candidate.startsWith(`${publicRoot}${path.sep}`)
+        )
+      ));
+      if (!file) return null;
+      const stat = fs.statSync(file);
+      if (stat.size > MAX_IMAGE_BYTES) {
+        addWarning(diagnostics, 'image_too_large', `Imagem local ignorada por exceder ${MAX_IMAGE_BYTES} bytes.`);
+        return null;
+      }
+      const mime = imageMimeFromExtension(file);
+      if (!mime) return null;
+      return normalizeProfileImageBuffer(fs.readFileSync(file), diagnostics, 'local-asset');
+    }
+  } catch {
+    addWarning(diagnostics, 'image_load_failed', 'Imagem ignorada por falha ao carregar.');
+    return null;
+  }
+
+  return null;
+}
+
+function contactLine(resume: ResumeData): string[] {
+  const info = resume.personalInfo;
+  return [
+    text(info.email),
+    text(info.phone),
+    text(info.whatsappPhone),
+    text(info.address),
+    info.age ? `${text(info.age)} anos` : '',
+    text(info.maritalStatus),
+    info.cnh && info.cnh !== 'Não possuo' ? `CNH: ${text(info.cnh)}` : '',
+    text(info.linkedin)
+  ].filter(Boolean);
+}
+
+function contactRows(resume: ResumeData): string[][] {
+  const items = contactLine(resume);
+  const rows: string[][] = [];
+  for (let index = 0; index < items.length; index += 2) {
+    rows.push([items[index] || '', items[index + 1] || '']);
+  }
+  return rows;
+}
+
+function sectionTitle(title: string, template: TemplateName): Content {
+  return {
+    text: title.toUpperCase(),
+    style: 'sectionTitle',
+    headlineLevel: 1,
+    margin: [0, template === 'template-modern' ? 11 : 10, 0, 5]
+  } as Content;
+}
+
+function bulletSeparator(index: number, total: number) {
+  return index < total - 1 ? ' • ' : '';
+}
+
+function sectionBlock(
+  id: string,
+  type: string,
+  title: string,
+  body: Content[],
+  blocks: PdfLayoutBlockDiagnostic[],
+  template: TemplateName
+): Content[] {
+  if (body.length === 0) return [];
+  blocks.push({ id: `${id}-title`, type, breakBefore: false });
+  body.forEach((_, index) => blocks.push({ id: `${id}-${index}`, type }));
+  return [
+    sectionTitle(title, template),
+    ...body
+  ];
+}
+
+function buildDocDefinition(
+  resume: ResumeData,
+  diagnostics: PdfRenderDiagnostics,
+  watermarked: boolean,
+  qrStrategy: QrReserveStrategy,
+  profileImage: string | null,
+  includeQrFooter: boolean
+): TDocumentDefinitions {
+  const template = normalizeTemplate(resume.style?.template);
+  const spec = TEMPLATE_SPECS[template];
+  const color = themeColor(resume);
+  const qrItems = getQrItems(resume);
+  const margins: [number, number, number, number] = [...spec.margins];
+  const safeZone = qrSafeZone(qrItems.length, template);
+
+  // Altura que o cartao de QR realmente ocupa a partir do rodape. `qrSafeZone().height`
+  // conta o padding vertical duas vezes e serve so para diagnostico.
+  const qrReservedHeight = qrItems.length > 0
+    ? safeZone.bottom + (safeZone.cardHeight || 0) + QR_BOX.verticalSafetyPadding
+    : 0;
+
+  // O cartao so e desenhado na pagina 1, mas `pageMargins` e global. Reservar a faixa nele
+  // protege a pagina 1 e desperdicia a mesma altura em todas as outras — o que chega a somar
+  // uma pagina inteira. A estrategia `page-1-only` mantem a margem padrao e empurra so o
+  // conteudo da pagina 1, e o resultado e conferido no PDF gerado antes de ser aceito.
+  if (qrItems.length > 0 && qrStrategy === 'reserve-all-pages') {
+    margins[3] = Math.max(margins[3], qrReservedHeight);
+  }
+
+  const qrBandTop = A4.height - qrReservedHeight;
+  // Limite inferior do conteudo, contado a partir do topo da pagina.
+  const contentBottomLimit = A4.height - margins[3];
+
+  diagnostics.qr = {
+    enabled: qrItems.length > 0,
+    count: qrItems.length,
+    safeZone
+  };
+
+  const content: Content[] = [];
+  const headerName = text(resume.personalInfo?.name);
+  const headerJobTitle = text(resume.personalInfo?.jobTitle);
+  const headerContactLine = contactLine(resume).join('  •  ');
+  const plainHeaderStack: Content[] = [
+    ...(headerName ? [{ text: headerName, style: spec.header === 'minimal' ? 'minimalName' : 'classicName' }] : []),
+    ...(headerJobTitle ? [{ text: headerJobTitle, style: 'jobTitle' }] : []),
+    // pdfmake so normaliza margens de 1, 2 ou 4 posicoes: com 3 o margin[3] fica undefined
+    // e corrompe o cursor vertical da pagina inteira.
+    ...(headerContactLine ? [{ text: headerContactLine, style: 'contact', margin: [0, headerName || headerJobTitle ? 8 : 0, 0, 0] }] : [])
+  ];
+
+  if (spec.header === 'band') {
+    const modernContactRows = contactRows(resume);
+    const modernHeaderStack: Content[] = [
+      ...(headerName ? [{ text: headerName, style: 'modernName' }] : []),
+      ...(headerJobTitle ? [{ text: headerJobTitle, style: 'modernJob' }] : []),
+      ...(modernContactRows.length > 0
+        ? [{
+            table: {
+              widths: ['*', '*'],
+              body: modernContactRows.map(row => [
+                { text: row[0], style: 'modernContact', border: [false, false, false, false] },
+                { text: row[1], style: 'modernContact', border: [false, false, false, false] }
+              ])
+            },
+            layout: {
+              hLineWidth: () => 0,
+              vLineWidth: () => 0,
+              paddingLeft: () => 0,
+              paddingRight: () => 8,
+              paddingTop: () => 1.5,
+              paddingBottom: () => 1.5
+            },
+            margin: [0, headerName || headerJobTitle ? 10 : 0, profileImage ? 8 : 0, 0]
+          } as Content]
+        : [])
+    ];
+    content.push({
+      table: {
+        widths: ['*', profileImage ? 86 : 0],
+        body: [[
+          {
+            stack: modernHeaderStack.length ? modernHeaderStack : [{ text: '' }],
+            border: [false, false, false, false],
+            fillColor: color,
+            margin: [margins[0], 22, 0, 15]
+          },
+          profileImage
+            ? {
+                image: profileImage,
+                width: 68,
+                height: 68,
+                fit: [68, 68],
+                border: [false, false, false, false],
+                fillColor: color,
+                alignment: 'right',
+                margin: [0, 22, margins[2], 0]
+              }
+            : {
+                text: '',
+                width: 0,
+                border: [false, false, false, false],
+                fillColor: color
+              }
+        ]]
+      },
+      layout: 'noBorders',
+      margin: [-margins[0], -margins[1], -margins[2], 18]
+    } as Content);
+  } else {
+    content.push({
+      columns: [
+        {
+          width: '*',
+          stack: plainHeaderStack.length ? plainHeaderStack : [{ text: '' }]
+        },
+        profileImage
+          ? { image: profileImage, width: 68, height: 68, fit: [68, 68], alignment: 'right' }
+          : { text: '', width: 0 }
+      ],
+      columnGap: 16,
+      margin: [0, 0, 0, 14]
+    } as Content);
+    content.push({ canvas: [{ type: 'line', x1: 0, y1: 0, x2: A4.width - margins[0] - margins[2], y2: 0, lineWidth: spec.header === 'minimal' ? 1.6 : 0.8, lineColor: spec.header === 'minimal' ? '#111827' : '#e5e7eb' }], margin: [0, 0, 0, 8] } as Content);
+  }
+
+  content.push(...sectionBlock('summary', 'summary', 'Resumo Profissional', text(resume.summary) ? [
+    { text: multiline(resume.summary), style: 'paragraph' } as Content
+  ] : [], diagnostics.blocks, template));
+
+  content.push(...sectionBlock('experience', 'experiences', 'Experiência Profissional',
+    (resume.experiences || [])
+      .filter(exp => text(exp.jobTitle) || text(exp.company) || text(exp.description))
+      .slice(0, MAX_PROFESSIONAL_EXPERIENCES)
+      .map(exp => {
+      const title = text(exp.jobTitle) || text(exp.company);
+      const meta = text(exp.jobTitle)
+        ? [text(exp.company), text(exp.location)].filter(Boolean).join(' • ')
+        : text(exp.location);
+      const date = [text(exp.startDate), text(exp.endDate)].filter(Boolean).join(' - ');
+      const description = multiline(exp.description);
+      const stack: Content[] = [
+        {
+          columns: [
+            { text: title, style: 'itemTitle', width: '*' },
+            ...(date ? [{ text: date, style: 'date', width: 'auto' }] : [])
+          ],
+          columnGap: 12
+        }
+      ];
+
+      if (meta) stack.push({ text: meta, style: 'muted' });
+      if (description) stack.push({ text: description, style: 'paragraph', margin: [0, 2, 0, 0] });
+
+      return {
+        stack,
+        margin: [0, 0, 0, description ? 7 : 4],
+        unbreakable: description.length < 650
+      } as Content;
+    }),
+    diagnostics.blocks,
+    template
+  ));
+
+  content.push(...sectionBlock('education', 'education', 'Formação Acadêmica',
+    (resume.education || []).filter(edu => text(edu.degree) || text(edu.institution)).map(edu => {
+      const primary = text(edu.degree) || text(edu.institution);
+      const secondary = text(edu.degree) ? text(edu.institution) : '';
+      const date = [text(edu.startDate), text(edu.endDate)].filter(Boolean).join(' - ');
+      const stack: Content[] = [
+        {
+          columns: [
+            { text: primary, style: 'itemTitle', width: '*' },
+            ...(date ? [{ text: date, style: 'date', width: 'auto' }] : [])
+          ],
+          columnGap: 12
+        }
+      ];
+
+      if (secondary) stack.push({ text: secondary, style: 'muted' });
+
+      return {
+        stack,
+        margin: [0, 0, 0, 5],
+        unbreakable: true
+      } as Content;
+    }),
+    diagnostics.blocks,
+    template
+  ));
+
+  content.push(...sectionBlock('courses', 'courses', 'Cursos Complementares',
+    (resume.courses || []).filter(course => text(course.name) || text(course.institution)).map(course => {
+      const primary = text(course.name) || text(course.institution);
+      const secondary = text(course.name) ? text(course.institution) : '';
+      const date = text(course.completionDate);
+      const stack: Content[] = [{ text: primary, style: 'itemTitle' }];
+      if (secondary) stack.push({ text: secondary, style: 'muted' });
+
+      return {
+        columns: [
+          { stack, width: '*' },
+          ...(date ? [{ text: date, style: 'date', width: 'auto' }] : [])
+        ],
+        margin: [0, 0, 0, 5],
+        unbreakable: true
+      } as Content;
+    }),
+    diagnostics.blocks,
+    template
+  ));
+
+  const languages = (resume.languages || [])
+    .filter(lang => text(lang.language))
+    .map(lang => text(lang.proficiency) ? `${text(lang.language)}: ${text(lang.proficiency)}` : text(lang.language));
+
+  content.push(...sectionBlock('languages', 'languages', 'Idiomas',
+    languages.length > 0 ? [{
+      text: languages
+        .join('   •   '),
+      style: 'paragraph'
+    } as Content] : [],
+    diagnostics.blocks,
+    template
+  ));
+
+  const skills = (resume.skills || []).map(skill => text(skill)).filter(Boolean);
+  content.push(...sectionBlock('skills', 'skills', 'Habilidades e Competências',
+    skills.length > 0 ? [{
+      text: skills.map((skill, index) => `${skill}${bulletSeparator(index, skills.length)}`).join(''),
+      style: 'paragraph'
+    } as Content] : [],
+    diagnostics.blocks,
+    template
+  ));
+
+  const footer: DynamicContent = (currentPage: number) => {
+    if (currentPage !== 1 || qrItems.length === 0 || !includeQrFooter) return { text: '' };
+    // A faixa do rodape comeca em `A4.height - margins[3]`; o cartao precisa subir ate
+    // `A4.height - safeZone.bottom - cardHeight`. Com a margem padrao o deslocamento e
+    // negativo, e o pdfmake aceita margem negativa (o cabecalho `band` ja depende disso).
+    const footerTopOffset = margins[3] - safeZone.bottom - (safeZone.cardHeight || 0);
+    return {
+      margin: [margins[0], footerTopOffset, safeZone.right, 0],
+      columns: [
+        { text: '', width: '*' },
+        {
+          width: safeZone.cardWidth || safeZone.width,
+          table: {
+            widths: qrItems.map(() => QR_BOX.size),
+            body: [[
+              ...qrItems.map(item => ({
+                stack: [
+                  { text: item.label, fontSize: QR_BOX.labelSize, bold: true, alignment: 'center', margin: [0, 0, 0, 3] },
+                  // ECC 'H' inflava o QR para 57 modulos (0,31 mm/modulo impresso), abaixo do
+                  // que uma camera de celular le. 'M' e o mesmo nivel do motor Canva.
+                  { qr: item.value, fit: QR_BOX.size, eccLevel: QR_ERROR_CORRECTION, margin: [0, 0, 0, 0] }
+                ],
+                margin: [0, 0, 0, 0],
+                border: [false, false, false, false]
+              }))
+            ]]
+          },
+          layout: {
+            hLineWidth: () => 0,
+            vLineWidth: () => 0,
+            paddingLeft: () => QR_BOX.padding / 2,
+            paddingRight: () => QR_BOX.padding / 2,
+            paddingTop: () => QR_BOX.padding / 2,
+            paddingBottom: () => QR_BOX.padding / 2
+          },
+          fillColor: '#ffffff'
+        } as Content
+      ]
+    };
+  };
+
+  // `pageBreakBefore` recebe nos de todos os niveis (containers e folhas). Marcar os blocos
+  // de topo com um id da uma ancora confiavel: o inicio do proximo `blk-` limita onde o
+  // bloco atual termina, que e o dado que o pdfmake nao expoe (`nodeInfo.height` vem vazio).
+  const TOP_LEVEL_BLOCK_ID = /^blk-\d+$/;
+  content.forEach((node, index) => {
+    node.id = `blk-${index}`;
+  });
+
+  // Espaco minimo que um titulo de secao precisa deixar abaixo de si: ele proprio mais duas
+  // linhas do primeiro item. Abaixo disso o titulo fica orfao no rodape.
+  const MIN_SPACE_AFTER_SECTION_TITLE = spec.baseFontSize * 1.6 * 3;
+
+  return {
+    pageSize: 'A4',
+    pageMargins: margins,
+    watermark: watermarked
+      ? {
+          text: 'PREVIEW',
+          color: '#6b7280',
+          opacity: 0.07,
+          bold: true,
+          italics: false,
+          fontSize: 96
+        }
+      : undefined,
+    defaultStyle: {
+      font: pdfFontFamilyFor(template),
+      fontSize: spec.baseFontSize,
+      color: '#1f2937',
+      lineHeight: 1.18
+    },
+    styles: {
+      modernName: { fontSize: 21, bold: true, color: '#ffffff' },
+      modernJob: { fontSize: 12, color: '#dbeafe', margin: [0, 2, 0, 0] },
+      modernContact: { fontSize: 7.6, color: '#eff6ff', lineHeight: 1.18 },
+      classicName: { fontSize: 24, bold: true, color },
+      minimalName: { fontSize: 18, bold: true, color: '#111827', characterSpacing: 1.2 },
+      jobTitle: { fontSize: 11, color: '#4b5563', margin: [0, 2, 0, 0] },
+      contact: { fontSize: 8.4, color: '#374151', lineHeight: 1.25 },
+      sectionTitle: {
+        fontSize: template === 'template-minimalist' ? 9 : 10,
+        bold: true,
+        color: spec.sectionColor === 'theme' ? color : '#111827',
+        characterSpacing: 0.8,
+        decoration: template === 'template-minimalist' ? undefined : 'underline',
+        decorationColor: '#d1d5db'
+      },
+      itemTitle: { bold: true, fontSize: spec.baseFontSize + 0.6, color: '#111827' },
+      paragraph: { color: '#374151', lineHeight: 1.22 },
+      muted: { color: '#4b5563', margin: [0, 1, 0, 0] },
+      date: { color: '#6b7280', fontSize: 7.8, alignment: 'right' }
+    },
+    content,
+    footer,
+    // O pdfmake entrega os vizinhos como Arrays de `nodeInfo`
+    // (layoutBuilder.js: `pageBreakBeforeFct(node.nodeInfo, following, next, previous)`)
+    // e so calcula `previous` se a funcao declarar 4 parametros.
+    pageBreakBefore(currentNode: any, following: any[], nextPage: any[], previous: any[]) {
+      // So blocos de topo: quebrar dentro de um `columns`/`stack` desmontaria o bloco.
+      if (!TOP_LEVEL_BLOCK_ID.test(currentNode.id || '')) return false;
+      // Quebrar antes do primeiro no da pagina so produz uma pagina em branco.
+      if (previous.length === 0) return false;
+
+      const proximoBloco = following.find(node => TOP_LEVEL_BLOCK_ID.test(node.id || ''));
+      const top = currentNode.startPosition?.top;
+      if (typeof top !== 'number') return false;
+
+      // Titulo de secao sozinho no rodape desce junto com o conteudo dele.
+      //
+      // A checagem usa so a posicao do proprio titulo. O `startPosition` do bloco seguinte
+      // nao serve: um bloco `unbreakable` que nao coube guarda a posicao da tentativa na
+      // pagina anterior, entao ele se apresenta como se ainda estivesse nela.
+      if (currentNode.headlineLevel === 1) {
+        if (!proximoBloco) return true;
+        if (top + MIN_SPACE_AFTER_SECTION_TITLE > contentBottomLimit) return true;
+      }
+
+      if (qrItems.length === 0 || qrStrategy !== 'page-1-only') return false;
+      // O cartao de QR so e desenhado na pagina 1.
+      if (currentNode.pageNumbers?.[0] !== 1) return false;
+
+      // O bloco comeca dentro da faixa do cartao.
+      if (top >= qrBandTop) return true;
+
+      // Ultimo bloco de uma pagina 1 que transbordou: ele desceu ate a margem inferior,
+      // logo cruzou a faixa. Quando nada sobra para a pagina 2 o documento acabou aqui e
+      // nao da para inferir a altura do bloco — nesse caso a conferencia do PDF gerado
+      // decide se a estrategia vale.
+      return !proximoBloco && nextPage.length > 0 && contentBottomLimit > qrBandTop;
+    },
+    info: {
+      title: fileNameFor(resume).replace(/\.pdf$/, ''),
+      author: 'VelCurrículo',
+      subject: 'Currículo profissional',
+      keywords: 'currículo, resume, ATS',
+      creator: 'VelCurrículo PDF Engine',
+      producer: 'pdfmake'
+    },
+    compress: true
+  };
+}
+
+/**
+ * Conta as paginas pelo proprio documento, via `bufferedPageRange()` do pdfkit.
+ *
+ * A versao anterior procurava `/Type /Page` no binario. Funciona enquanto o pdfkit nao
+ * comprimir os dicionarios de objeto — no dia em que comprimir, devolve `1` em silencio, e
+ * esse numero vai para o cliente e para a tabela `pdf_renders`.
+ *
+ * Escutar `pageAdded` tambem nao serve: o `createPdfKitDocument` do pdfmake ja monta o
+ * documento inteiro antes de retornar, entao nao sobra evento para ouvir.
+ */
+function renderBuffer(docDefinition: TDocumentDefinitions): Promise<{ buffer: Buffer; pageCount: number }> {
+  return new Promise((resolve, reject) => {
+    const printer = new PdfPrinter(pdfFontDescriptors());
+    const pdfDoc = printer.createPdfKitDocument(docDefinition, { bufferPages: true });
+    const pageCount = Math.max(1, pdfDoc.bufferedPageRange().count);
+    const chunks: Buffer[] = [];
+    pdfDoc.on('data', chunk => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+    pdfDoc.on('end', () => resolve({ buffer: Buffer.concat(chunks), pageCount }));
+    pdfDoc.on('error', reject);
+    pdfDoc.end();
+  });
+}
+
+/**
+ * Confere, no PDF gerado, se o conteudo da pagina 1 respeitou a faixa do cartao de QR.
+ *
+ * A conferencia e puramente posicional. Com as fontes embutidas o PDF usa Identity-H e as
+ * strings do content stream carregam glyph ids, nao Unicode — qualquer regra baseada no
+ * texto (por exemplo ignorar as etiquetas "LinkedIn"/"WhatsApp") sairia errada. Por isso o
+ * render usado aqui vem sem o rodape: assim tudo que aparece na faixa e conteudo de fato.
+ */
+function page1ContentClearsQrBand(buffer: Buffer, safeZone: QrSafeZone): boolean {
+  const page1 = extractPdfTextItems(buffer).filter(item => item.page === 1 && item.text.trim());
+  // Sem nenhum item legivel a leitura falhou; nesse caso nao se aprova o atalho.
+  if (page1.length === 0) return false;
+
+  const bandTop = safeZone.bottom + (safeZone.cardHeight || 0) + (safeZone.verticalPadding || 0);
+  return !page1.some(item => item.y < bandTop);
+}
+
+export async function renderResumePdf(request: PdfRenderRequest): Promise<PdfRenderResult> {
+  const resume = request.resume;
+  const template = normalizeTemplate(resume.style?.template);
+  const watermarked = request.options?.watermark === true || request.options?.source === 'preview';
+  const diagnostics: PdfRenderDiagnostics = {
+    engine: 'pdfmake',
+    template,
+    pages: 1,
+    source: request.options?.source,
+    watermarked,
+    image: {
+      included: false,
+      source: 'none'
+    },
+    qr: {
+      enabled: false,
+      count: 0,
+      safeZone: { width: 0, height: 0, bottom: 0, right: 0 }
+    },
+    blocks: [],
+    warnings: [],
+    generatedAt: new Date().toISOString()
+  };
+
+  // A foto e normalizada uma unica vez: e a etapa cara e cada passada de `buildDocDefinition`
+  // reemitiria os mesmos avisos.
+  const profileImage = await imageToDataUrl(resume.personalInfo?.profilePicture || '', diagnostics);
+
+  const qrItems = getQrItems(resume);
+  const safeZone = qrSafeZone(qrItems.length, template);
+
+  const renderWith = async (strategy: QrReserveStrategy, includeQrFooter: boolean) => {
+    // `buildDocDefinition` acumula em `blocks`; sem zerar, a segunda passada duplicaria tudo.
+    diagnostics.blocks = [];
+    return renderBuffer(buildDocDefinition(resume, diagnostics, watermarked, strategy, profileImage, includeQrFooter));
+  };
+
+  let qrStrategy: QrReserveStrategy = 'page-1-only';
+
+  if (qrItems.length > 0) {
+    // A estrategia enxuta depende de estimar onde cada bloco termina, coisa que o pdfmake nao
+    // informa. Entao o layout e conferido antes: renderiza sem o rodape (o cartao nao muda o
+    // fluxo do conteudo, so ocupa a margem) e mede se algo desceu ate a faixa do cartao.
+    const semRodape = await renderWith(qrStrategy, false);
+    if (!page1ContentClearsQrBand(semRodape.buffer, safeZone)) qrStrategy = 'reserve-all-pages';
+  }
+
+  const { buffer, pageCount } = await renderWith(qrStrategy, true);
+
+  diagnostics.pages = pageCount;
+
+  if (diagnostics.qr.enabled) {
+    diagnostics.qrStrategy = qrStrategy;
+    diagnostics.blocks.push({
+      id: 'qr-safe-zone',
+      type: 'qr',
+      page: 1,
+      protectedFromQr: true
+    });
+  }
+
+  return {
+    pdfBase64: buffer.toString('base64'),
+    fileName: fileNameFor(resume),
+    pageCount: diagnostics.pages,
+    byteLength: buffer.byteLength,
+    diagnostics,
+    watermarked
+  };
+}

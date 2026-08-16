@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <title>Canva Real Text Audit</title>
+  </head>
+  <body>
+    <script type="module">
+      import '@fontsource/poppins/400.css';
+      import '@fontsource/poppins/500.css';
+      import '@fontsource/poppins/600.css';
+      import '@fontsource/poppins/700.css';
+      import '@fontsource/lato/400.css';
+      import '@fontsource/lato/700.css';
+      import { buildCanvasDocument } from '/services/canvaDocument.ts';
+
+      const waitForFonts = async () => {
+        if (!document.fonts) return;
+        await Promise.all([
+          document.fonts.load('400 14px Poppins'),
+          document.fonts.load('500 14px Poppins'),
+          document.fonts.load('600 14px Poppins'),
+          document.fonts.load('700 14px Poppins'),
+          document.fonts.load('400 14px Lato'),
+          document.fonts.load('700 14px Lato'),
+          document.fonts.ready,
+        ]);
+      };
+
+      const walkLeaves = (node, offsetX = 0, offsetY = 0, output = []) => {
+        const ax = offsetX + node.x;
+        const ay = offsetY + node.y;
+        if (node.type === 'group') {
+          node.children.forEach(child => walkLeaves(child, ax, ay, output));
+          return output;
+        }
+        if (node.visible !== false) output.push({ ...node, ax, ay });
+        return output;
+      };
+
+      const box = node => {
+        if (node.type === 'line') {
+          const stroke = Math.max(1, node.strokeWidth || 1);
+          return { left: node.ax, top: node.ay - stroke / 2, right: node.ax + node.width, bottom: node.ay + stroke / 2 };
+        }
+        return { left: node.ax, top: node.ay, right: node.ax + node.width, bottom: node.ay + node.height };
+      };
+
+      const intersects = (a, b) => (
+        a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+      );
+
+      const requiredBufferForNode = node => {
+        if (node.id.startsWith('contact-')) return 4;
+        if (node.id.startsWith('skills-pill-text-')) return 4;
+        if (node.id.startsWith('skills-text')) return 10;
+        if (node.id.startsWith('languages-text-')) return 4;
+        if (node.align === 'right' || node.id.includes('-date-')) return 4;
+        return 4;
+      };
+
+      const signatureOf = documentModel => {
+        const parts = [
+          documentModel.theme.template,
+          documentModel.theme.color,
+          String(documentModel.pages.length),
+        ];
+        documentModel.pages.forEach((page, pageIndex) => {
+          parts.push(`p${pageIndex}:${page.nodes.length}`);
+          page.nodes.flatMap(node => walkLeaves(node)).forEach(node => {
+            const rounded = [node.ax, node.ay, node.width, node.height]
+              .map(value => Number(value || 0).toFixed(2))
+              .join(',');
+            parts.push(`${node.id}:${node.type}:${rounded}:${node.text || ''}`);
+          });
+        });
+        let hash = 2166136261;
+        const value = parts.join('|');
+        for (let index = 0; index < value.length; index += 1) {
+          hash ^= value.charCodeAt(index);
+          hash = Math.imul(hash, 16777619);
+        }
+        return (hash >>> 0).toString(16);
+      };
+
+      const textWidth = (ctx, node, line) => {
+        ctx.font = `${node.fontWeight || '400'} ${node.fontSize}px "${node.fontFamily}"`;
+        const metrics = ctx.measureText(line);
+        const glyphBounds = Math.abs(metrics.actualBoundingBoxLeft || 0) + Math.abs(metrics.actualBoundingBoxRight || 0);
+        const baseWidth = Math.max(metrics.width, glyphBounds);
+        const letterSpacing = Math.max(0, node.letterSpacing || 0) * Math.max(0, Array.from(line).length - 1);
+        return baseWidth + letterSpacing;
+      };
+
+      window.__auditCanvaRealText = async resumes => {
+        await waitForFonts();
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        const failures = [];
+        const stats = {
+          documents: 0,
+          pages: 0,
+          textNodes: 0,
+          lines: 0,
+          riskyLines: 0,
+          minBuffer: Number.POSITIVE_INFINITY,
+          worstLine: null,
+          signatures: [],
+        };
+
+        resumes.forEach(({ label, resume }) => {
+          const documentModel = buildCanvasDocument(resume);
+          stats.documents += 1;
+          stats.pages += documentModel.pages.length;
+          stats.signatures.push({ label, signature: signatureOf(documentModel) });
+          documentModel.pages.forEach((page, pageIndex) => {
+            const leaves = page.nodes.flatMap(node => walkLeaves(node));
+            const textNodes = leaves.filter(node => node.type === 'text' && node.visible !== false);
+            stats.textNodes += textNodes.length;
+
+            leaves.forEach(node => {
+              const nodeBox = box(node);
+              if (![nodeBox.left, nodeBox.top, nodeBox.right, nodeBox.bottom].every(Number.isFinite)) {
+                failures.push(`${label} p${pageIndex + 1} ${node.id}: geometria invalida ${JSON.stringify(nodeBox)}`);
+              }
+              if (nodeBox.left < -1 || nodeBox.top < -1 || nodeBox.right > page.width + 1 || nodeBox.bottom > page.height + 1) {
+                failures.push(`${label} p${pageIndex + 1} ${node.id}: node fora do A4 ${JSON.stringify(nodeBox)}`);
+              }
+            });
+
+            const qr = leaves.find(node => node.type === 'qrGroup');
+            if (qr?.metrics?.safeZone) {
+              const safe = qr.metrics.safeZone;
+              leaves.forEach(node => {
+                if (node.type === 'qrGroup') return;
+                if (intersects(box(node), safe)) {
+                  failures.push(`${label} p${pageIndex + 1} ${node.id}: colisao com safe-zone QR ${JSON.stringify(box(node))}`);
+                }
+              });
+            }
+
+            textNodes.forEach(node => {
+              String(node.text || '').split('\n').forEach(line => {
+                if (!line.trim()) return;
+                stats.lines += 1;
+                const measured = textWidth(ctx, node, line);
+                const buffer = node.width - measured;
+                const requiredBuffer = requiredBufferForNode(node);
+                if (buffer < 4) stats.riskyLines += 1;
+                if (buffer < stats.minBuffer) {
+                  stats.minBuffer = buffer;
+                  stats.worstLine = {
+                    label,
+                    page: pageIndex + 1,
+                    id: node.id,
+                    width: Math.round(node.width * 100) / 100,
+                    measured: Math.round(measured * 100) / 100,
+                    buffer: Math.round(buffer * 100) / 100,
+                    line: line.slice(0, 100),
+                  };
+                }
+                if (buffer < requiredBuffer) {
+                  failures.push(`${label} p${pageIndex + 1} ${node.id}: buffer real insuficiente (${buffer.toFixed(2)}px/${requiredBuffer}px) "${line.slice(0, 100)}"`);
+                }
+              });
+            });
+          });
+        });
+
+        return {
+          ...stats,
+          minBuffer: Number.isFinite(stats.minBuffer) ? Math.round(stats.minBuffer * 100) / 100 : null,
+          failures,
+        };
+      };
+
+      document.body.dataset.ready = 'true';
+    </script>
+  </body>
+</html>

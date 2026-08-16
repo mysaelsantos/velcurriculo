@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "VINNX ERP Replica Config",
+  "type": "object",
+  "required": ["client", "targetPath", "supabase"],
+  "properties": {
+    "client": {
+      "type": "object",
+      "required": ["name", "slug"],
+      "properties": {
+        "name": { "type": "string" },
+        "slug": { "type": "string" },
+        "displayName": { "type": "string" },
+        "shortName": { "type": "string" }
+      }
+    },
+    "targetPath": { "type": "string" },
+    "installDependencies": { "type": "boolean" },
+    "copy": {
+      "type": "object",
+      "properties": {
+        "mode": { "enum": ["manifest", "full"] },
+        "manifest": { "type": "string" },
+        "exclude": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "github": {
+      "type": "object",
+      "properties": {
+        "repoUrl": { "type": "string" }
+      }
+    },
+    "supabase": {
+      "type": "object",
+      "required": ["url", "anonKey"],
+      "properties": {
+        "projectRef": { "type": "string" },
+        "url": { "type": "string" },
+        "anonKey": { "type": "string" },
+        "serviceRoleKey": { "type": "string" },
+        "databaseUrl": { "type": "string" },
+        "directUrl": { "type": "string" },
+        "linkProject": { "type": "boolean" },
+        "pushDatabase": { "type": "boolean" },
+        "includeSeed": { "type": "boolean" }
+      }
+    },
+    "vercel": {
+      "type": "object",
+      "properties": {
+        "project": { "type": "string" },
+        "scope": { "type": "string" },
+        "projectId": { "type": "string" },
+        "teamId": { "type": "string" },
+        "token": { "type": "string" },
+        "linkProject": { "type": "boolean" },
+        "setEnv": { "type": "boolean" },
+        "deployProduction": { "type": "boolean" }
+      }
+    },
+    "env": { "type": "object", "additionalProperties": { "type": "string" } },
+    "verification": {
+      "type": "object",
+      "properties": {
+        "profile": { "enum": ["standard", "production"] },
+        "url": { "type": "string" },
+        "diagnosticEmail": { "type": "string" },
+        "diagnosticPassword": { "type": "string" }
+      }
+    }
+  }
+}

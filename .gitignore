@@ -1,0 +1,18 @@
+node_modules/
+dist/
+.vercel/
+artifacts/
+
+.env
+.env.*
+!.env.example
+.secrets/
+
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Logs de dev-server (vite/vercel/erp) espalhados pela raiz e pelas pastas de ferramenta.
+*.log
+.codex/
+.codex-logs/

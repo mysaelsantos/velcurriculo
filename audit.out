@@ -1,0 +1,37 @@
+A1: titulo de secao x linha de contato
+  template-modern        contato=762.91 titulo=671.51 folga=91.40pt
+  template-classic       contato=741.66 titulo=689.08 folga=52.57pt
+  template-minimalist    contato=746.21 titulo=694.35 folga=51.86pt
+
+A3: custo de pagina do cartao de QR
+  sem QR: 2 pagina(s) | com QR: 2 pagina(s)
+  faixa protegida da pagina 1: y < 119.5pt | invasores: 0
+  (sem paginas intermediarias para comparar neste fixture)
+
+A5: repertorio de caracteres no PDF do servidor
+  modo: Helvetica/WinAnsi (padrao) | glifos cobertos: 218
+  entrada : Meta → 20% ✓ ok ★ — fim • ≥ 5 “aspas” ‘x’ · × – 3 😀
+  esperado: Meta -> 20% • ok * — fim • >= 5 “aspas” ‘x’ · × – 3
+  saida   : Meta -> 20% • ok * — fim • >= 5 “aspas” ‘x’ · × – 3
+  preservados sem alteracao: “ ” ‘ ’ — – · ×
+
+A11: pipeline de foto do servidor
+  4000x3000 JPEG (12 MP)   foto incluida=true avisos=[nenhum]
+  WebP 400x400             foto incluida=true avisos=[nenhum]
+  base64 corrompido        foto incluida=false avisos=[invalid_data_image]
+  PNG truncado             foto incluida=false avisos=[image_normalize_failed]
+  SVG (nao suportado)      foto incluida=false avisos=[unsupported_image_type]
+  avisos emitidos: [invalid_data_image, image_normalize_failed, unsupported_image_type, external_image_blocked, unsupported_local_image_type] — todos com mensagem: true
+
+A12: regra pageBreakBefore viva
+  assinatura declarada com 2 parametros (pdfmake so calcula "following" se >= 2)
+  6 experiencias -> 1 pagina(s) | titulo orfao: nenhum
+  7 experiencias -> 2 pagina(s) | titulo orfao: nenhum
+  8 experiencias -> 2 pagina(s) | titulo orfao: nenhum
+
+A3-fuzz: faixa do QR limpa em varios tamanhos de conteudo
+  42 combinacoes | invasoes: nenhuma
+  custo do cartao: 6/42 casos ganharam 1 pagina | pior desperdicio em paginas >= 2: 0.0pt
+  estrategia usada: page-1-only=33 reserve-all-pages=9
+
+pdf-engine-audit: todas as assercoes passaram.

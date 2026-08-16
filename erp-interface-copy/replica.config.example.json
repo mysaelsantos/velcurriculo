@@ -1,0 +1,58 @@
+{
+  "client": {
+    "name": "Cliente Exemplo ERP",
+    "slug": "cliente-exemplo-erp",
+    "displayName": "Cliente Exemplo ERP",
+    "shortName": "ERP"
+  },
+  "targetPath": "../cliente-exemplo-erp",
+  "installDependencies": true,
+  "copy": {
+    "mode": "manifest",
+    "manifest": "replica.copy-manifest.json",
+    "exclude": []
+  },
+  "github": {
+    "repoUrl": "https://github.com/sua-org/cliente-exemplo-erp.git"
+  },
+  "supabase": {
+    "projectRef": "novo-project-ref",
+    "url": "https://novo-project-ref.supabase.co",
+    "anonKey": "cole-a-anon-key",
+    "serviceRoleKey": "cole-a-service-role-key",
+    "databaseUrl": "postgresql://postgres.novo-project-ref:[PASSWORD_URL_ENCODED]@aws-1-sa-east-1.pooler.supabase.com:5432/postgres",
+    "directUrl": "postgresql://postgres:[PASSWORD_URL_ENCODED]@db.novo-project-ref.supabase.co:5432/postgres",
+    "linkProject": false,
+    "pushDatabase": false,
+    "includeSeed": false
+  },
+  "vercel": {
+    "project": "cliente-exemplo-erp",
+    "scope": "sua-team-ou-usuario",
+    "projectId": "prj_...",
+    "teamId": "team_...",
+    "token": "",
+    "linkProject": false,
+    "setEnv": false,
+    "deployProduction": false
+  },
+  "env": {
+    "VINNX_APP_URL": "https://cliente-exemplo-erp.vercel.app",
+    "PUBLIC_SITE_URL": "https://cliente-exemplo-erp.vercel.app/#/site",
+    "VITE_API_BASE_URL": "",
+    "CORS_ORIGINS": "https://cliente-exemplo-erp.vercel.app",
+    "CRON_SECRET": "gere-um-segredo-forte",
+    "PUSH_API_SECRET": "gere-um-segredo-forte",
+    "INTERNAL_API_SECRET": "gere-um-segredo-forte",
+    "VAPID_PUBLIC_KEY": "cole-a-chave-publica-vapid",
+    "VAPID_PRIVATE_KEY": "cole-a-chave-privada-vapid",
+    "FISCAL_EMAIL_FROM": "",
+    "FISCAL_EMAIL_FROM_NAME": "Cliente Exemplo ERP"
+  },
+  "verification": {
+    "profile": "production",
+    "url": "https://cliente-exemplo-erp.vercel.app",
+    "diagnosticEmail": "diagnostico@cliente-exemplo.com",
+    "diagnosticPassword": "gere-uma-senha-forte"
+  }
+}

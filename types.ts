@@ -1,0 +1,333 @@
+// types.ts
+
+export interface PersonalInfo {
+  name: string;
+  jobTitle: string;
+  email: string;
+  phone: string;
+  whatsappPhone?: string; // Segundo número (WhatsApp) - usado no QR Code quando preenchido
+  address: string;
+  age: string;
+  maritalStatus: string;
+  cnh: string;
+  linkedin?: string;
+  profilePicture: string;
+}
+
+export interface Experience {
+  id: string;
+  jobTitle: string;
+  company: string;
+  location: string;
+  startDate: string;
+  endDate: string;
+  description: string;
+}
+
+export interface Education {
+  id: string;
+  degree: string;
+  institution: string;
+  startDate: string;
+  endDate: string;
+}
+
+export interface Course {
+  id: string;
+  name: string;
+  institution: string;
+  completionDate: string;
+}
+
+export interface Language {
+  id: string;
+  language: string;
+  proficiency: 'Básico' | 'Intermediário' | 'Avançado' | 'Fluente' | '';
+}
+
+export interface Style {
+  template: 'template-modern' | 'template-classic' | 'template-minimalist';
+  color: string;
+  showQRCode: boolean;
+  showLinkedinQr?: boolean;
+}
+
+export interface ResumeData {
+  personalInfo: PersonalInfo;
+  summary: string;
+  experiences: Experience[];
+  education: Education[];
+  courses: Course[];
+  languages: Language[];
+  skills: string[];
+  style: Style;
+}
+
+// Interface estendida para a paginação
+export interface PageData extends Partial<ResumeData> {
+  // Distância exata do topo do <main> até onde o QR Code começa.
+  // Isso posiciona o espaçador fantasma.
+  qrSpacerMarginTop?: number;
+  qrCodeOffsets?: Record<string, number>;
+}
+
+export type PdfEngine = 'legacy' | 'new';
+export type ResumeRenderEngine = 'legacy' | 'pdfmake' | 'canva';
+export type PdfRenderSource = 'preview' | 'download' | 'admin' | 'fixture';
+export type PaymentProduct = 'pdf' | 'pdf_plus_site';
+
+export interface PdfRenderRequest {
+  resume: ResumeData;
+  options?: {
+    engine?: PdfEngine;
+    includeDiagnostics?: boolean;
+    persist?: boolean;
+    source?: PdfRenderSource;
+    renderToken?: string;
+    watermark?: boolean;
+  };
+}
+
+export interface PdfLayoutWarning {
+  code: string;
+  message: string;
+  blockId?: string;
+  page?: number;
+}
+
+export interface PdfLayoutBlockDiagnostic {
+  id: string;
+  type: string;
+  page?: number;
+  breakBefore?: boolean;
+  protectedFromQr?: boolean;
+}
+
+export interface PdfRenderDiagnostics {
+  engine: 'pdfmake';
+  template: Style['template'];
+  pages: number;
+  source?: PdfRenderSource;
+  watermarked: boolean;
+  image: {
+    included: boolean;
+    source: 'none' | 'data-url' | 'local-asset';
+    byteLength?: number;
+  };
+  qr: {
+    enabled: boolean;
+    count: number;
+    safeZone: {
+      width: number;
+      height: number;
+      bottom: number;
+      right: number;
+      cardWidth?: number;
+      cardHeight?: number;
+      horizontalPadding?: number;
+      verticalPadding?: number;
+    };
+  };
+  /** Como o espaco do cartao de QR foi reservado: so na pagina 1 ou em todas. */
+  qrStrategy?: 'page-1-only' | 'reserve-all-pages';
+  blocks: PdfLayoutBlockDiagnostic[];
+  warnings: PdfLayoutWarning[];
+  generatedAt: string;
+}
+
+export interface PdfRenderResult {
+  pdfBase64: string;
+  fileName: string;
+  pageCount: number;
+  byteLength: number;
+  diagnostics: PdfRenderDiagnostics;
+  watermarked: boolean;
+  storagePath?: string;
+  signedUrl?: string;
+}
+
+export interface Coupon {
+  code: string;
+  type: 'fixed' | 'percentage';
+  value: number;
+  maxUses: number;
+  usageCount: number;
+  maxUsesPerUser?: number;
+  usedBy?: string[];
+  isActive: boolean;
+  pin?: string;
+  commissionPerUse?: number;
+  totalWithdrawn?: number;
+}
+
+export interface PaymentSession {
+  paymentId: string;
+  status: 'pending' | 'succeeded' | 'failed';
+  amount: number;
+  copyPasteCode?: string;
+  qrCodeUrl?: string;
+  couponCode?: string | null;
+  userEmail?: string | null;
+  externalReference?: string | null;
+  statusSecret?: string | null;
+  renderToken?: string | null;
+  profileSetupToken?: string | null;
+  product?: PaymentProduct;
+  createdAt?: string;
+}
+
+export interface PaymentTransaction {
+  id?: string;
+  paymentId?: string | null;
+  externalReference: string;
+  status: 'pending' | 'succeeded' | 'failed';
+  amount: number;
+  customerName?: string | null;
+  customerEmail?: string | null;
+  couponCode?: string | null;
+  resumeHash?: string | null;
+  resumeSnapshot?: ResumeData | null;
+  paymentMethod?: 'pix' | string;
+  product?: 'pdf_only' | 'pdf_plus_site';
+  approvedAt?: string | null;
+  createdAt?: string;
+}
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  name?: string | null;
+  authUserId?: string | null;
+  pinSet: boolean;
+  createdAt?: string;
+}
+
+export interface UserResume {
+  id: string;
+  profileId: string;
+  paymentId?: string | null;
+  resumeHash: string;
+  resumeSnapshot: ResumeData;
+  product: 'pdf_only' | 'pdf_plus_site';
+  createdAt?: string;
+}
+
+export interface PublicResumeSite {
+  id: string;
+  profileId: string;
+  resumeId?: string | null;
+  slug?: string | null;
+  isPublished: boolean;
+  title?: string | null;
+  bio?: string | null;
+  about?: string | null;
+  portfolioUrl?: string | null;
+  linkedinUrl?: string | null;
+  whatsappUrl?: string | null;
+  themeColor?: string | null;
+  resumeSnapshot?: ResumeData | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ProfileSession {
+  token: string;
+  expiresAt: string;
+  profile: UserProfile;
+}
+
+export interface StoreSetting {
+  id?: string;
+  key: string;
+  value: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type PortalNotificationType = 'info' | 'success' | 'warning' | 'error';
+
+export interface UserNotification {
+  id: string;
+  profileId?: string | null;
+  authUserId?: string | null;
+  type: PortalNotificationType;
+  title: string;
+  message?: string | null;
+  actionLabel?: string | null;
+  actionUrl?: string | null;
+  category: string;
+  read: boolean;
+  readAt?: string | null;
+  createdAt: string;
+}
+
+export interface JobPost {
+  id: string;
+  title: string;
+  company?: string | null;
+  location?: string | null;
+  workMode?: string | null;
+  salary?: string | null;
+  description?: string | null;
+  applyUrl?: string | null;
+  tags: string[];
+  status: 'draft' | 'published' | 'archived';
+  featured: boolean;
+  publishedAt?: string | null;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface SavedJob {
+  id: string;
+  profileId: string;
+  jobId: string;
+  createdAt: string;
+}
+
+export interface JobApplication {
+  id: string;
+  profileId: string;
+  jobId: string;
+  resumeId?: string | null;
+  status: 'started' | 'applied' | 'viewed' | 'rejected' | 'hired';
+  coverNote?: string | null;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface UserPortalDashboard {
+  profile: UserProfile;
+  resumes: UserResume[];
+  site: PublicResumeSite | null;
+  suggestedSlug: string;
+  notifications: UserNotification[];
+  jobs: JobPost[];
+  savedJobs: SavedJob[];
+  applications: JobApplication[];
+}
+
+export interface Lead {
+  id?: string;
+  name: string;
+  email: string;
+  phone?: string;
+  age?: string;
+  city?: string;
+  jobTitle?: string;
+  template?: Style['template'];
+  generatedAt?: string;
+  fullDataBackup?: ResumeData;
+}
+
+export interface BugReport {
+  id?: string;
+  description: string;
+  images?: string[];
+  userName?: string;
+  userEmail?: string;
+  userAgent?: string;
+  url?: string;
+  status: 'pending' | 'in_progress' | 'resolved';
+  createdAt?: string;
+}
