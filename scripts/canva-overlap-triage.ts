@@ -2,14 +2,17 @@ import { buildCanvasDocument, measureCanvasText, type CanvasNode, type CanvasTex
 import { qrModes, resumeFor, templates } from './canva-fuzz-fixtures.js';
 
 /**
- * Triagem das sobreposicoes reportadas por `canva-engine-extreme-audit`.
+ * Triagem de colisao de texto: compara os **glifos de fato pintados**, e nao as caixas de
+ * no. Para cada no, o intervalo horizontal ocupado depende do alinhamento e da largura
+ * medida da maior linha.
  *
- * Aquela auditoria compara **caixas de no**. A data (`exp-date-N`) nasce em x=574 com
- * width=180 e alinhamento a direita; a empresa nasce em largura cheia. As caixas se cruzam
- * sempre que estao na mesma linha, mesmo quando o texto visivel nem chega perto.
- *
- * Aqui a comparacao e entre os **glifos de fato pintados**: para cada no, o intervalo
- * horizontal ocupado depende do alinhamento e da largura medida da maior linha.
+ * Historico util, porque o texto anterior deste comentario ficou obsoleto sem ninguem
+ * notar: ele afirmava que `exp-date-N` (x=574, width=180, alinhado a direita) cruzava a
+ * caixa da empresa "sempre que estao na mesma linha". Nao cruza mais — hoje `exp-title-N`
+ * termina em x=510 e a data comeca em 574. O layout foi corrigido em algum momento e a
+ * premissa do script morreu junto, o que fez a triagem passar a analisar ZERO pares e ainda
+ * assim declarar "nenhuma colisao real". Dai as duas mudancas: o unico pre-filtro agora e
+ * sobreposicao vertical (ver o laco), e ha guarda de vivacidade no fim.
  */
 
 type Posicionado = CanvasTextNode & { ax: number; ay: number };
@@ -33,10 +36,16 @@ const extensaoDeTexto = (node: Posicionado) => {
     node.fontFamily,
     node.letterSpacing || 0,
   )));
-  const largura = Math.min(maior, node.width);
-  if (node.align === 'right') return { esquerda: node.ax + node.width - largura, direita: node.ax + node.width };
-  if (node.align === 'center') return { esquerda: node.ax + (node.width - largura) / 2, direita: node.ax + (node.width + largura) / 2 };
-  return { esquerda: node.ax, direita: node.ax + largura };
+  // NAO grampear em `node.width`. Um `Math.min(maior, node.width)` fazia todo texto que
+  // transborda a propria caixa ser tratado como se coubesse nela — e transbordar e
+  // justamente a forma mais comum de encostar no vizinho. A triagem herdava esse ponto
+  // cego e classificava a colisao como falso positivo. A extensao pintada e a medida, e
+  // quando ela passa da caixa isso e registrado para aparecer no relatorio.
+  const largura = maior;
+  const transbordou = maior > node.width + 0.5;
+  if (node.align === 'right') return { esquerda: node.ax + node.width - largura, direita: node.ax + node.width, transbordou };
+  if (node.align === 'center') return { esquerda: node.ax + (node.width - largura) / 2, direita: node.ax + (node.width + largura) / 2, transbordou };
+  return { esquerda: node.ax, direita: node.ax + largura, transbordou };
 };
 
 const sobreposicao = (a: { esquerda: number; direita: number }, b: { esquerda: number; direita: number }) => (
@@ -60,6 +69,8 @@ type Caso = {
 const reais: Caso[] = [];
 const falsosPositivos: Caso[] = [];
 let paresAnalisados = 0;
+/** Nos cujo texto pintado passa da propria caixa — o caso que o grampo antigo escondia. */
+const transbordamentos = new Set<string>();
 
 for (const template of templates) {
   for (const qrMode of qrModes) {
@@ -77,10 +88,23 @@ for (const template of templates) {
             if (vertical <= 0) continue;
             const caixaH = Math.min(a.ax + a.width, b.ax + b.width) - Math.max(a.ax, b.ax);
             const areaCaixa = caixaH * vertical;
-            if (areaCaixa <= 6) continue;
 
+            // O pre-filtro por sobreposicao de CAIXA saiu daqui de proposito.
+            //
+            // Ele era `if (areaCaixa <= 6) continue`, o que so deixava passar pares cujas
+            // caixas ja se cruzavam. Mas o texto pode transbordar a propria caixa — e um
+            // texto que transborda e encosta no vizinho e colisao de verdade, com as caixas
+            // sem se tocar. Esses pares eram descartados antes de qualquer medicao, entao
+            // tirar o grampo de largura sozinho nao adiantaria nada: o ponto cego estava
+            // aqui. Hoje o unico filtro e a sobreposicao vertical, e quem decide e a
+            // extensao pintada.
             paresAnalisados += 1;
-            const folga = sobreposicao(extensaoDeTexto(a), extensaoDeTexto(b));
+            const extA = extensaoDeTexto(a);
+            const extB = extensaoDeTexto(b);
+            if (extA.transbordou) transbordamentos.add(a.id);
+            if (extB.transbordou) transbordamentos.add(b.id);
+            const folga = sobreposicao(extA, extB);
+            if (folga <= 0 && areaCaixa <= 6) continue;
             const caso: Caso = {
               rotulo: `${template}/${qrMode}/seed-${seed} p${indice + 1}`,
               par: `${a.id} x ${b.id}`,
@@ -98,7 +122,8 @@ for (const template of templates) {
   }
 }
 
-console.log(`pares com caixas sobrepostas: ${paresAnalisados}`);
+console.log(`pares analisados (sobreposicao vertical): ${paresAnalisados}`);
+console.log(`  nos cujo texto passa da propria caixa: ${transbordamentos.size}${transbordamentos.size ? ` (ex.: ${[...transbordamentos].slice(0, 4).join(', ')})` : ''}`);
 console.log(`  colisao real de glifos : ${reais.length}`);
 console.log(`  so as caixas se cruzam : ${falsosPositivos.length}`);
 
@@ -122,8 +147,14 @@ if (reais.length) {
 }
 
 console.log('');
+// Vivacidade: sem nenhum par analisado, "nenhuma colisao real" nao e resultado, e ausencia
+// de teste. O script declarava sucesso nessa situacao.
+if (paresAnalisados === 0) {
+  console.error('canva-overlap-triage: zero pares analisados — a triagem nao olhou nada e o verde nao significa nada.');
+  process.exit(1);
+}
 if (reais.length > 0) {
   console.error(`canva-overlap-triage: ${reais.length} colisao(oes) real(is) de texto.`);
   process.exit(1);
 }
-console.log('canva-overlap-triage: nenhuma colisao real; as caixas se cruzam mas os textos nao.');
+console.log(`canva-overlap-triage: ${paresAnalisados} pares analisados, nenhuma colisao real de glifos (${falsosPositivos.length} par(es) com caixas cruzadas e textos separados).`);

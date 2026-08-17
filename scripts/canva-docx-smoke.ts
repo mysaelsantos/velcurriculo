@@ -182,6 +182,15 @@ assert(estreitadosNaPagina1.length > 0, 'Cenario multipagina parou de desviar do
 
 const paginasSemQr = [...new Set(larguraDosTextboxes.map(caixa => caixa.pagina))].filter(numero => !paginasComQr.includes(numero));
 assert(paginasSemQr.length > 0, 'Cenario multipagina precisa ter ao menos uma pagina sem cartao de QR.');
+// Sem esta contagem, o laco abaixo pode nao iterar nenhuma vez — nenhuma continuacao caiu
+// em pagina sem QR — e a assercao de largura, que e o ponto do cenario, nunca roda.
+const continuacoesForaDoQr = larguraDosTextboxes.filter(caixa => (
+  caixa.id.includes('-cont-') && paginasSemQr.includes(caixa.pagina)
+));
+assert(
+  continuacoesForaDoQr.length > 0,
+  'Cenario multipagina precisa colocar ao menos uma continuacao (-cont-) numa pagina sem cartao de QR; sem isso a comparacao de largura abaixo e letra morta.',
+);
 for (const pagina of paginasSemQr) {
   const daPagina = larguraDosTextboxes.filter(caixa => caixa.pagina === pagina);
   const referencia = daPagina.find(caixa => caixa.id.startsWith('summary-title'));

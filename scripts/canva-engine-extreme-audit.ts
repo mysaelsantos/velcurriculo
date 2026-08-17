@@ -55,6 +55,18 @@ function sectionPrefix(id: string) {
   return '';
 }
 
+/**
+ * Ids que terminam em `-title` mas NAO sao titulo de secao — ficar de fora da verificacao
+ * de orfao e o comportamento certo para eles. A lista e explicita de proposito: qualquer
+ * outro id desconhecido vira falha, entao renomear ou criar uma secao nao encolhe a
+ * cobertura em silencio.
+ */
+const NAO_SAO_TITULOS_DE_SECAO = new Set(['job-title']);
+
+/** Titulos de secao que passaram pela verificacao de orfao, e os que `sectionPrefix` nao conhece. */
+let titulosVerificados = 0;
+const titulosNaoReconhecidos = new Set<string>();
+
 const stats = {
   docs: 0,
   pages: 0,
@@ -138,7 +150,14 @@ function assertDocument(documentModel: Awaited<ReturnType<typeof hydrateCanvasDo
 
     textLeaves.filter(node => node.id.endsWith('-title')).forEach(title => {
       const prefix = sectionPrefix(title.id);
-      if (!prefix) return;
+      // `sectionPrefix` devolve '' para id que ele nao conhece, e o `return` abaixo fazia
+      // esse titulo sair da verificacao de orfao sem deixar rastro. Se uma secao for
+      // renomeada, a cobertura encolhe em silencio — entao o desconhecido fica registrado.
+      if (!prefix) {
+        if (!NAO_SAO_TITULOS_DE_SECAO.has(title.id)) titulosNaoReconhecidos.add(title.id);
+        return;
+      }
+      titulosVerificados += 1;
       const titleBox = box(title);
       const hasSectionContentAfter = leaves.some(node => (
         node.id !== title.id
@@ -214,8 +233,18 @@ async function runFuzzer() {
 await runQrMatrix();
 await runFuzzer();
 
+// Vivacidade: a auditoria roda 1000+ documentos e nao pode sair verde porque nada foi
+// exercitado. Um fixture que parasse de gerar QR, ou uma renomeacao de secao, encolheria a
+// cobertura sem mudar o resultado.
+if (!stats.pagesWithQr) failures.push('vivacidade: nenhuma pagina teve cartao de QR; tudo que a auditoria afirma sobre o QR nao foi exercitado.');
+if (!titulosVerificados) failures.push('vivacidade: nenhum titulo de secao passou pela verificacao de orfao.');
+if (titulosNaoReconhecidos.size) {
+  failures.push(`sectionPrefix nao reconhece ${[...titulosNaoReconhecidos].join(', ')} — esses titulos saem da verificacao de orfao em silencio.`);
+}
+
 const result = {
   docsTestados: stats.docs,
+  titulosDeSecaoVerificados: titulosVerificados,
   paginasGeradas: stats.pages,
   maxPaginasEmUmCurriculo: stats.maxPages,
   qrItemsRenderizados: stats.qrItems,

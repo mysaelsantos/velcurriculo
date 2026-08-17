@@ -1,4 +1,5 @@
 import { buildCanvasDocument, type CanvasNode, type CanvasTextNode } from '../services/canvaDocument.js';
+import { exigirVivacidade } from './audit-liveness.js';
 import type { ResumeData } from '../types.js';
 
 const failures: string[] = [];
@@ -102,11 +103,28 @@ console.log('\nA4c: continuacao recupera a largura cheia fora da pagina do QR');
   });
 
   // O caso concreto: a continuacao precisa ter a mesma largura do bloco original.
-  const larguraOriginal = coletarTexto(doc.pages[0].nodes).find(node => node.id === 'exp-desc-0')?.width;
+  //
+  // A referencia NAO pode ser a largura do `exp-desc-0` como ele esta na pagina 1: essa e
+  // justamente a pagina do cartao de QR, onde o no pode estar legitimamente estreitado.
+  // Comparar contra um valor ja reduzido aprovaria uma continuacao igualmente reduzida —
+  // que e exatamente o defeito. Quando o no foi estreitado, `qrUnrestricted` guarda a
+  // largura natural, e e ela que vale como referencia de largura cheia.
+  const original = coletarTexto(doc.pages[0].nodes).find(node => node.id === 'exp-desc-0');
+  if (!original) {
+    // Sem portao de veracidade: antes um `larguraOriginal &&` fazia a checagem inteira
+    // sumir em silencio se o no nao fosse encontrado.
+    fail('exp-desc-0 nao existe na pagina 1; a referencia de largura cheia sumiu e a comparacao abaixo nao mede nada.');
+  }
+  const larguraOriginal = original ? (original.qrUnrestricted?.width ?? original.width) : 0;
+  if (original) {
+    console.log(`  referencia de largura cheia: ${larguraOriginal.toFixed(0)}px${original.qrUnrestricted ? ' (largura natural; o no esta estreitado pelo QR)' : ''}`);
+  }
+
   const continuacoes = doc.pages.flatMap(page => coletarTexto(page.nodes)).filter(node => node.id.includes('-cont-'));
+  exigirVivacidade(fail, 'A4c precisa de bloco de continuacao para comparar largura', continuacoes.length);
   for (const node of continuacoes) {
-    console.log(`  ${node.id.padEnd(28)} width=${node.width.toFixed(0)} (bloco inteiro: ${larguraOriginal?.toFixed(0)})`);
-    if (larguraOriginal && node.width < larguraOriginal - 1) {
+    console.log(`  ${node.id.padEnd(28)} width=${node.width.toFixed(0)} (bloco inteiro: ${larguraOriginal.toFixed(0)})`);
+    if (original && node.width < larguraOriginal - 1) {
       fail(`${node.id} ficou com ${node.width.toFixed(0)}px contra ${larguraOriginal.toFixed(0)}px do bloco inteiro.`);
     }
   }

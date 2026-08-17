@@ -396,6 +396,10 @@ assert(letterSpacedTexts > 0, 'Stress precisa cobrir textos com letterSpacing.')
 // Sem isso a assercao de alinhamento acima passa de graca em qualquer fixture que nao
 // tenha resumo nem descricao — exatamente o tipo de teste que so concorda consigo mesmo.
 assert(justifiedTexts > 0, 'Stress precisa cobrir textos com align justify (resumo/descricao).');
+// Sem estes dois, o stress podia rodar inteiro sobre curriculos de uma pagina e sem QR —
+// e ai nada do que ele afirma sobre virada de pagina e cartao de QR teria sido exercitado.
+assert(qrDocs > 0, 'Stress precisa cobrir curriculos com cartao de QR.');
+assert(maxPages > 1, 'Stress precisa cobrir ao menos um curriculo que vira de pagina.');
 
 console.log(JSON.stringify({
   docsTestados: DOCS_TO_TEST,
