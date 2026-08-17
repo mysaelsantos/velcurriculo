@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 
-import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
@@ -30,17 +30,28 @@ const assert = (condition: unknown, message: string) => {
   if (!condition) throw new Error(message);
 };
 
+/**
+ * Sondar ferramenta PRECISA ter limite de tempo. Sem ele, `soffice --version` no Windows
+ * trava para sempre: o soffice.exe so retorna quando o soffice.bin que ele abriu sai, e
+ * esse nao sai. A suite parecia funcionar porque uma execucao anterior deixava um
+ * soffice.bin vivo, e ai o --version respondia na hora — ou seja, ela so rodava por causa
+ * de um processo orfao, e travava no arranque em maquina limpa.
+ */
+const PROBE_TIMEOUT_MS = 20_000;
+
 const commandWorks = (command: string, args: string[]) => {
-  const result = spawnSync(command, args, { encoding: 'utf8', shell: false });
+  const result = spawnSync(command, args, { encoding: 'utf8', shell: false, timeout: PROBE_TIMEOUT_MS });
   return result.status === 0;
 };
 
 const findExecutable = (commands: string[], winPaths: string[], versionArgs: string[]) => {
+  // Caminho conhecido em disco primeiro: e evidencia suficiente de que a ferramenta existe
+  // e nao custa executar nada. Sondar o PATH fica como ultimo recurso.
+  for (const path of winPaths) {
+    if (existsSync(path)) return path;
+  }
   for (const command of commands) {
     if (commandWorks(command, versionArgs)) return command;
-  }
-  for (const path of winPaths) {
-    if (existsSync(path) && commandWorks(path, versionArgs)) return path;
   }
   return null;
 };
@@ -54,12 +65,36 @@ const findSoffice = () => findExecutable(
   ['--version'],
 );
 
+/** Diretorios filhos de `base` que casam com `pattern`, em ordem decrescente (versao mais nova antes). */
+const subdirsMatching = (base: string, pattern: RegExp) => {
+  if (!existsSync(base)) return [];
+  try {
+    return readdirSync(base, { withFileTypes: true })
+      .filter(entry => entry.isDirectory() && pattern.test(entry.name))
+      .map(entry => join(base, entry.name))
+      .sort()
+      .reverse();
+  } catch {
+    return [];
+  }
+};
+
+// Office16 e a versao instalada hoje, mas fixar isso no caminho faz a suite virar skip
+// silencioso no dia que o Office atualizar. Varre qualquer OfficeNN sob as duas raizes.
 const findWord = () => {
-  const candidates = [
-    'C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE',
-    'C:\\Program Files (x86)\\Microsoft Office\\root\\Office16\\WINWORD.EXE',
+  const roots = [
+    'C:\\Program Files\\Microsoft Office\\root',
+    'C:\\Program Files (x86)\\Microsoft Office\\root',
+    'C:\\Program Files\\Microsoft Office',
+    'C:\\Program Files (x86)\\Microsoft Office',
   ];
-  return candidates.find(path => existsSync(path)) || null;
+  for (const root of roots) {
+    for (const dir of subdirsMatching(root, /^Office\d+$/i)) {
+      const candidate = join(dir, 'WINWORD.EXE');
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return null;
 };
 
 const findBrowser = () => {
@@ -72,11 +107,16 @@ const findBrowser = () => {
   return candidates.find(path => existsSync(path)) || null;
 };
 
+// Idem para o Poppler: a pasta carrega a versao no nome (poppler-25.07.0), entao o caminho
+// fixo morre no proximo `winget upgrade`. Varre qualquer poppler-* do pacote.
 const findPdftoppm = () => {
   const localAppData = process.env.LOCALAPPDATA || '';
-  const winPaths = localAppData ? [
-    join(localAppData, 'Microsoft', 'WinGet', 'Packages', 'oschwartz10612.Poppler_Microsoft.Winget.Source_8wekyb3d8bbwe', 'poppler-25.07.0', 'Library', 'bin', 'pdftoppm.exe'),
-  ] : [];
+  const popplerRoot = localAppData
+    ? join(localAppData, 'Microsoft', 'WinGet', 'Packages', 'oschwartz10612.Poppler_Microsoft.Winget.Source_8wekyb3d8bbwe')
+    : '';
+  const winPaths = popplerRoot
+    ? subdirsMatching(popplerRoot, /^poppler-/i).map(dir => join(dir, 'Library', 'bin', 'pdftoppm.exe'))
+    : [];
   return findExecutable(['pdftoppm'], winPaths, ['-v']);
 };
 
@@ -488,12 +528,217 @@ const rasterPdf = (pdftoppm: string, pdfPath: string, prefix: string) => {
   return pngPaths;
 };
 
-const compareImages = async (referencePath: string, actualPath: string, label: string) => {
+type Janela = { x: number; y: number; width: number; height: number };
+
+const PAGINA_LARGURA_PX = 1588;
+const PAGINA_ALTURA_PX = 2246;
+/** A referencia sai do browser em A4 @2x; o modelo do motor esta em px de A4 @1x. */
+const ESCALA_PAGINA = 2;
+
+/**
+ * Luminancia, e nao "cada canal abaixo de um limite". O predicado antigo era
+ * `r<110 && g<120 && b<140`, que exclui a cor da marca `#002E9E` (b=158): em todo caso
+ * template-modern a janela do header comparava 0 contra 0 e passava vacuamente.
+ */
+const ehEscuro = (buffer: Buffer, offset: number) => (
+  0.299 * buffer[offset] + 0.587 * buffer[offset + 1] + 0.114 * buffer[offset + 2] < 160
+);
+
+const densidadeEscura = (buffer: Buffer, janela: Janela) => {
+  let total = 0;
+  let escuros = 0;
+  for (let py = janela.y; py < janela.y + janela.height; py++) {
+    for (let px = janela.x; px < janela.x + janela.width; px++) {
+      total++;
+      if (ehEscuro(buffer, (py * PAGINA_LARGURA_PX + px) * 4)) escuros++;
+    }
+  }
+  return total ? escuros / total : 0;
+};
+
+/** Distancia relativa entre duas densidades, para tolerancia proporcional ao que existe. */
+const divergenciaRelativa = (a: number, b: number) => {
+  const maior = Math.max(a, b);
+  if (maior <= 0) return 0;
+  return Math.abs(a - b) / maior;
+};
+
+const BORDA_DIREITA_TOLERANCIA_PX = 12;
+const BORDA_DIREITA_MINIMO_DE_LINHAS = 5;
+// Medido: 14 das 16 comparacoes rendem borda (a pagina 3 do modern-dense nao tem bloco
+// justificado). Abaixo de 12 alguma coisa parou de ser medida e a guarda esta encolhendo.
+const BORDA_DIREITA_COMPARACOES_MINIMAS = 12;
+
+/*
+ * CALIBRACAO — medida em 16/ago/2026 rodando a suite inteira duas vezes: uma com o DOCX
+ * correto e outra com o defeito (w:jc="both") reintroduzido de proposito. Os numeros abaixo
+ * sao os extremos observados nesses dois baselines, nao chutes.
+ *
+ * BORDA DIREITA — o detector de justificacao. Excesso do render sobre a referencia Canva:
+ *     limpo   : 0,000 nas 14 comparacoes medidas (o Konva nunca justifica)
+ *     defeito : +0,600 a +0,938 nas mesmas 14
+ *   Separacao total, sem sobreposicao. O limiar fica no meio, com folga dos dois lados.
+ *
+ * MEAN DIFF — NAO detecta justificacao, e nao adianta apertar para tentar. Medido:
+ *     limpo   : 5,30 a 18,90
+ *     defeito : 5,52 a 19,61
+ *   Os intervalos praticamente coincidem; a pagina MAIS defeituosa (5,52) pontua abaixo de
+ *   quase todo caso limpo, porque a metrica e MAE por canal sobre a pagina inteira e a
+ *   cobertura de tinta de um curriculo e de 5 a 8%. O `42` anterior era pior que folgado:
+ *   com essa cobertura o teto fisico da metrica fica perto de 41, entao ele era inalcancavel
+ *   por construcao. Aqui ele vira o que de fato consegue ser: rede contra catastrofe
+ *   (pagina em branco, fundo perdido, fonte nao embutida), nao guarda de layout.
+ *
+ * DENSIDADE — tolerancia POR JANELA, porque o piso de ruido entre elas difere ~20x. Maximos
+ * medidos no baseline limpo: corpo 23,59%, header 28,11%, QR 1,30%. Uma constante unica
+ * frouxa o bastante para o header tornaria a janela do QR inutil — que e a mesma falha de
+ * conceito do `42`. O corpo e o header comparam texto rasterizado por motores diferentes
+ * (Konva vs Word), com antialiasing proprio; o cartao de QR e geometria chapada e casa
+ * quase exato.
+ */
+const MEAN_DIFF_MAXIMO = 26;
+const DENSIDADE_CORPO_DIVERGENCIA_MAXIMA = 0.35;
+const DENSIDADE_HEADER_DIVERGENCIA_MAXIMA = 0.42;
+const DENSIDADE_QR_DIVERGENCIA_MAXIMA = 0.06;
+const BORDA_DIREITA_EXCESSO_MAXIMO = 0.25;
+
+/** Coluna mais a direita com tinta, por faixa de linha de texto, dentro da janela. */
+const bordasDireitasPorLinha = (buffer: Buffer, janela: Janela) => {
+  const bordas: number[] = [];
+  let bordaDaFaixa = -1;
+  for (let py = janela.y; py < janela.y + janela.height; py++) {
+    let maiorX = -1;
+    for (let px = janela.x + janela.width - 1; px >= janela.x; px--) {
+      if (ehEscuro(buffer, (py * PAGINA_LARGURA_PX + px) * 4)) { maiorX = px; break; }
+    }
+    if (maiorX >= 0) {
+      bordaDaFaixa = Math.max(bordaDaFaixa, maiorX);
+    } else if (bordaDaFaixa >= 0) {
+      bordas.push(bordaDaFaixa);
+      bordaDaFaixa = -1;
+    }
+  }
+  if (bordaDaFaixa >= 0) bordas.push(bordaDaFaixa);
+  return bordas;
+};
+
+/**
+ * Fracao das linhas cuja borda direita encosta na borda direita do bloco, medida DENTRO
+ * dos blocos justificados (resumo e descricoes), nao na janela do corpo inteiro.
+ *
+ * E o detector direto de justificacao: justificado termina quase toda linha na mesma
+ * coluna, ragged nao. Como e geometria — nao contagem — sobrevive a diferenca de hinting
+ * entre o Konva e o Word. As metricas antigas eram contagens de pixel escuro, que por
+ * construcao sao invariantes a deslocamento horizontal: justificar move tinta para a
+ * direita sem mudar quanta tinta existe, e por isso passavam sem ver o defeito.
+ *
+ * Medir na janela do corpo inteiro dilui o sinal com titulos, datas e bullets, que nunca
+ * sao justificados: no baseline o caso minimalist separava por apenas 0,036. Restrito aos
+ * blocos justificados, o bloco justificado alinha quase toda linha e a separacao fica
+ * grande em todos os casos.
+ *
+ * Devolve null quando nao ha linhas suficientes para a estatistica significar algo.
+ */
+const fracaoAlinhadaADireita = (buffer: Buffer, janelas: Janela[]) => {
+  let alinhadas = 0;
+  let total = 0;
+  for (const janela of janelas) {
+    // A borda de referencia vem do MODELO (direita da textbox), nao de max(...bordas) nos
+    // proprios dados: com os dados, um bloco de 2 linhas tem por construcao 1 linha "na
+    // borda", o que inflava a fracao a 0,90 em texto ragged. E o modelo e justamente o
+    // alvo do w:jc="both": o Word justificado estica a linha ate a largura da textbox,
+    // enquanto o ragged fica aquem.
+    const bordaDoBloco = janela.x + janela.width - BORDA_DIREITA_TOLERANCIA_PX;
+    for (const borda of bordasDireitasPorLinha(buffer, janela)) {
+      total += 1;
+      if (borda >= bordaDoBloco) alinhadas += 1;
+    }
+  }
+  // O minimo vale para o AGREGADO da pagina, nao por bloco: resumo e descricoes tem 2-4
+  // linhas cada, e exigir o minimo de cada um zerava a metrica em 3 dos 5 casos da suite.
+  if (total < BORDA_DIREITA_MINIMO_DE_LINHAS) return null;
+  return { fracao: alinhadas / total, linhas: total };
+};
+
+/** Nos de texto da pagina, com coordenadas absolutas (grupos achatados). */
+const textosDaPagina = (nodes: CanvasNode[], offsetX = 0, offsetY = 0): Array<{ node: CanvasTextNode; x: number; y: number }> => (
+  nodes.flatMap(node => {
+    if (node.visible === false) return [];
+    const x = offsetX + node.x;
+    const y = offsetY + node.y;
+    if (node.type === 'text') return [{ node, x, y }];
+    if (node.type === 'group') return textosDaPagina(node.children, x, y);
+    return [];
+  })
+);
+
+/**
+ * Janelas dos blocos justificados da pagina, derivadas do modelo — os mesmos nos que o
+ * DOCX marca com w:jc. Deriva da producao em vez de hardcodar retangulo, igual a janela
+ * do QR: se o layout mudar, a janela acompanha.
+ */
+const janelasJustificadas = (documentModel: CanvasDocument, pageIndex: number): Janela[] => {
+  const page = documentModel.pages[pageIndex];
+  if (!page) return [];
+  return textosDaPagina(page.nodes)
+    .filter(({ node }) => node.align === 'justify')
+    .map(({ node, x, y }) => {
+      const jx = Math.max(0, Math.round(x * ESCALA_PAGINA));
+      const jy = Math.max(0, Math.round(y * ESCALA_PAGINA));
+      return {
+        x: jx,
+        y: jy,
+        width: Math.min(PAGINA_LARGURA_PX - jx, Math.round(node.width * ESCALA_PAGINA)),
+        height: Math.min(PAGINA_ALTURA_PX - jy, Math.round(node.height * ESCALA_PAGINA)),
+      };
+    })
+    .filter(janela => janela.width > 0 && janela.height > 0);
+};
+
+/**
+ * Janela do cartao de QR da pagina, derivada do proprio modelo — a geometria vem do spec do
+ * template e do numero de QRs, entao hardcodar um retangulo daria falso verde no dia que o
+ * cartao mudasse de tamanho. Antes nenhuma janela cobria essa regiao: as duas existentes
+ * paravam em y=1040, deixando os 54% de baixo da pagina sem verificacao regional.
+ */
+const janelaDoQr = (documentModel: CanvasDocument, pageIndex: number): Janela | null => {
+  const page = documentModel.pages[pageIndex];
+  const qr = page?.nodes.find((node): node is CanvasQrGroupNode => node.type === 'qrGroup');
+  if (!qr) return null;
+  const x = Math.max(0, Math.round(qr.x * ESCALA_PAGINA));
+  const y = Math.max(0, Math.round(qr.y * ESCALA_PAGINA));
+  return {
+    x,
+    y,
+    width: Math.min(PAGINA_LARGURA_PX - x, Math.round(qr.width * ESCALA_PAGINA)),
+    height: Math.min(PAGINA_ALTURA_PX - y, Math.round(qr.height * ESCALA_PAGINA)),
+  };
+};
+
+const compareImages = async (
+  referencePath: string,
+  actualPath: string,
+  label: string,
+  janelaQr: Janela | null,
+  janelasDeTextoJustificado: Janela[],
+) => {
   const { default: sharp } = await import('sharp');
   const reference = sharp(referencePath).ensureAlpha();
   const referenceMeta = await reference.metadata();
-  assert(referenceMeta.width === 1588 && referenceMeta.height === 2246, `${label}: referencia precisa estar em A4 2x.`);
-  const actual = sharp(actualPath).resize(referenceMeta.width, referenceMeta.height, { fit: 'fill' }).ensureAlpha();
+  assert(
+    referenceMeta.width === PAGINA_LARGURA_PX && referenceMeta.height === PAGINA_ALTURA_PX,
+    `${label}: referencia precisa estar em A4 2x.`,
+  );
+  // Antes havia um resize(fit:'fill') aqui, que borrava borda de glifo (baixando o MAE) e
+  // normalizava em silencio qualquer divergencia de tamanho de pagina. Os tres renders
+  // (Konva, Word, LibreOffice) saem em 1588x2246 por construcao — TARGET_RENDER_DPI=192
+  // sobre A4 —, entao divergir de tamanho e defeito, nao detalhe a acomodar.
+  const actual = sharp(actualPath).ensureAlpha();
+  const actualMeta = await actual.metadata();
+  assert(
+    actualMeta.width === PAGINA_LARGURA_PX && actualMeta.height === PAGINA_ALTURA_PX,
+    `${label}: render saiu em ${actualMeta.width}x${actualMeta.height} em vez de ${PAGINA_LARGURA_PX}x${PAGINA_ALTURA_PX}.`,
+  );
   const refRaw = await reference.raw().toBuffer();
   const actualRaw = await actual.raw().toBuffer();
   let diff = 0;
@@ -504,28 +749,60 @@ const compareImages = async (referencePath: string, actualPath: string, label: s
   }
   const meanDiff = diff / ((refRaw.length / 4) * 3);
 
-  const countDark = (buffer: Buffer, x: number, y: number, width: number, height: number) => {
-    let total = 0;
-    let dark = 0;
-    for (let py = y; py < y + height; py++) {
-      for (let px = x; px < x + width; px++) {
-        const offset = (py * (referenceMeta.width || 0) + px) * 4;
-        total++;
-        if (buffer[offset] < 110 && buffer[offset + 1] < 120 && buffer[offset + 2] < 140) dark++;
-      }
-    }
-    return total ? dark / total : 0;
+  const janelaCorpo: Janela = { x: 80, y: 420, width: 1300, height: 620 };
+  const janelaHeader: Janela = { x: 80, y: 80, width: 1200, height: 260 };
+
+  const bodyRef = densidadeEscura(refRaw, janelaCorpo);
+  const bodyActual = densidadeEscura(actualRaw, janelaCorpo);
+  const headerRef = densidadeEscura(refRaw, janelaHeader);
+  const headerActual = densidadeEscura(actualRaw, janelaHeader);
+  const medidaRef = fracaoAlinhadaADireita(refRaw, janelasDeTextoJustificado);
+  const medidaActual = fracaoAlinhadaADireita(actualRaw, janelasDeTextoJustificado);
+  const bordaRef = medidaRef?.fracao ?? null;
+  const bordaActual = medidaActual?.fracao ?? null;
+  const qrRef = janelaQr ? densidadeEscura(refRaw, janelaQr) : null;
+  const qrActual = janelaQr ? densidadeEscura(actualRaw, janelaQr) : null;
+
+  assert(meanDiff < MEAN_DIFF_MAXIMO, `${label}: diferenca media alta contra Canva PNG (${meanDiff.toFixed(2)} >= ${MEAN_DIFF_MAXIMO}).`);
+  assert(
+    divergenciaRelativa(bodyRef, bodyActual) < DENSIDADE_CORPO_DIVERGENCIA_MAXIMA,
+    `${label}: densidade de texto do corpo divergiu (${bodyRef.toFixed(4)} / ${bodyActual.toFixed(4)}).`,
+  );
+  assert(
+    divergenciaRelativa(headerRef, headerActual) < DENSIDADE_HEADER_DIVERGENCIA_MAXIMA,
+    `${label}: densidade de texto do topo da pagina divergiu (${headerRef.toFixed(4)} / ${headerActual.toFixed(4)}).`,
+  );
+  assert(headerRef > 0, `${label}: janela do header nao viu tinta na referencia — a comparacao seria vacua.`);
+  assert(bodyRef > 0, `${label}: janela do corpo nao viu tinta na referencia — a comparacao seria vacua.`);
+  // Se um lado mediu e o outro nao, a comparacao sairia calada. Isso so acontece se os
+  // dois renders discordarem na propria contagem de linhas, que ja e defeito.
+  assert(
+    (medidaRef === null) === (medidaActual === null),
+    `${label}: a borda direita mediu so um dos lados (referencia ${medidaRef?.linhas ?? 0} linhas, render ${medidaActual?.linhas ?? 0}).`,
+  );
+  if (bordaRef !== null && bordaActual !== null) {
+    // Direcional, e nao |ref - actual|. A referencia Konva tem borda naturalmente mais
+    // cheia que o Word ragged, entao a diferenca absoluta mede divergencia de motor: no
+    // baseline ela ficou MAIOR no caso limpo (0,203) do que no defeituoso (0,105), ou seja,
+    // reprovaria o certo e aprovaria o errado. Justificar so faz o render ganhar linhas
+    // alinhadas a direita, entao o que acusa o defeito e o excesso do actual sobre a
+    // referencia.
+    assert(
+      bordaActual - bordaRef < BORDA_DIREITA_EXCESSO_MAXIMO,
+      `${label}: o render alinhou ${(bordaActual * 100).toFixed(0)}% das linhas a direita contra ${(bordaRef * 100).toFixed(0)}% da referencia Canva — sinal de que ele justifica o texto e a referencia nao.`,
+    );
+  }
+  if (qrRef !== null && qrActual !== null) {
+    assert(qrRef > 0, `${label}: janela do cartao de QR nao viu tinta na referencia.`);
+    assert(
+      divergenciaRelativa(qrRef, qrActual) < DENSIDADE_QR_DIVERGENCIA_MAXIMA,
+      `${label}: densidade do cartao de QR divergiu (${qrRef.toFixed(4)} / ${qrActual.toFixed(4)}).`,
+    );
+  }
+  return {
+    meanDiff, bodyRef, bodyActual, headerRef, headerActual,
+    bordaRef, bordaActual, linhasMedidas: medidaRef?.linhas ?? 0, qrRef, qrActual,
   };
-
-  const bodyRef = countDark(refRaw, 80, 420, 1300, 620);
-  const bodyActual = countDark(actualRaw, 80, 420, 1300, 620);
-  const headerRef = countDark(refRaw, 80, 80, 1200, 260);
-  const headerActual = countDark(actualRaw, 80, 80, 1200, 260);
-
-  assert(meanDiff < 42, `${label}: diferenca media alta contra Canva PNG (${meanDiff.toFixed(2)}).`);
-  assert(Math.abs(bodyRef - bodyActual) < 0.08, `${label}: densidade de texto do corpo divergiu (${bodyRef.toFixed(3)} / ${bodyActual.toFixed(3)}).`);
-  assert(Math.abs(headerRef - headerActual) < 0.10, `${label}: densidade de texto do header divergiu (${headerRef.toFixed(3)} / ${headerActual.toFixed(3)}).`);
-  return { meanDiff, bodyRef, bodyActual, headerRef, headerActual };
 };
 
 const outRoot = resolve('artifacts', 'docx-visual-smoke');
@@ -537,18 +814,24 @@ const word = findWord();
 const browserPath = findBrowser();
 const pdftoppm = findPdftoppm();
 
-if (!browserPath) {
-  console.log('Canva DOCX visual smoke skipped: Chromium/Edge not found.');
+// Ferramenta ausente era `exit(0)`: a suite dava verde sem comparar um pixel sequer, e foi
+// assim que o DOCX justificado passou despercebido. Agora falta de ferramenta e falha. Quem
+// realmente nao tem o ambiente precisa declarar isso, em vez de receber verde de graca.
+const permiteSkip = process.env.DOCX_VISUAL_ALLOW_SKIP === '1';
+const semFerramenta = (mensagem: string) => {
+  if (!permiteSkip) {
+    throw new Error(`${mensagem} Instale a ferramenta ou rode com DOCX_VISUAL_ALLOW_SKIP=1 para pular conscientemente.`);
+  }
+  console.log(`Canva DOCX visual smoke pulado (DOCX_VISUAL_ALLOW_SKIP=1): ${mensagem}`);
   process.exit(0);
-}
-if (!pdftoppm) {
-  console.log('Canva DOCX visual smoke skipped: pdftoppm/poppler not found.');
-  process.exit(0);
-}
-if (!word && !soffice) {
-  console.log('Canva DOCX visual smoke skipped: Word/LibreOffice not found.');
-  process.exit(0);
-}
+};
+
+if (!browserPath) semFerramenta('Chromium/Edge nao encontrado.');
+if (!pdftoppm) semFerramenta('pdftoppm/poppler nao encontrado.');
+// O Word e o unico render que representa o que o usuario abre. O LibreOffice sozinho nao
+// substitui: ele tem seu proprio motor de justificacao e quebra de linha.
+if (!word) semFerramenta('Microsoft Word nao encontrado.');
+if (!soffice) semFerramenta('LibreOffice nao encontrado.');
 
 const fontAssets = loadDocxTestFontAssets();
 const cases: Array<{ label: string; resume: ResumeData }> = [
@@ -564,6 +847,11 @@ const cases: Array<{ label: string; resume: ResumeData }> = [
 
 let vite: ChildProcess | null = null;
 const rendered: string[] = [];
+// Vivacidade das metricas regionais: uma metrica que devolve null em todo caso passaria
+// por verde sem ter olhado nada — foi assim que a assercao do header ficou 0 vs 0 por
+// causa de um predicado de cor que excluia a cor da marca.
+let comparacoesComBordaMedida = 0;
+let comparacoesComQrMedido = 0;
 
 try {
   console.log(`DOCX visual artifacts: ${outDir}`);
@@ -620,8 +908,23 @@ try {
       assert(pngPaths.length === referencePaths.length, `${item.label}/${renderer.name}: quantidade de paginas renderizadas divergiu (${pngPaths.length}/${referencePaths.length}).`);
       for (const [pageIndex, pngPath] of pngPaths.entries()) {
         console.log(`Comparando ${renderer.name}: ${item.label} pagina ${pageIndex + 1}`);
-        const comparison = await compareImages(referencePaths[pageIndex], pngPath, `${item.label}/${renderer.name}/p${pageIndex + 1}`);
-        rendered.push(`${item.label}/${renderer.name}/p${pageIndex + 1}: ${pngPath} meanDiff=${comparison.meanDiff.toFixed(2)}`);
+        const rotulo = `${item.label}/${renderer.name}/p${pageIndex + 1}`;
+        const comparison = await compareImages(
+          referencePaths[pageIndex],
+          pngPath,
+          rotulo,
+          janelaDoQr(browserResult.documentModel, pageIndex),
+          janelasJustificadas(browserResult.documentModel, pageIndex),
+        );
+        rendered.push(
+          `${rotulo}: ${pngPath} meanDiff=${comparison.meanDiff.toFixed(2)}`
+          + ` corpo=${comparison.bodyRef.toFixed(4)}/${comparison.bodyActual.toFixed(4)}`
+          + ` header=${comparison.headerRef.toFixed(4)}/${comparison.headerActual.toFixed(4)}`
+          + ` borda=${comparison.bordaRef?.toFixed(3) ?? '-'}/${comparison.bordaActual?.toFixed(3) ?? '-'}(${comparison.linhasMedidas}l)`
+          + ` qr=${comparison.qrRef?.toFixed(4) ?? '-'}/${comparison.qrActual?.toFixed(4) ?? '-'}`,
+        );
+        if (comparison.bordaRef !== null) comparacoesComBordaMedida += 1;
+        if (comparison.qrRef !== null) comparacoesComQrMedido += 1;
       }
     }
   }
@@ -629,4 +932,7 @@ try {
   vite?.kill();
 }
 
-console.log(`Canva DOCX visual smoke ok:\n${rendered.join('\n')}`);
+assert(comparacoesComBordaMedida >= BORDA_DIREITA_COMPARACOES_MINIMAS, `A metrica de borda direita so mediu ${comparacoesComBordaMedida} comparacao(oes), abaixo do minimo de ${BORDA_DIREITA_COMPARACOES_MINIMAS}; ela parou de guardar a justificacao.`);
+assert(comparacoesComQrMedido > 0, 'Nenhuma comparacao mediu o cartao de QR; a janela do QR nao esta guardando nada.');
+
+console.log(`Canva DOCX visual smoke ok (borda medida em ${comparacoesComBordaMedida} comparacoes, QR em ${comparacoesComQrMedido}):\n${rendered.join('\n')}`);
