@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { hexToRgb as hexToRgbCompartilhado, normalizeHexColor } from '../shared/hexColor';
 import {
     Bell,
     Bug,
@@ -113,21 +114,11 @@ const headerBackdropConfig: HeaderBackdropConfig = {
     fadeMidAlpha: 0.33,
 };
 
-const normalizeHex = (value: string): string | null => {
-    const clean = value.trim().replace(/^#/, '');
-    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null;
-    return `#${clean.toUpperCase()}`;
-};
+const COR_PADRAO_FEEDBACK = '#0056D6';
 
-const hexToRgb = (hex: string) => {
-    const normalized = normalizeHex(hex) || '#0056D6';
-    const value = normalized.slice(1);
-    return {
-        r: parseInt(value.slice(0, 2), 16),
-        g: parseInt(value.slice(2, 4), 16),
-        b: parseInt(value.slice(4, 6), 16),
-    };
-};
+const normalizeHex = normalizeHexColor;
+
+const hexToRgb = (hex: string) => hexToRgbCompartilhado(hex, COR_PADRAO_FEEDBACK);
 
 type RgbaColor = { r: number; g: number; b: number; a: number };
 

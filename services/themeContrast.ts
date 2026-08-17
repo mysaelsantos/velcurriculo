@@ -1,3 +1,5 @@
+import { DEFAULT_THEME_COLOR, hexToRgb, normalizeHexColorOr } from '../shared/hexColor';
+
 export interface HeaderContrastColors {
   isLight: boolean;
   primary: string;
@@ -5,22 +7,8 @@ export interface HeaderContrastColors {
   rule: string;
 }
 
-const DEFAULT_THEME_COLOR = '#002E9E';
-
-const normalizeHexColor = (value?: string) => {
-  const clean = (value || '').trim().replace(/^#/, '');
-  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return DEFAULT_THEME_COLOR;
-  return `#${clean.toUpperCase()}`;
-};
-
-const hexToRgb = (hex: string) => {
-  const normalized = normalizeHexColor(hex).slice(1);
-  return {
-    r: parseInt(normalized.slice(0, 2), 16),
-    g: parseInt(normalized.slice(2, 4), 16),
-    b: parseInt(normalized.slice(4, 6), 16),
-  };
-};
+/** Aqui a cor sempre existe: este modulo decide contraste e precisa de um valor pintavel. */
+const normalizeHexColor = (value?: string) => normalizeHexColorOr(value, DEFAULT_THEME_COLOR);
 
 const channelToLinear = (channel: number) => {
   const normalized = channel / 255;

@@ -25,7 +25,18 @@ export const DEFAULT_DOCX_RENDER_PROFILE: DocxRenderProfile = {
   pageHeightPt: 841.8897637795277,
   pageWidthTwips: 11906,
   pageHeightTwips: 16838,
-  fontSizeScale: 0.9,
+  /**
+   * 1 = sem correcao, porque `fontPxToHalfPoints` ja converte certo: px -> pt e x0,75, e
+   * half-point dobra, entao o fator 1,5 da formula E a conversao exata.
+   *
+   * Aqui morava um 0,9 sem justificativa no codigo, que encolhia o texto do DOCX em 10%
+   * sobre uma conta que ja estava correta. Medido nos renders reais do Word: com 0,9 a
+   * largura da linha saia a 0,904x da referencia Konva; com 1 sai a 0,999x. A densidade de
+   * tinta passou a bater quase exato (minimalist: 0,0598 contra 0,0598) e todo meanDiff
+   * caiu. Sem transbordo: contagem de linhas por bloco e numero de paginas ficaram
+   * identicos nos 5 casos da suite visual.
+   */
+  fontSizeScale: 1,
   lineHeightScale: 1,
   letterSpacingTwipsPerPx: 15,
   textboxHeightExtraPx: 2,

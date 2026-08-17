@@ -601,6 +601,53 @@ const DENSIDADE_CORPO_DIVERGENCIA_MAXIMA = 0.35;
 const DENSIDADE_HEADER_DIVERGENCIA_MAXIMA = 0.42;
 const DENSIDADE_QR_DIVERGENCIA_MAXIMA = 0.06;
 const BORDA_DIREITA_EXCESSO_MAXIMO = 0.25;
+/*
+ * Escala de fonte, calibrada nos dois estados reais:
+ *   fontSizeScale=0,9 (antigo) -> razao 0,904, ou seja desvio de 0,096
+ *   fontSizeScale=1   (atual)  -> razao de 0,998 a 1,025 nas 14 comparacoes, desvio max 0,025
+ * O limiar fica entre os dois: ~2x de folga sobre o pior caso bom e ~2x abaixo do defeito.
+ * Um 0,03 aqui passaria a apenas 0,005 do pior caso legitimo — apertado demais para
+ * sobreviver a troca de versao de fonte ou de rasterizador.
+ */
+const RAZAO_DE_FONTE_TOLERANCIA = 0.05;
+
+/**
+ * Largura pintada de cada faixa de linha (extremo esquerdo ao direito).
+ *
+ * Como o motor pre-quebra as linhas, as MESMAS palavras caem na mesma linha nos dois
+ * renders — entao a razao entre as larguras mede diretamente a escala de fonte efetiva do
+ * Word contra a referencia Konva. E a guarda do `fontSizeScale`: havia um 0,9 sem
+ * justificativa que fazia o DOCX sair com texto 10% menor que o PDF do mesmo curriculo, e
+ * nada na suite percebia.
+ */
+const largurasDeLinha = (buffer: Buffer, janela: Janela) => {
+  const larguras: number[] = [];
+  let esq = Number.POSITIVE_INFINITY;
+  let dir = -1;
+  let temFaixa = false;
+  for (let py = janela.y; py < janela.y + janela.height; py++) {
+    let linhaEsq = Number.POSITIVE_INFINITY;
+    let linhaDir = -1;
+    for (let px = janela.x; px < janela.x + janela.width; px++) {
+      if (ehEscuro(buffer, (py * PAGINA_LARGURA_PX + px) * 4)) {
+        if (px < linhaEsq) linhaEsq = px;
+        linhaDir = px;
+      }
+    }
+    if (linhaDir >= 0) {
+      esq = Math.min(esq, linhaEsq);
+      dir = Math.max(dir, linhaDir);
+      temFaixa = true;
+    } else if (temFaixa) {
+      larguras.push(dir - esq);
+      esq = Number.POSITIVE_INFINITY;
+      dir = -1;
+      temFaixa = false;
+    }
+  }
+  if (temFaixa) larguras.push(dir - esq);
+  return larguras;
+};
 
 /** Coluna mais a direita com tinta, por faixa de linha de texto, dentro da janela. */
 const bordasDireitasPorLinha = (buffer: Buffer, janela: Janela) => {
@@ -756,6 +803,20 @@ const compareImages = async (
   const bodyActual = densidadeEscura(actualRaw, janelaCorpo);
   const headerRef = densidadeEscura(refRaw, janelaHeader);
   const headerActual = densidadeEscura(actualRaw, janelaHeader);
+  // Escala de fonte efetiva: mediana da razao de largura por linha, so em linhas com corpo
+  // (abaixo de 100px sao restos e o ruido domina a razao).
+  const razoesDeLargura: number[] = [];
+  for (const janela of janelasDeTextoJustificado) {
+    const larguraRef = largurasDeLinha(refRaw, janela);
+    const larguraActual = largurasDeLinha(actualRaw, janela);
+    for (let i = 0; i < Math.min(larguraRef.length, larguraActual.length); i += 1) {
+      if (larguraRef[i] >= 100) razoesDeLargura.push(larguraActual[i] / larguraRef[i]);
+    }
+  }
+  const razaoDeFonte = razoesDeLargura.length
+    ? [...razoesDeLargura].sort((a, b) => a - b)[Math.floor(razoesDeLargura.length / 2)]
+    : null;
+
   const medidaRef = fracaoAlinhadaADireita(refRaw, janelasDeTextoJustificado);
   const medidaActual = fracaoAlinhadaADireita(actualRaw, janelasDeTextoJustificado);
   const bordaRef = medidaRef?.fracao ?? null;
@@ -792,6 +853,12 @@ const compareImages = async (
       `${label}: o render alinhou ${(bordaActual * 100).toFixed(0)}% das linhas a direita contra ${(bordaRef * 100).toFixed(0)}% da referencia Canva — sinal de que ele justifica o texto e a referencia nao.`,
     );
   }
+  if (razaoDeFonte !== null) {
+    assert(
+      Math.abs(razaoDeFonte - 1) < RAZAO_DE_FONTE_TOLERANCIA,
+      `${label}: o texto do render saiu a ${razaoDeFonte.toFixed(3)}x da largura da referencia Canva — a escala de fonte do DOCX divergiu (fontSizeScale).`,
+    );
+  }
   if (qrRef !== null && qrActual !== null) {
     assert(qrRef > 0, `${label}: janela do cartao de QR nao viu tinta na referencia.`);
     assert(
@@ -801,7 +868,7 @@ const compareImages = async (
   }
   return {
     meanDiff, bodyRef, bodyActual, headerRef, headerActual,
-    bordaRef, bordaActual, linhasMedidas: medidaRef?.linhas ?? 0, qrRef, qrActual,
+    bordaRef, bordaActual, linhasMedidas: medidaRef?.linhas ?? 0, razaoDeFonte, qrRef, qrActual,
   };
 };
 
@@ -923,7 +990,7 @@ try {
           `${rotulo}: ${pngPath} meanDiff=${comparison.meanDiff.toFixed(2)}`
           + ` corpo=${comparison.bodyRef.toFixed(4)}/${comparison.bodyActual.toFixed(4)}`
           + ` header=${comparison.headerRef.toFixed(4)}/${comparison.headerActual.toFixed(4)}`
-          + ` borda=${comparison.bordaRef?.toFixed(3) ?? '-'}/${comparison.bordaActual?.toFixed(3) ?? '-'}(${comparison.linhasMedidas}l)`
+          + ` borda=${comparison.bordaRef?.toFixed(3) ?? "-"}/${comparison.bordaActual?.toFixed(3) ?? "-"}(${comparison.linhasMedidas}l) fonte=${comparison.razaoDeFonte?.toFixed(3) ?? "-"}`
           + ` qr=${comparison.qrRef?.toFixed(4) ?? '-'}/${comparison.qrActual?.toFixed(4) ?? '-'}`,
         );
         if (comparison.bordaRef !== null) comparacoesComBordaMedida += 1;

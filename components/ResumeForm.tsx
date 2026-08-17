@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import type { ResumeData, Experience, Education, Course, Language, PaymentProduct } from '../types';
+import { hexToRgb as hexToRgbCompartilhado, normalizeHexColor } from '../shared/hexColor';
 import { enhanceText, suggestSkills } from '../services/aiTextService';
 import CharacterCounter from './CharacterCounter';
 import { TermsModal } from './TermsModal';
@@ -84,21 +85,11 @@ type WizardAgendaNavAction = 'prev' | 'next';
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-const normalizeHex = (value: string): string | null => {
-  const clean = value.trim().replace(/^#/, '');
-  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null;
-  return `#${clean.toUpperCase()}`;
-};
+// Aqui o `null` importa: este e o campo onde o usuario digita a cor, e input invalido
+// precisa ser distinguivel de cor valida em vez de virar silenciosamente um padrao.
+const normalizeHex = normalizeHexColor;
 
-const hexToRgb = (hex: string) => {
-  const normalized = normalizeHex(hex) || DEFAULT_CUSTOM_COLOR;
-  const value = normalized.slice(1);
-  return {
-    r: parseInt(value.slice(0, 2), 16),
-    g: parseInt(value.slice(2, 4), 16),
-    b: parseInt(value.slice(4, 6), 16),
-  };
-};
+const hexToRgb = (hex: string) => hexToRgbCompartilhado(hex, DEFAULT_CUSTOM_COLOR);
 
 const rgbToHex = (r: number, g: number, b: number) => `#${[r, g, b]
   .map(channel => clamp(Math.round(channel), 0, 255).toString(16).padStart(2, '0'))

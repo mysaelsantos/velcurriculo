@@ -1,6 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import type { ResumeData } from '../types';
 import { escapeXml } from '../shared/xmlText';
+import { hexWithoutHash } from '../shared/hexColor';
 import { resumeFileName } from '../shared/resumeFileName';
 import type { CanvasDocument, CanvasNode, CanvasTextNode } from './canvaDocument';
 import { buildCanvaResumeDocument } from './canvaPdfDownload';
@@ -52,7 +53,7 @@ export const getCanvaDocxFileName = (resume: ResumeData) => resumeFileName(resum
 
 const escapeAttr = escapeXml;
 
-const stripHash = (value: string) => value.replace(/^#/, '').toUpperCase();
+const stripHash = hexWithoutHash;
 
 const sanitizeId = (value: string) => value.replace(/[^A-Za-z0-9_-]/g, '_');
 

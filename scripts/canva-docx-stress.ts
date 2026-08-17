@@ -56,6 +56,9 @@ const escapeXml = (value: unknown) => String(value ?? '')
   .replace(/"/g, '&quot;')
   .replace(/'/g, '&apos;');
 
+// Copia proposital de `hexWithoutHash` (shared/hexColor.ts). Importar o helper da producao
+// faria este teste concordar consigo mesmo — foi assim que o `expectedAlign` passou anos
+// sem testar intencao nenhuma. Aqui a duplicacao e independencia, nao descuido.
 const stripHash = (value: string) => value.replace(/^#/, '').toUpperCase();
 const sanitizeId = (value: string) => value.replace(/[^A-Za-z0-9_-]/g, '_');
 type PositionedTextNode = CanvasTextNode & {
