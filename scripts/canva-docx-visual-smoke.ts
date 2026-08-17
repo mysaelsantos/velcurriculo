@@ -7,7 +7,7 @@ import { createServer } from 'node:net';
 import { createCanvaDocxBlob } from '../services/canvaDocxExport';
 import { loadDocxTestFontAssets } from './canva-docx-test-fonts';
 import { PERFIS } from './resume-showcase-profiles';
-import type { CanvasDocument, CanvasNode, CanvasQrGroupNode } from '../services/canvaDocument';
+import type { CanvasDocument, CanvasNode, CanvasQrGroupNode, CanvasTextNode } from '../services/canvaDocument';
 import type { ResumeData, Style } from '../types';
 
 const MIN_RENDERED_PDF_BYTES = 8_000;
@@ -818,7 +818,10 @@ const pdftoppm = findPdftoppm();
 // assim que o DOCX justificado passou despercebido. Agora falta de ferramenta e falha. Quem
 // realmente nao tem o ambiente precisa declarar isso, em vez de receber verde de graca.
 const permiteSkip = process.env.DOCX_VISUAL_ALLOW_SKIP === '1';
-const semFerramenta = (mensagem: string) => {
+// A anotacao `never` fica na DECLARACAO, e nao so no corpo: para narrowing por chamada que
+// nunca retorna, o TypeScript exige o tipo explicito na variavel. Sem isso `browserPath` e
+// `pdftoppm` seguem `string | null` la embaixo, mesmo depois da checagem.
+const semFerramenta: (mensagem: string) => never = (mensagem: string) => {
   if (!permiteSkip) {
     throw new Error(`${mensagem} Instale a ferramenta ou rode com DOCX_VISUAL_ALLOW_SKIP=1 para pular conscientemente.`);
   }

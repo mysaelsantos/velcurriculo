@@ -1,4 +1,5 @@
-import { renderResumePdf } from '../server/pdf/resumePdf.js';
+import { buildDocDefinition, renderResumePdf } from '../server/pdf/resumePdf.js';
+import type { PdfRenderDiagnostics } from '../types.js';
 import { extractPdfTextItems, lowestBaselinePerPage, baselineOf, type PdfTextItem } from './pdf-audit-lib.js';
 import type { ResumeData } from '../types.js';
 import { EMBEDDED_FONTS_AVAILABLE, pdfFontCoverageSize } from '../server/pdf/pdfFonts.js';
@@ -42,6 +43,19 @@ const fail = (message: string) => {
   failures.push(message);
   console.log(`  FALHA: ${message}`);
 };
+
+/** Diagnostics minimo para construir um docDefinition fora do fluxo de render (A12). */
+const diagnosticsVazio = (): PdfRenderDiagnostics => ({
+  engine: 'pdfmake',
+  template: 'template-modern',
+  pages: 1,
+  watermarked: false,
+  image: { included: false, source: 'none' },
+  qr: { enabled: false, count: 0, safeZone: { width: 0, height: 0, bottom: 0, right: 0 } },
+  blocks: [],
+  warnings: [],
+  generatedAt: new Date().toISOString(),
+});
 
 const render = async (resume: ResumeData) => {
   const result = await renderResumePdf({ resume, options: { source: 'fixture', includeDiagnostics: true } });
@@ -92,33 +106,13 @@ console.log('\nA3: custo de pagina do cartao de QR');
   invasores.slice(0, 5).forEach(item => console.log(`    y=${item.y.toFixed(1)} "${item.text.slice(0, 60)}"`));
   if (invasores.length > 0) fail(`${invasores.length} item(ns) de texto invadem a area do cartao de QR na pagina 1.`);
 
-  // Paginas intermediarias (cheias) dos dois renders: a ultima pagina de cada um termina
-  // onde o conteudo acabou, entao comparar so as cheias e o que isola o efeito do QR.
-  const compararPaginasCheias = (
-    rotulo: string,
-    sem: { items: PdfTextItem[]; pageCount: number },
-    com: { items: PdfTextItem[]; pageCount: number },
-  ) => {
-    const lowestSem = lowestBaselinePerPage(sem.items);
-    const lowestCom = lowestBaselinePerPage(com.items);
-    const ultimaCheia = Math.min(sem.pageCount, com.pageCount) - 1;
-    for (let page = 2; page <= ultimaCheia; page += 1) {
-      const desperdicio = (lowestCom.get(page) || 0) - (lowestSem.get(page) || 0);
-      console.log(`  ${rotulo} pagina ${page}: fim do conteudo sem QR=${lowestSem.get(page)?.toFixed(1)} com QR=${lowestCom.get(page)?.toFixed(1)} (desperdicio ${desperdicio.toFixed(1)}pt)`);
-      if (desperdicio > 12) fail(`${rotulo} pagina ${page} perde ${desperdicio.toFixed(1)}pt por causa do QR, que so existe na pagina 1.`);
-    }
-    return Math.max(0, ultimaCheia - 1);
-  };
-
-  compararPaginasCheias(
-    'curto:',
-    { items: semQr.items, pageCount: semQr.result.pageCount },
-    { items: comQr.items, pageCount: comQr.result.pageCount },
-  );
-
-  // O fixture curto cabe em 2 paginas, e ai nao existe pagina intermediaria: a comparacao
-  // acima nao mede nada. Um fixture que passa de 3 paginas e o que mantem esta assercao viva —
-  // sem ele o desperdicio do `reserve-all-pages` poderia voltar sem ninguem perceber.
+  // Aqui existia uma comparacao "curto:" de paginas intermediarias entre os dois renders.
+  // Ela foi REMOVIDA porque nao podia medir nada: o fixture curto cabe em 2 paginas, entao
+  // `ultimaCheia` valia 1, o laco ia de page=2 ate 1 e rodava zero vezes — e o retorno, que
+  // dizia quantas paginas foram comparadas, era descartado no call site. O resultado era uma
+  // chamada que aparentava cobertura e nao tinha nenhuma. Quem cobre de verdade essa
+  // preocupacao e o fixture longo abaixo, que passa de 3 paginas e ja falha explicitamente
+  // se perder a pagina intermediaria.
   const longo: ResumeData = {
     ...base,
     experiences: Array.from({ length: MAX_PROFESSIONAL_EXPERIENCES }, (_, index) => ({
@@ -284,15 +278,66 @@ console.log('\nA11: pipeline de foto do servidor');
 // A12 — a regra de orfao precisa realmente ser chamada pelo pdfmake.
 console.log('\nA12: regra pageBreakBefore viva');
 {
-  let chamada = false;
-  const probe = (_currentNode: unknown, following: unknown) => {
-    chamada = true;
-    if (!Array.isArray(following)) fail('pdfmake passa o 2o argumento como Array; o codigo esperava um objeto com getFollowingNodesOnPage().');
-    return false;
-  };
-  console.log(`  assinatura declarada com ${probe.length} parametros (pdfmake so calcula "following" se >= 2)`);
-  if (probe.length < 2) fail('pageBreakBefore precisa declarar ao menos 2 parametros.');
-  void chamada;
+  // Antes existia aqui uma `probe` local que imitava a assinatura e NUNCA era invocada:
+  // o `fail` dentro dela era inalcancavel, e o unico teste era `probe.length >= 2` — uma
+  // tautologia sobre a aridade da propria funcao de teste, que nada dizia sobre a producao.
+  // Agora quem responde e o `pageBreakBefore` de verdade, tirado de um docDefinition real.
+  const docReal = buildDocDefinition(
+    { ...base, experiences: base.experiences.slice(0, 8) },
+    diagnosticsVazio(),
+    false,
+    'page-1-only',
+    null,
+    false,
+  );
+  const regra = (docReal as { pageBreakBefore?: (...args: any[]) => boolean }).pageBreakBefore;
+  if (typeof regra !== 'function') {
+    fail('o docDefinition de producao nao expoe pageBreakBefore — a regra de orfao sumiu.');
+  } else {
+    console.log(`  pageBreakBefore de producao: ${regra.length} parametros declarados`);
+    // pdfmake so calcula `following`/`previous` se a funcao declarar os parametros
+    // (layoutBuilder.js: pageBreakBeforeFct(node.nodeInfo, following, next, previous)).
+    if (regra.length < 2) fail('pageBreakBefore precisa declarar ao menos 2 parametros, senao o pdfmake nao calcula "following".');
+
+    // Entradas reais, com o formato que o pdfmake entrega.
+    const blocoDeTopo = { id: 'blk-3', startPosition: { top: 700 }, pageNumbers: [1], headlineLevel: 1 };
+    const naoEhBlocoDeTopo = { id: 'texto-qualquer', startPosition: { top: 700 }, pageNumbers: [1] };
+    const seguintes = [{ id: 'blk-4', startPosition: { top: 760 } }];
+    const anteriores = [{ id: 'blk-2' }];
+
+    // 1) No que nao e bloco de topo nunca quebra — quebrar dentro de um columns/stack
+    //    desmontaria o bloco.
+    if (regra(naoEhBlocoDeTopo, seguintes, [], anteriores) !== false) {
+      fail('pageBreakBefore quebrou antes de um no que nao e bloco de topo.');
+    }
+    // 2) Sem nada antes na pagina, quebrar so produziria uma pagina em branco.
+    if (regra(blocoDeTopo, seguintes, [], []) !== false) {
+      fail('pageBreakBefore quebrou antes do primeiro no da pagina, o que geraria pagina em branco.');
+    }
+    // 3) Existe uma fronteira: descendo o titulo pela pagina, em algum ponto ele fica sem
+    //    espaco para o conteudo dele e precisa descer junto. Varrer e melhor que cravar um
+    //    top magico — o limiar depende do tamanho de fonte do template e mudaria com ele.
+    let fronteira: number | null = null;
+    for (let top = 60; top <= 820 && fronteira === null; top += 5) {
+      if (regra({ ...blocoDeTopo, startPosition: { top } }, seguintes, [], anteriores) === true) fronteira = top;
+    }
+    if (fronteira === null) {
+      fail('pageBreakBefore nunca desce um titulo de secao, por mais colado no rodape que ele esteja — a regra de orfao esta morta.');
+    } else {
+      console.log(`  titulo de secao passa a descer a partir de top=${fronteira}pt`);
+      // A fronteira tem de estar na metade de baixo: se fosse no topo, a regra estaria
+      // quebrando pagina cedo demais e picotando o documento.
+      if (fronteira < 400) fail(`pageBreakBefore comeca a quebrar em top=${fronteira}pt, cedo demais para ser regra de orfao.`);
+      // 4) Logo acima da fronteira ainda ha espaco, entao nao pode quebrar.
+      if (regra({ ...blocoDeTopo, startPosition: { top: fronteira - 40 } }, seguintes, [], anteriores) !== false) {
+        fail(`pageBreakBefore quebrou em top=${fronteira - 40}pt, onde ainda havia espaco abaixo.`);
+      }
+    }
+    // 5) Titulo sem nenhum bloco seguinte na pagina desce sempre — nao ha conteudo para ele.
+    if (regra(blocoDeTopo, [], [], anteriores) !== true) {
+      fail('pageBreakBefore manteve um titulo de secao sem nenhum bloco seguinte na pagina.');
+    }
+  }
 
   for (const count of [6, 7, 8]) {
     const { result, items } = await render({
@@ -323,17 +368,46 @@ console.log('\nA3-fuzz: faixa do QR limpa em varios tamanhos de conteudo');
   let casos = 0;
   let comCustoDePagina = 0;
   let piorDesperdicio = 0;
+  let paginasComparadas = 0;
+  let paginasComparadasPage1Only = 0;
   const estrategias = new Map<string, number>();
 
   for (const template of ['template-modern', 'template-classic', 'template-minimalist'] as const) {
     for (const experiencias of [1, 3, 5, 6, 7, 8, 9]) {
       for (const tamanhoResumo of [0, 400]) {
+      // A dimensao de descricao existe para o item 4 poder rodar. Com as descricoes curtas
+      // do `base`, nenhuma das 42 combinacoes originais passava de 2 paginas, e o item 4 —
+      // que so olha paginas INTERMEDIARIAS — executava zero vezes, imprimindo 0.0pt de
+      // desperdicio como se fosse aprovacao. Descricao rica e a alavanca que leva a 3+
+      // paginas (e a mesma receita do fixture "longo" do A3).
+      for (const descricoesRicas of [false, true]) {
         casos += 1;
-        const rotulo = `${template} com ${experiencias} exp e resumo de ${tamanhoResumo} chars`;
+        const rotulo = `${template} com ${experiencias} exp, resumo de ${tamanhoResumo} chars${descricoesRicas ? ' e descricoes ricas' : ''}`;
+        const experienciasDoCaso = base.experiences.slice(0, experiencias).map((experiencia, index) => (
+          descricoesRicas
+            ? {
+              ...experiencia,
+              description: Array.from({ length: 4 }, (_, linha) => (
+                `Responsavel ${index + 1}.${linha + 1} por controle de documentos, atendimento a clientes, elaboracao de relatorios gerenciais, conferencia de dados cadastrais e apoio ao fechamento mensal das equipes comercial e administrativa.`
+              )).join(' '),
+            }
+            : experiencia
+        ));
         const resume: ResumeData = {
           ...base,
           summary: tamanhoResumo === 0 ? '' : 'Profissional com experiência comprovada. '.repeat(Math.ceil(tamanhoResumo / 40)).slice(0, tamanhoResumo),
-          experiences: base.experiences.slice(0, experiencias),
+          experiences: experienciasDoCaso,
+          // Os 8 cursos acompanham a descricao rica porque o `Math.min` do item 4 exige 3+
+          // paginas nos DOIS renders: so engordar a experiencia levava o render com QR a 3
+          // paginas e o sem QR ficava em 2, e ai o minimo continuava 2 e o laco nao rodava.
+          courses: descricoesRicas
+            ? Array.from({ length: 8 }, (_, index) => ({
+              id: `curso-fuzz-${index}`,
+              name: `Curso complementar ${index + 1}`,
+              institution: 'Escola Exemplo',
+              completionDate: '2023',
+            }))
+            : base.courses,
           style: { ...base.style, template, showQRCode: true, showLinkedinQr: true }
         };
         const comQr = await render(resume);
@@ -365,18 +439,43 @@ console.log('\nA3-fuzz: faixa do QR limpa em varios tamanhos de conteudo');
 
         // 4) O essencial do A3: paginas cheias depois da 1 nao podem perder altura para um
         //    cartao que nem existe nelas.
+        //
+        // O `<` (e nao `<=`) e proposital: exclui a ultima pagina, que termina onde o
+        // conteudo acabou e por isso mede granularidade de bloco, nao reserva de espaco.
+        // A consequencia e que este laco so roda com 3+ paginas nos dois renders — e por
+        // isso `paginasComparadas` existe: sem ele, zero iteracoes eram indistinguiveis de
+        // "nenhum desperdicio", e o relatorio imprimia 0.0pt como se fosse aprovacao.
         const fimSem = lowestBaselinePerPage(semQr.items);
         const fimCom = lowestBaselinePerPage(comQr.items);
         for (let page = 2; page < Math.min(semQr.result.pageCount, comQr.result.pageCount); page += 1) {
+          paginasComparadas += 1;
           const desperdicio = (fimCom.get(page) ?? 0) - (fimSem.get(page) ?? 0);
           piorDesperdicio = Math.max(piorDesperdicio, desperdicio);
-          if (desperdicio > 12) fail(`${rotulo}: pagina ${page} termina ${desperdicio.toFixed(1)}pt mais alto por causa do QR, que so existe na pagina 1.`);
+          // `reserve-all-pages` reserva a faixa do cartao em TODAS as paginas de proposito
+          // — la o espaco a mais nao e desperdicio, e a estrategia. A assercao original nao
+          // fazia essa distincao, mas como nunca rodou, ninguem percebeu que ela acusaria o
+          // comportamento projetado. Ela so vale para `page-1-only`, igual ao A3 longo.
+          const estrategia = comQr.result.diagnostics.qrStrategy;
+          if (estrategia === 'page-1-only') paginasComparadasPage1Only += 1;
+          if (desperdicio > 12 && estrategia === 'page-1-only') {
+            fail(`${rotulo}: pagina ${page} termina ${desperdicio.toFixed(1)}pt mais alto por causa do QR, que so existe na pagina 1 (estrategia ${estrategia}).`);
+          }
         }
+      }
       }
     }
   }
   console.log(`  ${casos} combinacoes | invasoes: ${piorInvasao ? `pior caso ${piorInvasao} itens` : 'nenhuma'}`);
-  console.log(`  custo do cartao: ${comCustoDePagina}/${casos} casos ganharam 1 pagina | pior desperdicio em paginas >= 2: ${piorDesperdicio.toFixed(1)}pt`);
+  console.log(`  custo do cartao: ${comCustoDePagina}/${casos} casos ganharam 1 pagina | paginas intermediarias comparadas: ${paginasComparadas} (page-1-only: ${paginasComparadasPage1Only}) | pior desperdicio: ${piorDesperdicio.toFixed(1)}pt`);
+  if (paginasComparadas === 0) {
+    fail('A3-fuzz item 4 nao comparou nenhuma pagina intermediaria: nenhuma combinacao chegou a 3 paginas nos dois renders, entao o 0.0pt de desperdicio nao e aprovacao, e ausencia de teste.');
+  }
+  // Nao basta comparar paginas: a assercao so pode falhar sob `page-1-only`, entao e essa
+  // contagem que diz se ela esta viva. Com zero aqui, todas as comparacoes teriam caido no
+  // ramo `reserve-all-pages`, onde o espaco a mais e projetado e nada e verificado.
+  if (paginasComparadasPage1Only === 0) {
+    fail('A3-fuzz item 4 nao comparou nenhuma pagina intermediaria sob a estrategia page-1-only — a unica em que a assercao pode falhar.');
+  }
   console.log(`  estrategia usada: ${[...estrategias].map(([nome, total]) => `${nome}=${total}`).join(' ')}`);
 }
 

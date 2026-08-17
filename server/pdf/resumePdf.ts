@@ -345,7 +345,16 @@ function sectionBlock(
   ];
 }
 
-function buildDocDefinition(
+/**
+ * Exportada para a auditoria poder exercitar o `pageBreakBefore` REAL.
+ *
+ * O A12 do pdf-engine-audit definia uma `probe` local que imitava a assinatura e nunca era
+ * invocada: o `fail` dela era inalcancavel, e o unico teste era `probe.length >= 2` — uma
+ * tautologia sobre a aridade da propria funcao de teste. A regra de quebra de pagina mora
+ * neste closure (depende de contentBottomLimit, qrBandTop, qrStrategy...), entao a forma
+ * honesta de testa-la e construir um docDefinition de verdade e chamar o metodo dele.
+ */
+export function buildDocDefinition(
   resume: ResumeData,
   diagnostics: PdfRenderDiagnostics,
   watermarked: boolean,

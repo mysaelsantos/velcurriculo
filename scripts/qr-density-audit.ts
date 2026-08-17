@@ -26,25 +26,70 @@ const contarModulos = (valor: string, ecc: 'L' | 'M' | 'Q' | 'H') => {
 };
 
 console.log('A2: densidade do QR impresso');
-const spec = getCanvasTemplateSpec('template-modern').qr;
 const linkedin = normalizeLinkedinUrl('linkedin.com/in/mariana-silva');
 const whatsapp = normalizeWhatsappUrl('(11) 98888-7777');
+/**
+ * Slug mais longo que ainda respeita o piso de legibilidade, MEDIDO (nao arbitrado).
+ *
+ * Acima disso o QR passa de 33 para 37 modulos no mesmo espaco fisico e cai para
+ * 0,465 mm/modulo, abaixo do piso de 0,5. Como todos os templates usam qrSize=65px, o
+ * limite e o mesmo nos tres.
+ *
+ * A assercao la embaixo e `limite >= SLUG_LIMITE_MEDIDO`: regressao (o limite encolher)
+ * falha, e melhoria (aumentar o QR impresso) passa sem precisar editar este numero.
+ *
+ * PENDENCIA DE PRODUTO: perfil com slug de 39+ caracteres gera QR abaixo do piso. Corrigir
+ * exige aumentar o QR impresso ou encurtar a URL — as duas coisas mudam o que o usuario ve,
+ * entao ficam para decisao, nao para o teste resolver escondido.
+ */
+const SLUG_LIMITE_MEDIDO = 38;
 
 const casos: Array<{ nome: string; valor: string }> = [
   { nome: 'LinkedIn', valor: linkedin },
-  { nome: 'WhatsApp', valor: whatsapp }
+  { nome: 'WhatsApp', valor: whatsapp },
+  { nome: 'LinkedIn+', valor: normalizeLinkedinUrl(`linkedin.com/in/${'a'.repeat(SLUG_LIMITE_MEDIDO)}`) }
 ];
 
-console.log(`  qrSize=${spec.qrSize}px  (${(spec.qrSize * PX_TO_MM).toFixed(1)}mm impresso)`);
+// Os tres templates, nao so o modern: cada um tem seu proprio `qr.qrSize`, e o piso de
+// mm/modulo depende dele. Medir so um deixava dois sem verificacao nenhuma.
+const templatesDoQr = ['template-modern', 'template-classic', 'template-minimalist'] as const;
+let medicoesDeDensidade = 0;
 
-for (const caso of casos) {
-  const modulos = contarModulos(caso.valor, QR_ERROR_CORRECTION);
-  const mmPorModulo = (spec.qrSize * PX_TO_MM) / modulos;
-  console.log(`  ${caso.nome.padEnd(10)} ${caso.valor.length} chars -> ${modulos} modulos -> ${mmPorModulo.toFixed(3)} mm/modulo`);
-  if (mmPorModulo < MIN_MM_PER_MODULE) {
-    fail(`${caso.nome}: ${mmPorModulo.toFixed(3)} mm/modulo fica abaixo do piso de ${MIN_MM_PER_MODULE} mm.`);
+for (const template of templatesDoQr) {
+  const specDoTemplate = getCanvasTemplateSpec(template).qr;
+  console.log(`  ${template}: qrSize=${specDoTemplate.qrSize}px (${(specDoTemplate.qrSize * PX_TO_MM).toFixed(1)}mm impresso)`);
+  for (const caso of casos) {
+    const modulos = contarModulos(caso.valor, QR_ERROR_CORRECTION);
+    const mmPorModulo = (specDoTemplate.qrSize * PX_TO_MM) / modulos;
+    medicoesDeDensidade += 1;
+    console.log(`    ${caso.nome.padEnd(10)} ${String(caso.valor.length).padStart(3)} chars -> ${modulos} modulos -> ${mmPorModulo.toFixed(3)} mm/modulo`);
+    if (mmPorModulo < MIN_MM_PER_MODULE) {
+      fail(`${template}/${caso.nome}: ${mmPorModulo.toFixed(3)} mm/modulo fica abaixo do piso de ${MIN_MM_PER_MODULE} mm.`);
+    }
   }
 }
+
+if (medicoesDeDensidade !== templatesDoQr.length * casos.length) {
+  fail(`esperava ${templatesDoQr.length * casos.length} medicoes de densidade, fiz ${medicoesDeDensidade}.`);
+}
+
+// Onde exatamente esta a fronteira hoje. Varrer e melhor que confiar no caso fixo acima:
+// se o motor de QR ou o qrSize mudar, o numero se move e a assercao acusa.
+for (const template of templatesDoQr) {
+  const specDoTemplate = getCanvasTemplateSpec(template).qr;
+  const mm = specDoTemplate.qrSize * PX_TO_MM;
+  let limite = 0;
+  for (let slug = 4; slug <= 90; slug += 1) {
+    const url = normalizeLinkedinUrl(`linkedin.com/in/${'a'.repeat(slug)}`);
+    if (mm / contarModulos(url, QR_ERROR_CORRECTION) >= MIN_MM_PER_MODULE) limite = slug;
+  }
+  console.log(`  ${template}: maior slug de LinkedIn legivel = ${limite} chars`);
+  if (limite < SLUG_LIMITE_MEDIDO) {
+    fail(`${template}: o slug legivel encolheu para ${limite} chars (era ${SLUG_LIMITE_MEDIDO}); o QR impresso perdeu legibilidade.`);
+  }
+}
+
+const spec = getCanvasTemplateSpec('template-modern').qr;
 
 // A URL do WhatsApp nao pode voltar a carregar a mensagem longa.
 if (whatsapp.includes('text=')) {
