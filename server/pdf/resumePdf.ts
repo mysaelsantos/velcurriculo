@@ -64,8 +64,13 @@ const TEMPLATE_SPECS: Record<TemplateName, TemplateSpec> = {
   }
 };
 
-const QR_BOX = {
-  size: 50,
+/**
+ * Exportado para as auditorias medirem o tamanho REAL do QR do servidor. O
+ * qr-density-audit tinha o 50 hardcodado e continuaria medindo o valor antigo depois de
+ * qualquer mudanca aqui — constante duplicada e constante que diverge em silencio.
+ */
+export const QR_BOX = {
+  size: 54,
   labelSize: 6.5,
   labelHeight: 14,
   gap: 11,

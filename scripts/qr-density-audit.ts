@@ -3,6 +3,7 @@ import { normalizeWhatsappUrl, normalizeLinkedinUrl, generateCanvasQrDataUrl } f
 import { getCanvasTemplateSpec } from '../services/canvaTemplateSpecs.js';
 import { A4_WIDTH_PX } from '../shared/a4.js';
 import { buildLinkedinQrUrl, buildWhatsappQrUrl, QR_ERROR_CORRECTION } from '../shared/qrContract.js';
+import { QR_BOX } from '../server/pdf/resumePdf.js';
 
 /**
  * O QR e desenhado em pixels de uma pagina A4 rasterizada. Convertendo para milimetros da
@@ -31,18 +32,18 @@ const whatsapp = normalizeWhatsappUrl('(11) 98888-7777');
 /**
  * Slug mais longo que ainda respeita o piso de legibilidade, MEDIDO (nao arbitrado).
  *
- * Acima disso o QR passa de 33 para 37 modulos no mesmo espaco fisico e cai para
- * 0,465 mm/modulo, abaixo do piso de 0,5. Como todos os templates usam qrSize=65px, o
- * limite e o mesmo nos tres.
+ * Acima disso o QR ganha modulos no mesmo espaco fisico e cai abaixo do piso de 0,5.
+ * Todos os templates usam o mesmo qrSize, entao o limite e o mesmo nos tres.
  *
  * A assercao la embaixo e `limite >= SLUG_LIMITE_MEDIDO`: regressao (o limite encolher)
  * falha, e melhoria (aumentar o QR impresso) passa sem precisar editar este numero.
  *
- * PENDENCIA DE PRODUTO: perfil com slug de 39+ caracteres gera QR abaixo do piso. Corrigir
- * exige aumentar o QR impresso ou encurtar a URL — as duas coisas mudam o que o usuario ve,
- * entao ficam para decisao, nao para o teste resolver escondido.
+ * Historico: com qrSize=65px o limite era 38 chars, e nome composto brasileiro passava
+ * disso com facilidade (maria-eduarda-goncalves-de-oliveira-8a7b6c5d tem 44). O QR impresso
+ * foi para 72px (19,04mm) no motor do canvas e 54pt (19,05mm) no do servidor — mesmo
+ * tamanho fisico nos dois — mantendo ECC M, que e o que da robustez a foto e fotocopia.
  */
-const SLUG_LIMITE_MEDIDO = 38;
+const SLUG_LIMITE_MEDIDO = 60;
 
 const casos: Array<{ nome: string; valor: string }> = [
   { nome: 'LinkedIn', valor: linkedin },
@@ -109,11 +110,21 @@ console.log('\nA2c: os dois motores concordam');
   if (doServidor !== whatsapp) fail('os motores montam URLs diferentes para o mesmo telefone.');
   if (buildLinkedinQrUrl('linkedin.com/in/mariana-silva') !== linkedin) fail('os motores montam LinkedIn diferente.');
 
-  const mmServidor = (50 * 25.4) / 72;
+  // Lido da producao, nao copiado: o 50 hardcodado aqui sobreviveu a mudanca do tamanho
+  // do QR e mediria o valor errado sem ninguem notar.
+  const mmServidor = (QR_BOX.size * 25.4) / 72;
   const modsServidor = contarModulos(doServidor, QR_ERROR_CORRECTION);
   const densidade = mmServidor / modsServidor;
   console.log(`  servidor: QR de ${mmServidor.toFixed(1)}mm, ECC ${QR_ERROR_CORRECTION} -> ${modsServidor} modulos -> ${densidade.toFixed(3)} mm/modulo`);
   if (densidade < MIN_MM_PER_MODULE) fail(`motor servidor: ${densidade.toFixed(3)} mm/modulo abaixo do piso.`);
+
+  // O servidor tambem precisa aguentar o slug longo, senao o PDF do servidor volta a ter o
+  // defeito que o do canvas deixou de ter — os dois entregam arquivo ao usuario.
+  const linkedinLongoServidor = buildLinkedinQrUrl(`linkedin.com/in/${"a".repeat(SLUG_LIMITE_MEDIDO)}`);
+  const modsLongo = contarModulos(linkedinLongoServidor, QR_ERROR_CORRECTION);
+  const densidadeLonga = mmServidor / modsLongo;
+  console.log(`  servidor com slug de ${SLUG_LIMITE_MEDIDO} chars -> ${modsLongo} modulos -> ${densidadeLonga.toFixed(3)} mm/modulo`);
+  if (densidadeLonga < MIN_MM_PER_MODULE) fail(`motor servidor com slug longo: ${densidadeLonga.toFixed(3)} mm/modulo abaixo do piso.`);
 }
 
 // O PNG precisa sair em multiplo inteiro dos modulos, senao a reamostragem borra a borda.
