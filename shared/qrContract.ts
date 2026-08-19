@@ -19,6 +19,30 @@
  */
 export const QR_ERROR_CORRECTION = 'M' as const;
 
+/**
+ * Pixels por modulo do PNG do QR.
+ *
+ * Inteiro de proposito: com valor fracionario a borda de cada modulo cai em pixel quebrado e
+ * o codigo sai com colunas de larguras diferentes. Foi exatamente esse o defeito do QR do
+ * motor servidor, que desenhava o codigo como VETOR — o pdfmake posiciona cada modulo em
+ * coordenada fracionaria (54pt / 25 modulos = 2,16pt) e qualquer rasterizador arredonda cada
+ * borda para um pixel diferente, deixando o QR visivelmente irregular no zoom de tela.
+ */
+export const QR_PIXELS_PER_MODULE = 8;
+
+/**
+ * PNG do QR com modulo de tamanho inteiro, usado pelos DOIS motores. Devolve `undefined` se
+ * o valor nao puder ser codificado, para o chamador decidir o que fazer.
+ */
+export async function qrPngDataUrl(value: string): Promise<string | undefined> {
+  const QRCode = (await import('qrcode')).default;
+  return QRCode.toDataURL(value, {
+    errorCorrectionLevel: QR_ERROR_CORRECTION,
+    margin: 0,
+    scale: QR_PIXELS_PER_MODULE,
+  }).catch(() => undefined);
+}
+
 /** Alvo minimo de tamanho de modulo impresso, em milimetros. */
 export const QR_MIN_MM_PER_MODULE = 0.5;
 

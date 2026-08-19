@@ -2,7 +2,7 @@ import QRCode from 'qrcode';
 import type { ResumeData } from '../types';
 import { A4_HEIGHT_PX, A4_WIDTH_PX } from '../shared/a4';
 import { getCanvasTemplateSpec } from './canvaTemplateSpecs';
-import { buildLinkedinQrUrl, buildWhatsappQrUrl, QR_ERROR_CORRECTION } from '../shared/qrContract';
+import { buildLinkedinQrUrl, buildWhatsappQrUrl, QR_ERROR_CORRECTION, QR_PIXELS_PER_MODULE, qrPngDataUrl } from '../shared/qrContract';
 
 export type CanvasQrKind = 'linkedin' | 'whatsapp';
 
@@ -117,12 +117,9 @@ export function createCanvasQrContract(resume: ResumeData): CanvasQrContract | n
  * `pixelRatio: 2` sobre um QR de 65px (130px de destino), a escala 8 garante que a imagem
  * sempre seja **reduzida** — antes os 116px eram ampliados, o que borra o codigo.
  */
-export const CANVA_QR_PIXELS_PER_MODULE = 8;
+/** Mantido como alias: a fonte unica agora e `QR_PIXELS_PER_MODULE` em shared/qrContract. */
+export const CANVA_QR_PIXELS_PER_MODULE = QR_PIXELS_PER_MODULE;
 
 export async function generateCanvasQrDataUrl(value: string) {
-  return QRCode.toDataURL(value, {
-    errorCorrectionLevel: QR_ERROR_CORRECTION,
-    margin: 0,
-    scale: CANVA_QR_PIXELS_PER_MODULE,
-  }).catch(() => undefined);
+  return qrPngDataUrl(value);
 }

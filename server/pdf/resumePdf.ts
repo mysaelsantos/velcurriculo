@@ -12,7 +12,7 @@ import type {
 } from '../../types.js';
 import { MAX_PROFESSIONAL_EXPERIENCES } from '../../shared/resumeLimits.js';
 import { resumeFileName } from '../../shared/resumeFileName.js';
-import { buildLinkedinQrUrl, buildWhatsappQrUrl, QR_ERROR_CORRECTION } from '../../shared/qrContract.js';
+import { buildLinkedinQrUrl, buildWhatsappQrUrl, QR_ERROR_CORRECTION, qrPngDataUrl } from '../../shared/qrContract.js';
 import { MAX_JSON_BODY_BYTES } from '../http/guards.js';
 import { extractPdfTextItems } from './pdfTextPositions.js';
 import { pdfFontDescriptors, pdfFontFamilyFor } from './pdfFonts.js';
@@ -365,7 +365,8 @@ export function buildDocDefinition(
   watermarked: boolean,
   qrStrategy: QrReserveStrategy,
   profileImage: string | null,
-  includeQrFooter: boolean
+  includeQrFooter: boolean,
+  qrPngs: Map<string, string> = new Map()
 ): TDocumentDefinitions {
   const template = normalizeTemplate(resume.style?.template);
   const spec = TEMPLATE_SPECS[template];
@@ -613,9 +614,20 @@ export function buildDocDefinition(
               ...qrItems.map(item => ({
                 stack: [
                   { text: item.label, fontSize: QR_BOX.labelSize, bold: true, alignment: 'center', margin: [0, 0, 0, 3] },
-                  // ECC 'H' inflava o QR para 57 modulos (0,31 mm/modulo impresso), abaixo do
-                  // que uma camera de celular le. 'M' e o mesmo nivel do motor Canva.
-                  { qr: item.value, fit: QR_BOX.size, eccLevel: QR_ERROR_CORRECTION, margin: [0, 0, 0, 0] }
+                  // Imagem PNG, e nao o `qr` vetorial do pdfmake.
+                  //
+                  // O vetor posiciona cada modulo em coordenada fracionaria (QR_BOX.size /
+                  // modulos nao da inteiro) e todo rasterizador arredonda cada borda para um
+                  // pixel diferente: no zoom de tela o codigo sai com colunas de larguras
+                  // desiguais e modulos fundidos. O PNG e gerado com pixels por modulo
+                  // INTEIRO, entao o desenho ja nasce uniforme — e e o mesmo caminho que o
+                  // motor Canva sempre usou.
+                  //
+                  // ECC 'M' continua: 'H' inflava o QR para 57 modulos (0,31 mm/modulo
+                  // impresso), abaixo do que uma camera de celular le.
+                  qrPngs.get(item.value)
+                    ? { image: qrPngs.get(item.value), width: QR_BOX.size, height: QR_BOX.size, margin: [0, 0, 0, 0] }
+                    : { qr: item.value, fit: QR_BOX.size, eccLevel: QR_ERROR_CORRECTION, margin: [0, 0, 0, 0] }
                 ],
                 margin: [0, 0, 0, 0],
                 border: [false, false, false, false]
@@ -809,10 +821,19 @@ export async function renderResumePdf(request: PdfRenderRequest): Promise<PdfRen
   const qrItems = getQrItems(resume);
   const safeZone = qrSafeZone(qrItems.length, template);
 
+  // PNGs gerados uma unica vez: `buildDocDefinition` roda duas vezes (uma por estrategia de
+  // reserva) e codificar o QR de novo a cada passada seria desperdicio puro.
+  const qrPngs = new Map<string, string>();
+  for (const item of qrItems) {
+    const png = await qrPngDataUrl(item.value);
+    if (png) qrPngs.set(item.value, png);
+    else addWarning(diagnostics, 'qr_png_failed', `Nao foi possivel gerar o PNG do QR de ${item.label}; o codigo cai no desenho vetorial.`);
+  }
+
   const renderWith = async (strategy: QrReserveStrategy, includeQrFooter: boolean) => {
     // `buildDocDefinition` acumula em `blocks`; sem zerar, a segunda passada duplicaria tudo.
     diagnostics.blocks = [];
-    return renderBuffer(buildDocDefinition(resume, diagnostics, watermarked, strategy, profileImage, includeQrFooter));
+    return renderBuffer(buildDocDefinition(resume, diagnostics, watermarked, strategy, profileImage, includeQrFooter, qrPngs));
   };
 
   let qrStrategy: QrReserveStrategy = 'page-1-only';
