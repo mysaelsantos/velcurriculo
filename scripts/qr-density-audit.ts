@@ -1,9 +1,11 @@
 import QRCode from 'qrcode';
+import sharp from 'sharp';
+import jsQR from 'jsqr';
 import { normalizeWhatsappUrl, normalizeLinkedinUrl, generateCanvasQrDataUrl } from '../services/canvaQrContract.js';
 import { getCanvasTemplateSpec } from '../services/canvaTemplateSpecs.js';
 import { A4_WIDTH_PX } from '../shared/a4.js';
-import { buildLinkedinQrUrl, buildWhatsappQrUrl, QR_ERROR_CORRECTION } from '../shared/qrContract.js';
-import { QR_BOX } from '../server/pdf/resumePdf.js';
+import { buildLinkedinQrUrl, buildWhatsappQrUrl, QR_ERROR_CORRECTION, qrPngDataUrl } from '../shared/qrContract.js';
+import { QR_BOX, renderResumePdf } from '../server/pdf/resumePdf.js';
 
 /**
  * O QR e desenhado em pixels de uma pagina A4 rasterizada. Convertendo para milimetros da
@@ -143,6 +145,74 @@ for (const caso of casos) {
   console.log(`  ${caso.nome.padEnd(10)} PNG ${largura}px / ${modulos} modulos = ${pxPorModulo.toFixed(2)} px/modulo`);
   if (!Number.isInteger(pxPorModulo)) {
     fail(`${caso.nome}: ${pxPorModulo.toFixed(2)} px/modulo nao e inteiro, a borda do QR sai reamostrada.`);
+  }
+}
+
+/*
+ * A2d — o QR precisa DECODIFICAR, nao so ter densidade suficiente.
+ *
+ * Ate aqui a suite media mm/modulo e px/modulo, que sao proxies: dizem que o codigo
+ * "deveria" ser legivel. Isto le de verdade, com um decodificador, na resolucao em que o
+ * papel chega a uma camera.
+ *
+ * Calibrado medindo o menor lado em que cada caso ainda decodifica: 40px para 25 e 29
+ * modulos, 48px para 37 (o slug no limite) — ou seja 53 a 64 dpi no tamanho impresso. Uma
+ * foto de A4 por celular entrega ~135px para este QR, entao a folga real e grande.
+ */
+console.log('\nA2d: o QR decodifica de verdade');
+{
+  const DPI_DE_LEITURA = 150;
+  /** Maior "menor lado decodificavel" tolerado. Medido: 48px no pior caso; 72 da 1,5x. */
+  const LADO_MINIMO_MAXIMO = 72;
+  const specA2d = getCanvasTemplateSpec('template-modern').qr;
+  const mmImpresso = specA2d.qrSize * PX_TO_MM;
+  const ladoDeLeitura = Math.round((mmImpresso / 25.4) * DPI_DE_LEITURA);
+
+  const decodificar = async (dataUrl: string, lado: number) => {
+    const png = Buffer.from(dataUrl.split(',')[1], 'base64');
+    const { data, info } = await sharp(png).resize(lado, lado, { kernel: 'lanczos3' })
+      .ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    return jsQR(new Uint8ClampedArray(data), info.width, info.height)?.data ?? null;
+  };
+
+  let decodificados = 0;
+  for (const caso of casos) {
+    const png = await qrPngDataUrl(caso.valor);
+    if (!png) { fail(`${caso.nome}: nao gerou PNG para decodificar.`); continue; }
+
+    const lido = await decodificar(png, ladoDeLeitura);
+    decodificados += 1;
+    console.log(`  ${caso.nome.padEnd(10)} a ${DPI_DE_LEITURA}dpi (${ladoDeLeitura}px): ${lido === caso.valor ? 'decodificou certo' : `LEU "${lido ?? 'nada'}"`}`);
+    if (lido !== caso.valor) {
+      fail(`${caso.nome}: o QR impresso nao decodifica para a propria URL a ${DPI_DE_LEITURA}dpi.`);
+    }
+
+    // Ate onde da para degradar antes de parar de ler. Se este numero subir, o codigo
+    // perdeu robustez mesmo que ainda leia na resolucao nominal.
+    let menorLado = 0;
+    for (let lado = 32; lado <= ladoDeLeitura; lado += 2) {
+      if (await decodificar(png, lado) === caso.valor) { menorLado = lado; break; }
+    }
+    console.log(`  ${caso.nome.padEnd(10)} menor lado legivel: ${menorLado || '>' + ladoDeLeitura}px (limite ${LADO_MINIMO_MAXIMO}px)`);
+    if (!menorLado || menorLado > LADO_MINIMO_MAXIMO) {
+      fail(`${caso.nome}: so decodifica a partir de ${menorLado || ladoDeLeitura}px, acima do limite de ${LADO_MINIMO_MAXIMO}px.`);
+    }
+  }
+  if (decodificados === 0) fail('vivacidade: nenhum QR foi decodificado; a assercao nao mediu nada.');
+
+  // O motor servidor tem de embutir o QR como IMAGEM. Se voltar ao desenho vetorial do
+  // pdfmake, os modulos caem em coordenada fracionaria e o codigo sai irregular no zoom.
+  const semFoto = {
+    personalInfo: { name: 'Mariana Silva', phone: '(11) 98888-7777', whatsappPhone: '(11) 98888-7777', linkedin: 'linkedin.com/in/mariana-silva', profilePicture: '' },
+    summary: 'Resumo curto.', experiences: [], education: [], courses: [], languages: [], skills: [],
+    style: { template: 'template-modern', color: '#002e9e', showQRCode: true, showLinkedinQr: true },
+  } as any;
+  const pdf = await renderResumePdf({ resume: semFoto, options: { source: 'fixture', includeDiagnostics: true } });
+  const conteudo = Buffer.from(pdf.pdfBase64, 'base64').toString('latin1');
+  const imagens = (conteudo.match(/\/Subtype\s*\/Image/g) || []).length;
+  console.log(`  PDF do servidor sem foto: ${imagens} imagem(ns) embutida(s) (esperado >= 2, um por QR)`);
+  if (imagens < 2) {
+    fail(`o PDF do servidor embutiu ${imagens} imagem(ns); os QRs voltaram ao desenho vetorial do pdfmake.`);
   }
 }
 
