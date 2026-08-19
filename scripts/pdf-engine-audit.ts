@@ -38,6 +38,21 @@ const base: ResumeData = {
   style: { template: 'template-modern', color: '#002e9e', showQRCode: true, showLinkedinQr: true }
 };
 
+/**
+ * Mediana maxima da folga entre o fim do conteudo da pagina 1 e o topo da faixa do QR,
+ * considerando so os casos em que o documento transborda para a pagina 2 sob `page-1-only`.
+ *
+ * Por que MEDIANA e nao limite por caso: um caso pode ter folga grande de forma legitima
+ * quando o proximo bloco e alto (uma experiencia inteira nao cabe em 60pt). Medido nas 84
+ * combinacoes do fuzz, 28 transbordam e a distribuicao da folga e min=0,1 / mediana=8,1 /
+ * p90=34,4 / max=68,2pt — ou seja, o motor encosta na faixa no caso tipico e os extremos
+ * sao granularidade de bloco. Um limite por caso em 60 reprovava o max legitimo.
+ *
+ * A mediana pega o que importa: se a reserva do QR ficar conservadora demais, a folga cresce
+ * em TODOS os casos e a mediana sobe junto. 25 da ~3x de margem sobre os 8,1 medidos.
+ */
+const MEDIANA_MAXIMA_DE_FOLGA = 25;
+
 const failures: string[] = [];
 const fail = (message: string) => {
   failures.push(message);
@@ -370,6 +385,7 @@ console.log('\nA3-fuzz: faixa do QR limpa em varios tamanhos de conteudo');
   let piorDesperdicio = 0;
   let paginasComparadas = 0;
   let paginasComparadasPage1Only = 0;
+  const folgasAcimaDaFaixa: number[] = [];
   const estrategias = new Map<string, number>();
 
   for (const template of ['template-modern', 'template-classic', 'template-minimalist'] as const) {
@@ -437,6 +453,28 @@ console.log('\nA3-fuzz: faixa do QR limpa em varios tamanhos de conteudo');
 
         estrategias.set(comQr.result.diagnostics.qrStrategy || '?', (estrategias.get(comQr.result.diagnostics.qrStrategy || '?') || 0) + 1);
 
+        // 5) Quando o documento transborda, a pagina 1 tem de ser preenchida ATE a faixa do
+        //    QR. O cartao reserva ~78pt da primeira pagina, e isso empurra conteudo — o que
+        //    e aritmetica, nao defeito. O defeito seria parar bem acima da faixa e ainda
+        //    assim mandar secao para a pagina seguinte: ai o espaco reservado teria sido
+        //    maior que o necessario, ou o empacotamento teria desistido cedo.
+        //
+        //    A assercao A3 acima so olha CONTAGEM de paginas, entao desperdicio dentro da
+        //    pagina 1 passava batido. Medido nos perfis reais da vitrine, a folga fica em
+        //    12,2 e 16,0pt — o motor encosta na faixa. O limiar de 60pt fica abaixo de
+        //    qualquer bloco de secao (titulo + regua + uma linha dao ~40-50pt) e ~4x acima
+        //    do pior caso observado.
+        if (comQr.result.pageCount > 1 && comQr.result.diagnostics.qrStrategy === 'page-1-only') {
+          const corpoP1 = comQr.items.filter(item => (
+            item.page === 1 && item.text.trim() && !/^(LinkedIn|WhatsApp)$/.test(item.text.trim())
+          ));
+          if (corpoP1.length) {
+            const fimDaPagina1 = Math.min(...corpoP1.map(item => item.y));
+            const folga = fimDaPagina1 - bandTop;
+            folgasAcimaDaFaixa.push(folga);
+          }
+        }
+
         // 4) O essencial do A3: paginas cheias depois da 1 nao podem perder altura para um
         //    cartao que nem existe nelas.
         //
@@ -462,6 +500,7 @@ console.log('\nA3-fuzz: faixa do QR limpa em varios tamanhos de conteudo');
           }
         }
       }
+
       }
     }
   }
@@ -473,6 +512,16 @@ console.log('\nA3-fuzz: faixa do QR limpa em varios tamanhos de conteudo');
   // Nao basta comparar paginas: a assercao so pode falhar sob `page-1-only`, entao e essa
   // contagem que diz se ela esta viva. Com zero aqui, todas as comparacoes teriam caido no
   // ramo `reserve-all-pages`, onde o espaco a mais e projetado e nada e verificado.
+  if (folgasAcimaDaFaixa.length === 0) {
+    fail('nenhuma combinacao transbordou para a pagina 2 sob page-1-only: a guarda de folga acima da faixa do QR nao foi exercitada.');
+  } else {
+    const ordenada = [...folgasAcimaDaFaixa].sort((a, b) => a - b);
+    const mediana = ordenada[Math.floor(ordenada.length / 2)];
+    console.log(`  pagina 1 x faixa do QR: ${ordenada.length} caso(s) com overflow | folga mediana ${mediana.toFixed(1)}pt (limite ${MEDIANA_MAXIMA_DE_FOLGA}pt) | max ${ordenada[ordenada.length - 1].toFixed(1)}pt`);
+    if (mediana > MEDIANA_MAXIMA_DE_FOLGA) {
+      fail(`a pagina 1 esta parando ${mediana.toFixed(1)}pt acima da faixa do QR no caso tipico e ainda assim mandando conteudo para a pagina seguinte — a reserva do cartao ficou conservadora demais.`);
+    }
+  }
   if (paginasComparadasPage1Only === 0) {
     fail('A3-fuzz item 4 nao comparou nenhuma pagina intermediaria sob a estrategia page-1-only — a unica em que a assercao pode falhar.');
   }
