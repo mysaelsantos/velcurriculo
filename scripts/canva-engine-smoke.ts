@@ -439,6 +439,13 @@ const assertGridContactTextStaysInsideColumn = (documentModel: CanvasDocument, t
   }
 };
 
+/**
+ * Altura do cartao de QR, cravada de proposito e NAO derivada do spec: derivar faria a
+ * assercao concordar consigo mesma. Ela existe para acusar mudanca nao intencional de
+ * tamanho — e foi o que fez quando o qrSize subiu de 65 para 72 (109 -> 116).
+ */
+const QR_CARD_ALTURA = 116;
+
 const assertQrContract = async (name: string, resume: ResumeData, expectedCount: number, expectedWidth: number) => {
   const documentModel = resumeToCanvasDocumentSync(resume);
   const hydrated = await hydrateCanvasDocumentAssets(documentModel);
@@ -449,8 +456,8 @@ const assertQrContract = async (name: string, resume: ResumeData, expectedCount:
   }
   if (!qrNode) throw new Error(`${name}: QR deveria existir.`);
   assert(qrNode.items.length === expectedCount, `${name}: quantidade de QR incorreta.`);
-  assert(qrNode.width === expectedWidth && qrNode.height === 109, `${name}: card QR com proporcao incorreta.`);
-  assert(qrNode.metrics.cardWidth === expectedWidth && qrNode.metrics.cardHeight === 109, `${name}: metricas do node devem refletir o card.`);
+  assert(qrNode.width === expectedWidth && qrNode.height === QR_CARD_ALTURA, `${name}: card QR com proporcao incorreta.`);
+  assert(qrNode.metrics.cardWidth === expectedWidth && qrNode.metrics.cardHeight === QR_CARD_ALTURA, `${name}: metricas do node devem refletir o card.`);
   assert(qrNode.metrics.safePaddingX === 18 && qrNode.metrics.safePaddingY === 14, `${name}: safe padding deve manter margem horizontal extra sem alterar o respiro vertical.`);
   assert(qrNode.items.every(item => item.qrDataUrl?.startsWith('data:image/')), `${name}: QRs precisam ser hidratados como data URL.`);
   assertNoQrCollision(hydrated);
@@ -464,12 +471,12 @@ assert(normalizeWhatsappUrl('(37) 9 8411-6034') === 'https://wa.me/5537984116034
 assert(!normalizeWhatsappUrl('(37) 9 8411-6034').includes('text='), 'A URL do WhatsApp nao pode carregar mensagem: infla o QR.');
 assert(normalizeWhatsappUrl('123') === '', 'Telefone invalido nao deve gerar QR.');
 
-await assertQrContract('dois QR', baseResume(), 2, 165);
-await assertQrContract('whatsapp only', baseResume({ personalInfo: { linkedin: '' } }), 1, 85);
-await assertQrContract('linkedin only', baseResume({ style: { showQRCode: false } }), 1, 85);
+await assertQrContract('dois QR', baseResume(), 2, 179);
+await assertQrContract('whatsapp only', baseResume({ personalInfo: { linkedin: '' } }), 1, 92);
+await assertQrContract('linkedin only', baseResume({ style: { showQRCode: false } }), 1, 92);
 await assertQrContract('sem QR', baseResume({ personalInfo: { phone: '', whatsappPhone: '', linkedin: '' } }), 0, 0);
-await assertQrContract('telefone invalido com linkedin', baseResume({ personalInfo: { phone: '123' } }), 1, 85);
-await assertQrContract('whatsappPhone prioritario', baseResume({ personalInfo: { whatsappPhone: '(31) 98888-7777' } }), 2, 165);
+await assertQrContract('telefone invalido com linkedin', baseResume({ personalInfo: { phone: '123' } }), 1, 92);
+await assertQrContract('whatsappPhone prioritario', baseResume({ personalInfo: { whatsappPhone: '(31) 98888-7777' } }), 2, 179);
 
 const documentModel = resumeToCanvasDocumentSync(baseResume());
 assert(documentModel.version === 2, 'CanvasDocument precisa estar na versao 2.');

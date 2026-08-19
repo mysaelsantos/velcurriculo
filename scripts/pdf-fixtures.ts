@@ -71,7 +71,7 @@ const fixtures: Array<{
     expectedQrRight: 30,
     expectedQrBottom: 30,
     expectedQrCount: 2,
-    expectedQrWidthRange: [144, 144],
+    expectedQrWidthRange: [144.5, 144.5],
     expectedQrHeightRange: [105, 105]
   },
   { name: 'preview-watermarked', resume: base, watermark: true },

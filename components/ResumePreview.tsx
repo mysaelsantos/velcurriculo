@@ -379,8 +379,14 @@ const ResumePreview = forwardRef<any, ResumePreviewProps>(({ data, isDemoMode, i
                     hasSummary ? (
                         <section id="summary-section">
                             <h3 className="section-title">Resumo Profissional</h3>
+                            {/*
+                              text-left, e nao text-justify: a tela era o UNICO render que justificava.
+                              O PNG e o PDF baixados (Konva), o PDF do servidor (pdfmake) e o DOCX saem
+                              todos com borda direita irregular, entao justificar aqui mostrava ao
+                              usuario um documento diferente do que ele baixa no clique seguinte.
+                            */}
                             <div className="relative block">
-                                <div id="resume-summary" className="text-gray-700 leading-relaxed block text-justify" style={getQrAvoidanceStyle('summary-text')}>
+                                <div id="resume-summary" className="text-gray-700 leading-relaxed block text-left" style={getQrAvoidanceStyle('summary-text')}>
                                     {summary}
                                 </div>
                             </div>
@@ -415,7 +421,7 @@ const ResumePreview = forwardRef<any, ResumePreviewProps>(({ data, isDemoMode, i
 
                                         {clean(exp.description) && (
                                             <div className="relative block" style={getQrAvoidanceStyle(blockId)}>
-                                                <p className="mt-1 text-gray-600 leading-relaxed text-justify whitespace-pre-line">
+                                                <p className="mt-1 text-gray-600 leading-relaxed text-left whitespace-pre-line">
                                                     {clean(exp.description)}
                                                 </p>
                                             </div>

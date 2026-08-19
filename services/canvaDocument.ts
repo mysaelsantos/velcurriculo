@@ -172,6 +172,16 @@ const CANVAS_TEXT_WIDTH_SAFETY_FACTOR = 0.995;
 const CANVAS_TEXT_WRAP_WIDTH_SAFETY_FACTOR = 1.04;
 const CANVAS_POPPINS_JUSTIFIED_WRAP_WIDTH_SAFETY_FACTOR = 1;
 const CANVAS_TEXT_WRAP_SAFETY_PX = 8;
+/*
+ * ATENCAO: hoje NENHUM render justifica. A tela usava CSS text-justify e parou (o motor
+ * ja entregava o texto pre-quebrado, e Konva/pdfmake/DOCX nunca justificaram de fato).
+ *
+ * O `align: 'justify'` sobrevive no modelo porque virou, na pratica, um sinal de "quebre
+ * com folga": e ele que liga esta margem extra e o `justifiedWrapWidthSafetyFactor` abaixo.
+ * Trocar esses nos para `left` mudaria a largura de quebra e, com ela, a paginacao de todo
+ * curriculo existente — por isso NAO foi feito junto com a mudanca da tela. Se algum dia
+ * for mexido, tem de ser com a suite visual e a extreme rodando, e medindo paginacao.
+ */
 const CANVAS_JUSTIFIED_TEXT_WRAP_SAFETY_PX = 8;
 const CONTACT_TEXT_RENDER_BUFFER_PX = 24;
 const CONTACT_TEXT_WRAP_SAFETY_PX = 36;
