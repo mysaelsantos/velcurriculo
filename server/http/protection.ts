@@ -38,7 +38,18 @@ export function tokenDeServicoValido(req: VercelRequest): boolean {
   return timingSafeEqual(a, b);
 }
 
-/** IP de origem, do cabecalho que a Vercel preenche. */
+/**
+ * IP de origem, do cabecalho que a Vercel preenche.
+ *
+ * VALIDADO AO VIVO (05/10/2026): mandando `x-forwarded-for: 198.51.100.77`
+ * inventado, a resposta continuou sendo 429 do IP REAL e nenhuma chave nova
+ * apareceu no banco - ou seja, a Vercel SOBRESCREVE esse cabecalho e o limite
+ * nao e contornavel por ele.
+ *
+ * ATENCAO: isso vale na Vercel. Em outro host (servidor proprio, proxy sem
+ * higienizacao), este cabecalho pode vir do cliente e o limite viraria enfeite -
+ * nesse caso, use a variavel de IP confiavel do host.
+ */
 export function ipDaRequisicao(req: VercelRequest): string {
   const encaminhado = req.headers['x-forwarded-for'];
   const bruto = Array.isArray(encaminhado) ? encaminhado[0] : encaminhado;
