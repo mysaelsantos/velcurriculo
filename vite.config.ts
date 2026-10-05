@@ -8,6 +8,29 @@ import { localVercelApiPlugin } from './server/dev/viteLocalApiPlugin';
 // Ela será usada apenas no backend (Vercel Functions)
 // e configurada no painel do Vercel.
 
+/**
+ * O watcher do Vite nao pode derrubar o servidor de dev.
+ *
+ * `fs.watch` emite `EBUSY` quando tenta vigiar um arquivo travado — e isso nao e teorico:
+ *  - o Chromium mantem `Default/Network/Cookies-journal` travado enquanto as suites visuais
+ *    rodam (`test:docx:visual`, `test:canva:realtext`);
+ *  - ferramentas de edicao gravam por arquivo temporario (`.arquivo.<pid>.<uuid>.tmpdir/`);
+ *  - LibreOffice e Word deixam arquivos de lock ao lado do documento.
+ *
+ * Qualquer um desses virava um evento 'error' sem tratador, que o Node promove a excecao e
+ * MATA o servidor de dev no meio do desenvolvimento, sem relacao aparente com o trabalho em
+ * curso. Aqui o erro passa a ser logado e o servidor segue no ar: perde-se HMR daquele
+ * caminho, nao a sessao.
+ */
+const watcherResilience = () => ({
+  name: 'watcher-resilience',
+  configureServer(server: { watcher: { on: (evento: string, tratador: (erro: Error) => void) => void }; config: { logger: { warn: (mensagem: string) => void } } }) {
+    server.watcher.on('error', (erro: Error) => {
+      server.config.logger.warn(`[watcher] erro ignorado, o servidor de dev segue no ar: ${erro?.message ?? erro}`);
+    });
+  },
+});
+
 export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, process.cwd(), '');
     for (const [key, value] of Object.entries(env)) {
@@ -19,11 +42,36 @@ export default defineConfig(({ mode }) => {
         port: 3000,
         host: '0.0.0.0',
         allowedHosts: ['nav.velcurriculo.com.br', 'teste.velcurriculo.com.br'],
+        /**
+         * `artifacts/` fica fora do watcher.
+         *
+         * As suites visuais (`test:docx:visual`, `test:canva:realtext`) sobem Edge/Chrome com
+         * `--user-data-dir` DENTRO de `artifacts/`. O Vite vigiava esses arquivos, o Chromium
+         * mantem `Default/Network/Cookies-journal` travado enquanto roda, e o `fs.watch`
+         * estourava `EBUSY` como evento 'error' nao tratado: o servidor de dev morria no meio
+         * do desenvolvimento, sem relacao aparente com o teste que o matou.
+         *
+         * Sao dezenas de milhares de arquivos de perfil que nao interessam ao HMR — o ganho
+         * de nao vigiar isso e do mesmo tamanho do risco que se remove.
+         */
+        watch: {
+          ignored: [
+            '**/artifacts/**',
+            '**/.codex/**',
+            '**/.codex-logs/**',
+            // Diretorios temporarios de gravacao de editores/ferramentas.
+            '**/*.tmpdir/**',
+            '**/*.tmp',
+            // Arquivos de lock de LibreOffice e do Word.
+            '**/.~lock.*',
+            '**/~$*',
+          ],
+        },
       },
       preview: {
         allowedHosts: ['teste.velcurriculo.com.br', 'nav.velcurriculo.com.br'],
       },
-      plugins: [localVercelApiPlugin(), react()],
+      plugins: [watcherResilience(), localVercelApiPlugin(), react()],
       optimizeDeps: {
         entries: ['index.html'],
       },
