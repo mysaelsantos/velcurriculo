@@ -146,22 +146,63 @@ export type ResumeEvidence = {
   hasPersonalContactEvidence: boolean;
 };
 
+/**
+ * Um cabecalho de secao que abre o paragrafo vale mais que uma ocorrencia no meio de uma
+ * frase.
+ *
+ * `sectionText` tomava a PRIMEIRA ocorrencia do documento inteiro. Como os padroes nao
+ * tinham fronteira de palavra, "Analista de Recursos Humanos" abria a "secao de cursos"
+ * antes de qualquer secao real — e a secao de cursos de verdade nunca era lida. Pior: os
+ * anos do cabecalho (periodo de emprego) entravam na contagem de cursos e faziam a
+ * validacao exigir cursos que o documento nao tem.
+ */
+const startsLine = (text: string, index: number) => {
+  if (index === 0) return true;
+  const lineStart = text.lastIndexOf('\n', index - 1) + 1;
+  return text.slice(lineStart, index).trim().length === 0;
+};
+
 const sectionText = (sourceText: string, startPattern: RegExp, endPattern: RegExp) => {
   const normalized = sourceText.replace(/\r\n?/g, '\n');
-  const start = normalized.search(startPattern);
+  const flags = startPattern.flags.includes('g') ? startPattern.flags : `${startPattern.flags}g`;
+  const scan = new RegExp(startPattern.source, flags);
+  let preferido = -1;
+  let primeira = -1;
+  for (let match = scan.exec(normalized); match; match = scan.exec(normalized)) {
+    if (primeira < 0) primeira = match.index;
+    if (startsLine(normalized, match.index)) { preferido = match.index; break; }
+    if (match.index === scan.lastIndex) scan.lastIndex += 1;
+  }
+  const start = preferido >= 0 ? preferido : primeira;
   if (start < 0) return '';
   const rest = normalized.slice(start);
   const end = rest.slice(1).search(endPattern);
   return end >= 0 ? rest.slice(0, end + 1) : rest;
 };
 
+/**
+ * Fronteiras de palavra em TODAS as alternativas.
+ *
+ * Sem `\b`, `|cursos|` casa dentro de "Re**cursos**" e "con**cursos**", e `|formacao|` casa
+ * dentro de "in**formacao**". Medido: "Analista de Recursos Humanos" + dois anos no bloco de
+ * cabecalho produzia 422 num curriculo sem nenhuma secao de cursos, com a extracao correta.
+ */
+const EXPERIENCE_START = /\bexperi[eê]ncia profissional\b|\bexperiencias profissionais\b|\bhist[oó]rico profissional\b/i;
+const SUMMARY_START = /\bresumo profissional\b|\bperfil profissional\b|\bobjetivo profissional\b|\bsobre mim\b/i;
+const EDUCATION_START = /\bforma[cç][aã]o acad[eê]mica\b|\bforma[cç][aã]o\b|\beduca[cç][aã]o\b/i;
+const COURSES_START = /\bcursos complementares\b|\bcursos\b|\bcertifica[cç][oõ]es\b/i;
+const END_EXPERIENCE = /\bforma[cç][aã]o\b|\beduca[cç][aã]o\b|\bcursos\b|\bid[ií]omas\b|\bhabilidades\b|\bcompet[eê]ncias\b/i;
+const END_SUMMARY = /\bexperi[eê]ncia\b|\bforma[cç][aã]o\b|\beduca[cç][aã]o\b|\bcursos\b|\bid[ií]omas\b|\bhabilidades\b|\bcompet[eê]ncias\b/i;
+const END_EDUCATION = /\bcursos\b|\bid[ií]omas\b|\bhabilidades\b|\bcompet[eê]ncias\b|\bexperi[eê]ncia\b/i;
+const END_COURSES = /\bid[ií]omas\b|\bhabilidades\b|\bcompet[eê]ncias\b|\bexperi[eê]ncia\b|\bforma[cç][aã]o\b/i;
+
 export function analyzeResumeEvidence(sourceText: string): ResumeEvidence {
   const normalized = normalizeForCompare(sourceText);
   const raw = sourceText.replace(/\r\n?/g, '\n');
-  const experienceSection = sectionText(raw, /experi[eê]ncia profissional|experiencias profissionais|hist[oó]rico profissional/i, /forma[cç][aã]o|educa[cç][aã]o|cursos|idiomas|habilidades|compet[eê]ncias/i);
-  const summarySection = sectionText(raw, /resumo profissional|perfil profissional|objetivo profissional|sobre mim/i, /experi[eê]ncia|forma[cç][aã]o|educa[cç][aã]o|cursos|idiomas|habilidades|compet[eê]ncias/i);
-  const educationSection = sectionText(raw, /forma[cç][aã]o acad[eê]mica|forma[cç][aã]o|educa[cç][aã]o/i, /cursos|idiomas|habilidades|compet[eê]ncias|experi[eê]ncia/i);
-  const coursesSection = sectionText(raw, /cursos complementares|cursos|certifica[cç][oõ]es/i, /idiomas|habilidades|compet[eê]ncias|experi[eê]ncia|forma[cç][aã]o/i);
+  const experienceSection = sectionText(raw, EXPERIENCE_START, END_EXPERIENCE);
+  const summarySection = sectionText(raw, SUMMARY_START, END_SUMMARY);
+  const educationSection = sectionText(raw, EDUCATION_START, END_EDUCATION);
+  const coursesSection = sectionText(raw, COURSES_START, END_COURSES);
   const experienceLines = experienceSection
     .split('\n')
     .map(line => line.trim())
@@ -235,6 +276,17 @@ export function hasWeakExperienceLead(value: string): boolean {
   return WEAK_EXPERIENCE_LEAD_PATTERNS.some(pattern => pattern.test(normalized));
 }
 
+/**
+ * Contadores de perda silenciosa.
+ *
+ * Existem para o handler AVISAR em vez de descartar sem rastro: hoje uma skill que a IA
+ * extraiu e o sanitizador rejeita some do resultado sem nenhum sinal, e quem importou so
+ * descobre contando as habilidades na mao.
+ */
+export type SanitizeStats = {
+  droppedClicheSkills: string[];
+};
+
 export function sanitizeSkills(
   value: unknown,
   options: {
@@ -242,6 +294,7 @@ export function sanitizeSkills(
     max?: number;
     maxWords?: number;
   } = {},
+  stats?: SanitizeStats,
 ): string[] {
   const source = Array.isArray(value)
     ? value
@@ -260,7 +313,10 @@ export function sanitizeSkills(
     const normalized = normalizeForCompare(skill);
     if (!skill || skill.length < 3) continue;
     if (existing.has(normalized) || seen.has(normalized)) continue;
-    if (ISOLATED_CLICHE_SKILLS.has(normalized)) continue;
+    if (ISOLATED_CLICHE_SKILLS.has(normalized)) {
+      stats?.droppedClicheSkills.push(skill);
+      continue;
+    }
     if (skill.split(/\s+/).length > maxWords) continue;
 
     seen.add(normalized);
@@ -340,7 +396,7 @@ export function sanitizeWorkExperiences(value: unknown): SanitizedExperience[] {
     .slice(0, MAX_PROFESSIONAL_EXPERIENCES);
 }
 
-export function sanitizeResumeData(value: unknown): SanitizedResumeData {
+export function sanitizeResumeData(value: unknown, stats?: SanitizeStats): SanitizedResumeData {
   const record = asRecord(value);
   const personalInfoRecord = asRecord(record.personalInfo);
   const skillsArray = asArray(record.skills).length
@@ -384,7 +440,7 @@ export function sanitizeResumeData(value: unknown): SanitizedResumeData {
     languages: firstArray(record, ['languages', 'idiomas'])
       .map(sanitizeLanguage)
       .filter((language): language is SanitizedLanguage => Boolean(language)),
-    skills: sanitizeSkills(skillsSource, { max: 16, maxWords: 6 }),
+    skills: sanitizeSkills(skillsSource, { max: 16, maxWords: 6 }, stats),
   };
 }
 

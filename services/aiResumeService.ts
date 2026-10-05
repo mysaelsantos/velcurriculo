@@ -15,6 +15,7 @@ import {
   getSupportedImageMimeType,
 } from './importFileValidation';
 import { formatPdfTextItems } from './pdfTextLayout';
+import { extrairAvisosDeMeta, type ImportWarnings } from '../shared/importWarnings';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerSrc;
 
@@ -303,7 +304,7 @@ export type ImportedResume = {
   resume: Partial<ResumeData>;
   /** Experiencias descartadas por exceder `MAX_PROFESSIONAL_EXPERIENCES`. */
   droppedExperiences: number;
-};
+} & ImportWarnings;
 
 export const analyzeResumePDF = async (
   file: File,
@@ -323,6 +324,7 @@ export const analyzeResumePDF = async (
   return {
     resume: normalized,
     droppedExperiences: Math.max(0, recebidas - MAX_PROFESSIONAL_EXPERIENCES),
+    ...extrairAvisosDeMeta(_meta),
   };
 };
 

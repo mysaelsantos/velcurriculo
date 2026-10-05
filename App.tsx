@@ -53,6 +53,7 @@ import { StableModalOverlay } from './components/StableModalOverlay';
 import { useModalScrollLock } from './hooks/useModalScrollLock';
 import { describePdfWarnings, downloadPdfResult, NEW_PDF_ENGINE_ENABLED, REAL_PDF_PREVIEW_ENABLED, renderCleanServerPdf, renderServerPdfPreview } from './services/pdfService';
 import { MAX_PROFESSIONAL_EXPERIENCES } from './shared/resumeLimits';
+import { montarRessalvasDaImportacao } from './shared/importWarnings';
 import { resumeSnapshotKey } from './services/resumeSnapshot';
 import { paginateLegacyPreview } from './services/legacyPreviewPaginator';
 import { captureLegacyResumePages } from './services/legacyPdfCapture';
@@ -1672,7 +1673,13 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
         try {
             // Chama o serviço inteligente que detecta PDF/DOCX/Imagem
             const { analyzeResumePDF } = await import('./services/aiResumeService');
-            const { resume: extractedData, droppedExperiences } = await analyzeResumePDF(file);
+            const {
+                resume: extractedData,
+                droppedExperiences,
+                warnings: avisosDaIA,
+                droppedClicheSkills,
+                strippedDescriptions,
+            } = await analyzeResumePDF(file);
 
             // VALIDAÇÃO INTELIGENTE: Verifica se pelo menos dados básicos foram extraídos
             const hasName = extractedData.personalInfo?.name && extractedData.personalInfo.name.trim().length > 2;
@@ -1687,11 +1694,23 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
             };
             commitResumeData(importedResumeData);
 
-            if (droppedExperiences > 0) {
-                showToast(
-                    `Seu currículo tinha mais experiências do que o limite de ${MAX_PROFESSIONAL_EXPERIENCES}. As ${droppedExperiences} mais antigas não foram importadas.`,
-                    'warning'
-                );
+            /**
+             * Um unico aviso agregado.
+             *
+             * `showToast` mostra uma mensagem por vez: chamar duas vezes faria a segunda
+             * apagar a primeira. Entao as ressalvas da importacao entram juntas, na ordem em
+             * que interessam a quem acabou de importar: perda de experiencia, descricao
+             * removida, habilidade generica descartada e campos pendentes de validacao.
+             *
+             * Antes so o limite de experiencias avisava; o resto vinha no `_meta` e morria
+             * ali — o usuario descobria a falta conferindo o formulario.
+             */
+            const ressalvasDaImportacao = montarRessalvasDaImportacao(
+                { droppedExperiences, strippedDescriptions, droppedClicheSkills, warnings: avisosDaIA },
+                MAX_PROFESSIONAL_EXPERIENCES,
+            );
+            if (ressalvasDaImportacao.length > 0) {
+                showToast(ressalvasDaImportacao.join(' '), 'warning');
             }
 
             // CORREÇÃO: Esconde preview durante recalculo para evitar "flash" de corte

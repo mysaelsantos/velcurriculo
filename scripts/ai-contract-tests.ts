@@ -9,6 +9,7 @@ import {
   parseSuggestedSkills,
 } from '../services/aiSuggestionUtils.js';
 import { MAX_PROFESSIONAL_EXPERIENCES } from '../shared/resumeLimits.js';
+import { analyzeResumeEvidence } from '../server/ai/validation.js';
 import type { AiSuggestion } from '../services/aiTextService.js';
 import type { ResumeData } from '../types.js';
 
@@ -992,6 +993,328 @@ test('suggest-skills falha limpo quando a IA nao consegue cumprir qualidade', as
   ok(res.statusCode === 422, 'deve retornar 422 quando nao ha 8 skills validas');
   ok(Array.isArray(body.skills), 'deve devolver as skills parciais para diagnostico controlado');
   ok(body.skills.length < 8, 'skills parciais devem continuar parciais, sem preenchimento artificial');
+});
+
+// ---------------------------------------------------------------------------
+// Regressao da classe "heuristica bloqueia importacao".
+//
+// Todas as extracoes abaixo sao FIEIS ao respectivo documento e o fetch esta mockado: se
+// algum cenario devolver 422, a causa so pode ser a regra de validacao — nunca o modelo.
+// Foi assim que passaram batido: "Analista de ReCURSOS Humanos" abria a secao de cursos e a
+// contagem exigia cursos que o documento nao tem, num loop que o modelo nao pode cumprir
+// (a instrucao pede mais dados e proibe inventar).
+// ---------------------------------------------------------------------------
+
+const extracaoFiel = (extra: Record<string, unknown> = {}) => JSON.stringify({
+  personalInfo: { name: 'Maria Fernanda Souza', jobTitle: 'Analista de RH', email: 'maria@email.com', phone: '(11) 98765-4321' },
+  summary: 'Analista de RH com 6 anos de experiencia em recrutamento e selecao e folha de pagamento.',
+  experiences: [{ jobTitle: 'Analista de RH', company: 'Grupo Vitalis', startDate: 'jan/2021', endDate: 'atual', description: 'Conduzia processos seletivos e controlava indicadores de turnover.' }],
+  education: [{ degree: 'Administracao', institution: 'Universidade Mackenzie', startDate: '2014', endDate: '2018' }],
+  courses: [{ name: 'Excel Avancado', institution: 'Senai', completionDate: '2019' }],
+  languages: [{ language: 'Ingles', proficiency: 'Intermediario' }],
+  skills: ['Recrutamento e selecao', 'Folha de pagamento'],
+  ...extra,
+});
+
+const mockExtracaoFiel = (extra: Record<string, unknown> = {}) => {
+  globalThis.fetch = (async () => deepSeekResponse(extracaoFiel(extra))) as typeof fetch;
+};
+
+const DOC_CANONICO = [
+  'NOME: Maria Fernanda Souza',
+  'CARGO: Analista de Recursos Humanos',
+  'EMAIL: maria@email.com   TELEFONE: (11) 98765-4321',
+  'RESUMO PROFISSIONAL',
+  'Analista de RH com 6 anos de experiencia em recrutamento e selecao e folha de pagamento.',
+  'EXPERIENCIA PROFISSIONAL',
+  'Analista de RH - Grupo Vitalis (jan/2021 - atual)',
+  'Conduzia processos seletivos, controlava indicadores de turnover e organizava treinamentos internos.',
+  'FORMACAO ACADEMICA',
+  'Administracao - Universidade Mackenzie (2014 - 2018)',
+  'CURSOS COMPLEMENTARES',
+  'Excel Avancado - Senai 2019',
+  'IDIOMAS',
+  'Ingles - Intermediario',
+].join('\n');
+
+test('curriculo sem secao de cursos nao vira 422 por causa da palavra "Recursos"', async () => {
+  const documento = [
+    'CURRICULO',
+    'Analista de Recursos Humanos',
+    'Grupo Vitalis | 2019 - 2021',
+    'FORMACAO ACADEMICA',
+    'Administracao - Universidade Mackenzie 2014 - 2018',
+    'IDIOMAS',
+    'Ingles - Intermediario',
+  ].join('\n');
+  mockExtracaoFiel({ courses: [] });
+
+  const res = await call(analyzeHandler, { payload: documento, mimeType: 'text/plain', mode: 'full_resume' });
+  ok(res.statusCode === 200, `documento valido sem secao de cursos nao pode falhar (veio ${res.statusCode})`);
+  ok((res.body as any).courses.length === 0, 'cursos devem continuar vazios, sem invencao para satisfazer a regra');
+});
+
+test('secao de cursos real e lida mesmo com "Recursos" aparecendo antes', async () => {
+  const documento = [
+    'Analista de Recursos Humanos',
+    'EMAIL: maria@email.com',
+    'RESUMO PROFISSIONAL',
+    'Analista de RH com 6 anos de experiencia em recrutamento e selecao e folha de pagamento.',
+    'FORMACAO ACADEMICA',
+    'Administracao - Universidade Mackenzie 2014 - 2018',
+    'CURSOS COMPLEMENTARES',
+    'Tecnico em Informatica - SENAI 2019 - 2021',
+    'IDIOMAS',
+    'Ingles - Intermediario',
+  ].join('\n');
+  mockExtracaoFiel({ courses: [{ name: 'Tecnico em Informatica', institution: 'SENAI', completionDate: '2019 - 2021' }] });
+
+  const res = await call(analyzeHandler, { payload: documento, mimeType: 'text/plain', mode: 'full_resume' });
+  ok(res.statusCode === 200, `extracao fiel de 1 curso nao pode falhar (veio ${res.statusCode})`);
+});
+
+test('contagem parcial de cursos vira aviso em _meta, nunca bloqueio', async () => {
+  const documento = DOC_CANONICO.replace(
+    'Excel Avancado - Senai 2019',
+    'Excel Avancado - Senai 2019\nLegislacao Trabalhista - FGV 2020\nNR-35 - SEST SENAT 2021',
+  );
+  mockExtracaoFiel({ courses: [{ name: 'Excel Avancado', institution: 'Senai', completionDate: '2019' }] });
+
+  const res = await call(analyzeHandler, { payload: documento, mimeType: 'text/plain', mode: 'full_resume' });
+  ok(res.statusCode === 200, `heuristica de contagem nao pode bloquear (veio ${res.statusCode})`);
+  const avisos = ((res.body as any)._meta?.warnings ?? []) as string[];
+  ok(avisos.some((aviso) => /cursos/i.test(aviso)), `o aviso da contagem de cursos deve aparecer em _meta (veio ${JSON.stringify(avisos)})`);
+});
+
+test('resumo com cliche entra como aviso e nao bloqueia a importacao', async () => {
+  mockExtracaoFiel({ summary: 'Profissional versatil com perfil proativo e resolutivo, focado em otimizar fluxos de trabalho.' });
+
+  const res = await call(analyzeHandler, { payload: DOC_CANONICO, mimeType: 'text/plain', mode: 'full_resume' });
+  ok(res.statusCode === 200, `cliche no resumo nao pode bloquear (veio ${res.statusCode})`);
+  ok((res.body as any)._meta?.summaryHasCliche === true, 'o cliche deve continuar sinalizado em _meta');
+});
+
+test('skills descartadas por cliche isolado ficam nomeadas em _meta', async () => {
+  mockExtracaoFiel({ skills: ['Comunicacao', 'Proatividade', 'Trabalho em equipe'] });
+
+  const res = await call(analyzeHandler, { payload: DOC_CANONICO, mimeType: 'text/plain', mode: 'full_resume' });
+  ok(res.statusCode === 200, `skills com cliche nao podem bloquear (veio ${res.statusCode})`);
+  ok((res.body as any).skills.length === 0, 'cliche isolado continua fora das skills');
+  const descartadas = ((res.body as any)._meta?.droppedClicheSkills ?? []) as string[];
+  ok(descartadas.length === 3, `as skills descartadas precisam aparecer em _meta (veio ${JSON.stringify(descartadas)})`);
+});
+
+test('descricao removida por parecer contrato fica contada em _meta', async () => {
+  const documento = [
+    'NOME: Joao da Silva',
+    'Cargo: Auxiliar de Logistica - Transportes Patrus Ltda',
+    'Periodo: 03/2019 a 11/2021',
+    'Setor de logistica, turno noturno, equipe de 12 pessoas.',
+  ].join('\n');
+  mockExtracaoFiel({
+    experiences: [{ jobTitle: 'Auxiliar de Logistica', company: 'Transportes Patrus Ltda', description: 'Setor de logistica, turno noturno, equipe de 12 pessoas.' }],
+  });
+
+  const res = await call(analyzeHandler, { payload: documento, mimeType: 'text/plain', mode: 'full_resume' });
+  ok(res.statusCode === 200, `remocao de descricao nao pode bloquear (veio ${res.statusCode})`);
+  ok((res.body as any)._meta?.strippedDescriptions === 1, `a remocao precisa ficar contada (veio ${(res.body as any)._meta?.strippedDescriptions})`);
+});
+
+test('deteccao de secao ignora "informacao", "concursos" e "recursos"', async () => {
+  const documento = [
+    'Analista de Concursos Publicos',
+    'INFORMACOES ADICIONAIS',
+    'Disponibilidade para viagens',
+    'FORMACAO ACADEMICA',
+    'Direito - UFMG 2015 - 2019',
+    'CURSOS COMPLEMENTARES',
+    'Excel Avancado 2021',
+  ].join('\n');
+  const evidencia = analyzeResumeEvidence(documento);
+  ok(evidencia.hasEducationEvidence === true, 'formacao deve ser detectada');
+  ok(evidencia.coursesItemCount === 1, `a contagem deve ler a secao real de cursos (veio ${evidencia.coursesItemCount})`);
+});
+
+test('invariante: extracao fiel nunca retorna 422', async () => {
+  const documentos = [
+    DOC_CANONICO,
+    [
+      'Analista de Recursos Humanos',
+      'Grupo Vitalis | 2019 - 2021',
+      'FORMACAO ACADEMICA',
+      'Administracao - Universidade Mackenzie 2014 - 2018',
+    ].join('\n'),
+    [
+      'CURRICULO',
+      'Desenvolvedor Full Stack',
+      'EXPERIENCIA PROFISSIONAL',
+      'CTO - VINNX AI SOLUTIONS LTDA (10/2023 - 10/2025)',
+      'Desenvolvia sistemas e aplicativos com solucoes completas para empresas.',
+      'CURSOS COMPLEMENTARES',
+      'Excel Avancado 2019',
+      'IDIOMAS',
+      'Ingles - Avancado',
+    ].join('\n'),
+    [
+      'NOME: Ana Paula Ribeiro',
+      'Telefone: (31) 98888-7777',
+      'RESUMO PROFISSIONAL',
+      'Assistente administrativo com atuacao em planilhas e organizacao de documentos.',
+      'HABILIDADES',
+      'Organizacao de documentos, Controle de planilhas',
+    ].join('\n'),
+  ];
+
+  for (const documento of documentos) {
+    mockExtracaoFiel();
+    const res = await call(analyzeHandler, { payload: documento, mimeType: 'text/plain', mode: 'full_resume' });
+    ok(res.statusCode !== 422, `documento realista com extracao fiel nao pode retornar 422: ${documento.slice(0, 60)}...`);
+  }
+});
+
+test('skills descartadas nao duplicam entre tentativas', async () => {
+  let chamada = 0;
+  globalThis.fetch = (async () => {
+    chamada += 1;
+    // 1a tentativa: sem experiencias, o que dispara nova tentativa (retry).
+    if (chamada === 1) {
+      return deepSeekResponse(JSON.stringify({
+        personalInfo: { name: 'Maria Fernanda Souza' },
+        summary: '',
+        experiences: [],
+        education: [],
+        courses: [],
+        languages: [],
+        skills: ['Comunicacao'],
+      }));
+    }
+    return deepSeekResponse(extracaoFiel({ skills: ['Comunicacao'] }));
+  }) as typeof fetch;
+
+  const res = await call(analyzeHandler, { payload: DOC_CANONICO, mimeType: 'text/plain', mode: 'full_resume' });
+  ok(res.statusCode === 200, `extracao fiel na segunda tentativa deve entrar (veio ${res.statusCode})`);
+  const descartadas = ((res.body as any)._meta?.droppedClicheSkills ?? []) as string[];
+  ok(chamada >= 2, `o cenario precisa realmente exercitar a nova tentativa (chamadas=${chamada})`);
+  ok(descartadas.length === 1, `skill descartada nao pode ser contada de novo a cada tentativa (veio ${descartadas.length}: ${JSON.stringify(descartadas)})`);
+});
+
+test('falha do provedor nao vira 422 culpando o arquivo', async () => {
+  globalThis.fetch = (async () => new Response(
+    JSON.stringify({ error: { message: 'upstream indisponivel' } }),
+    { status: 500, headers: { 'content-type': 'application/json' } },
+  )) as typeof fetch;
+
+  const res = await call(analyzeHandler, { payload: DOC_CANONICO, mimeType: 'text/plain', mode: 'full_resume' });
+  ok(res.statusCode !== 422, `erro de provedor nao pode devolver "PDF pouco legivel" (veio ${res.statusCode})`);
+  ok(res.statusCode >= 500, `falha de servico precisa sair como 5xx (veio ${res.statusCode})`);
+});
+
+test('extracao degenerada nao passa como importacao bem sucedida', async () => {
+  mockExtracaoFiel({
+    personalInfo: { name: 'Maria Fernanda Souza' },
+    summary: '',
+    experiences: [],
+    education: [],
+    courses: [],
+    languages: [],
+    skills: [],
+  });
+
+  const res = await call(analyzeHandler, { payload: DOC_CANONICO, mimeType: 'text/plain', mode: 'full_resume' });
+  ok(res.statusCode === 422, `so o nome nao e importacao utilizavel; deve falhar com mensagem acionavel (veio ${res.statusCode})`);
+});
+
+test('avisos do _meta sobrevivem ao mapeamento da interface', async () => {
+  const { extrairAvisosDeMeta } = await import('../shared/importWarnings.js');
+
+  const completo = extrairAvisosDeMeta({
+    warnings: ['A secao de cursos cita mais anos do que cursos extraidos.'],
+    droppedClicheSkills: ['Comunicacao', 'Proatividade'],
+    strippedDescriptions: 2,
+  });
+  ok(completo.warnings.length === 1, 'aviso valido precisa chegar na interface');
+  ok(completo.droppedClicheSkills.length === 2, 'skills descartadas precisam chegar nomeadas');
+  ok(completo.strippedDescriptions === 2, 'contagem de descricoes removidas precisa chegar');
+
+  const ausente = extrairAvisosDeMeta(null);
+  ok(
+    ausente.warnings.length === 0 && ausente.droppedClicheSkills.length === 0 && ausente.strippedDescriptions === 0,
+    'meta ausente deve virar vazio, nao quebrar a importacao',
+  );
+
+  const hostil = extrairAvisosDeMeta({ warnings: 'nao e lista', droppedClicheSkills: [1, 'ok', null, '  '], strippedDescriptions: -5 });
+  ok(hostil.warnings.length === 0, 'string nao pode virar lista de avisos');
+  ok(hostil.droppedClicheSkills.length === 1 && hostil.droppedClicheSkills[0] === 'ok', `so string util entra na lista (veio ${JSON.stringify(hostil.droppedClicheSkills)})`);
+  ok(hostil.strippedDescriptions === 0, 'numero negativo vira 0');
+});
+
+test('ressalvas da importacao saem juntas, ordenadas e sem repeticao', async () => {
+  const { montarRessalvasDaImportacao } = await import('../shared/importWarnings.js');
+
+  const nada = montarRessalvasDaImportacao(
+    { droppedExperiences: 0, strippedDescriptions: 0, droppedClicheSkills: [], warnings: [] },
+    10,
+  );
+  ok(nada.length === 0, 'importacao sem ressalva nao pode gerar mensagem');
+
+  const limite = montarRessalvasDaImportacao(
+    { droppedExperiences: 2, strippedDescriptions: 0, droppedClicheSkills: [], warnings: [] },
+    10,
+  );
+  ok(limite.length === 1 && limite[0].includes('limite de 10'), `limite de experiencias precisa citar o teto (veio ${JSON.stringify(limite)})`);
+
+  const umaDescricao = montarRessalvasDaImportacao(
+    { droppedExperiences: 0, strippedDescriptions: 1, droppedClicheSkills: [], warnings: [] },
+    10,
+  );
+  ok(umaDescricao[0].startsWith('Uma descrição'), `singular precisa concordar (veio ${umaDescricao[0]})`);
+
+  const tresDescricoes = montarRessalvasDaImportacao(
+    { droppedExperiences: 0, strippedDescriptions: 3, droppedClicheSkills: [], warnings: [] },
+    10,
+  );
+  ok(tresDescricoes[0].startsWith('3 descrições'), `plural precisa concordar (veio ${tresDescricoes[0]})`);
+
+  const tudo = montarRessalvasDaImportacao(
+    { droppedExperiences: 2, strippedDescriptions: 1, droppedClicheSkills: ['Comunicacao', 'Proatividade'], warnings: ['x'] },
+    10,
+  );
+  ok(tudo.length === 4, `as quatro ressalvas precisam sair juntas (veio ${tudo.length})`);
+  ok(tudo[0].includes('limite de 10'), 'a perda de experiencia vem primeiro');
+  ok(tudo[2].includes('Comunicacao, Proatividade'), 'as habilidades descartadas precisam ser nomeadas');
+  ok(new Set(tudo).size === tudo.length, 'nenhuma ressalva pode repetir');
+});
+
+test('orcamento de tempo limita a duracao da chamada', async () => {
+  const { timeoutDaChamada, AI_REQUEST_TIMEOUT_MS } = await import('../server/ai/client.js');
+
+  ok(timeoutDaChamada(undefined) === AI_REQUEST_TIMEOUT_MS, 'sem prazo vale o teto por requisicao');
+
+  const agora = 1_000_000;
+  ok(timeoutDaChamada(agora + 60_000, agora) === AI_REQUEST_TIMEOUT_MS, 'prazo folgado nao passa do teto por requisicao');
+  ok(timeoutDaChamada(agora + 9_000, agora) === 9_000, 'prazo apertado manda: usa o que sobra');
+  ok(timeoutDaChamada(agora + 200, agora) === 2_000, 'nunca abaixo do piso de 2s, para nao abortar quem ja ia responder');
+  ok(timeoutDaChamada(agora - 5_000, agora) === 2_000, 'prazo ja vencido ainda tenta uma vez, com o piso');
+});
+
+test('erro de transporte na extracao vira 5xx, nao 422 nem 500 generico', async () => {
+  globalThis.fetch = (async () => {
+    throw new Error('The operation was aborted due to timeout');
+  }) as typeof fetch;
+
+  const res = await call(analyzeHandler, { payload: DOC_CANONICO, mimeType: 'text/plain', mode: 'full_resume' });
+  ok(res.statusCode === 502, `erro de transporte deve sair como 502 (veio ${res.statusCode})`);
+});
+
+test('erro de transporte no OCR vira 5xx, nao 422 nem 500 generico', async () => {
+  // Regressao do defeito medido em producao-local: o timeout do AbortSignal abortava o OCR
+  // lento e o handler respondia 500 generico, porque o cliente so marcava erro de RESPOSTA.
+  globalThis.fetch = (async () => {
+    throw new Error('The operation was aborted due to timeout');
+  }) as typeof fetch;
+
+  const res = await call(analyzeHandler, { payload: 'QUJD', mimeType: 'application/pdf', mode: 'full_resume' });
+  ok(res.statusCode === 502, `erro de transporte no OCR deve sair como 502 (veio ${res.statusCode})`);
 });
 
 let failed = 0;
