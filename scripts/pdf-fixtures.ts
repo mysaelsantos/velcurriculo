@@ -71,7 +71,10 @@ const fixtures: Array<{
     expectedQrRight: 30,
     expectedQrBottom: 30,
     expectedQrCount: 2,
-    expectedQrWidthRange: [144.5, 144.5],
+    // 144 = doubleSpacerWidth(133.5) + 10.5 de folga lateral. Quem manda aqui e o spacer: o
+    // cartao desenhado tem 126 (2 * (54 + 9 de padding)), menos que ele. Antes a formula do
+    // cartao declarava 137 por somar um `gap` que o desenho nao tem — ver `qrSafeZone`.
+    expectedQrWidthRange: [144, 144],
     expectedQrHeightRange: [105, 105]
   },
   { name: 'preview-watermarked', resume: base, watermark: true },

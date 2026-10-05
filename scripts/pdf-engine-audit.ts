@@ -352,6 +352,36 @@ console.log('\nA12: regra pageBreakBefore viva');
     if (regra(blocoDeTopo, [], [], anteriores) !== true) {
       fail('pageBreakBefore manteve um titulo de secao sem nenhum bloco seguinte na pagina.');
     }
+
+    /*
+     * 6) O limite do titulo tem de ser a FAIXA DO QR, nao a margem inferior.
+     *
+     * Ponto cego que este bloco tinha: a varredura do item 3 acha "uma" fronteira e se
+     * contenta. So que com o cartao na pagina existem dois limites — a margem inferior, que
+     * a regra de orfao usava, e o topo da faixa do QR, bem mais alto. Um titulo entre os
+     * dois passava no teste de orfao, era desenhado, e so entao o primeiro item da secao
+     * batia na faixa e descia sozinho para a pagina seguinte. Foi o que aconteceu com
+     * "FORMAÇÃO ACADÊMICA" a 4,4pt da faixa: titulo numa folha, conteudo na outra.
+     *
+     * A fronteira precisa sobrar espaco para o titulo MAIS o comeco do conteudo acima da
+     * faixa, entao ela fica estritamente acima de `qrBandTop`.
+     */
+    const diagDoCartao = diagnosticsVazio();
+    buildDocDefinition({ ...base, experiences: base.experiences.slice(0, 8) }, diagDoCartao, false, 'page-1-only', null, false);
+    const zona = diagDoCartao.qr.safeZone as any;
+    if (!diagDoCartao.qr.enabled || !zona.cardHeight) {
+      fail('A12 item 6: o cenario nao tem cartao de QR, entao nao mede nada.');
+    } else {
+      const qrBandTop = 841.89 - (zona.bottom + zona.cardHeight + (zona.verticalPadding || 0));
+      const grudadoNaFaixa = { ...blocoDeTopo, startPosition: { top: qrBandTop - 10 } };
+      console.log(`  faixa do QR comeca em top=${qrBandTop.toFixed(1)}pt; titulo a 10pt dela deve descer`);
+      if (regra(grudadoNaFaixa, seguintes, [{ id: 'blk-5' }], anteriores) !== true) {
+        fail(`pageBreakBefore deixou um titulo de secao em top=${(qrBandTop - 10).toFixed(1)}pt, colado na faixa do QR: o conteudo dele desce e o titulo fica orfao.`);
+      }
+      if (fronteira !== null && fronteira >= qrBandTop) {
+        fail(`a fronteira do titulo (${fronteira}pt) nao esta acima do topo da faixa do QR (${qrBandTop.toFixed(1)}pt); o titulo cabe onde o conteudo dele nao cabe.`);
+      }
+    }
   }
 
   for (const count of [6, 7, 8]) {

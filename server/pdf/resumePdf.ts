@@ -72,9 +72,31 @@ const TEMPLATE_SPECS: Record<TemplateName, TemplateSpec> = {
 export const QR_BOX = {
   size: 54,
   labelSize: 6.5,
-  labelHeight: 14,
-  gap: 11,
-  padding: 7.5,
+  /**
+   * Espaco reservado acima do QR, onde vai o icone da rede.
+   *
+   * E `iconSize + iconToQrGap`. O motor Canva sempre desenhou o icone da marca ali; este
+   * desenhava um rotulo de texto, e os dois arquivos saiam diferentes para o mesmo curriculo.
+   */
+  labelHeight: 21,
+  iconSize: 12,
+  /**
+   * Respiro entre o icone e o QR — e a zona de silencio de cima do codigo.
+   *
+   * A ISO/IEC 18004 pede 4 modulos livres em volta do simbolo. O pior caso e o QR de
+   * WhatsApp, com 25 modulos em 54pt: 54/25 = 2,16pt por modulo, logo 4 modulos = 8,64pt.
+   * Com os 3pt de antes a folga media 2,0 modulos — abaixo da norma, e o `pdf-qr-e2e`
+   * acusava isso em todos os fixtures.
+   */
+  iconToQrGap: 9,
+  /**
+   * Padding da celula do QR — e tambem o vao entre dois QRs vizinhos.
+   *
+   * O pdfmake aplica metade de cada lado, entao o branco entre um codigo e o seguinte vale
+   * exatamente `padding`. Com 7,5pt a folga media 3,5 modulos no QR de WhatsApp; 9pt passa
+   * dos 8,64pt que a norma pede para 25 modulos em 54pt.
+   */
+  padding: 9,
   singleSpacerWidth: 84,
   doubleSpacerWidth: 133.5,
   spacerHeight: 84,
@@ -145,12 +167,59 @@ function linkedinLink(linkedin?: string): string | null {
 
 function getQrItems(resume: ResumeData) {
   const phone = text(resume.personalInfo?.whatsappPhone || resume.personalInfo?.phone);
-  const items: Array<{ label: string; value: string }> = [];
+  const items: Array<{ label: string; value: string; icon: string }> = [];
   const whatsapp = resume.style?.showQRCode ? whatsappLink(phone) : null;
   const linkedin = resume.style?.showLinkedinQr !== false ? linkedinLink(resume.personalInfo?.linkedin) : null;
-  if (linkedin) items.push({ label: 'LinkedIn', value: linkedin });
-  if (whatsapp) items.push({ label: 'WhatsApp', value: whatsapp });
+  if (linkedin) items.push({ label: 'LinkedIn', value: linkedin, icon: 'linkedin.png' });
+  if (whatsapp) items.push({ label: 'WhatsApp', value: whatsapp, icon: 'whatsapp.png' });
   return items;
+}
+
+/**
+ * Icones das redes para o cartao de QR, lidos de `public/`.
+ *
+ * Sao os mesmos arquivos que o motor Canva usa (`iconSrc` em `canvaQrContract`), para os dois
+ * motores entregarem o mesmo cartao. Nao passam pelo `imageToDataUrl`: aquilo normaliza foto
+ * de perfil para 320px e responde a caminho vindo do usuario; aqui o nome e fixo, escrito
+ * neste arquivo, e o unico tratamento e reduzir a resolucao.
+ *
+ * O cache e de processo: sao dois PNGs pequenos e `buildDocDefinition` roda duas vezes por
+ * render. `null` fica cacheado tambem, para um arquivo ausente nao virar leitura por pagina.
+ */
+const qrIconCache = new Map<string, string | null>();
+
+/**
+ * Lado do icone em pixels dentro do PDF.
+ *
+ * O arquivo de origem tem centenas de pixels de lado e ia inteiro para dentro do documento:
+ * o PDF de um curriculo curto passou de 13 KB para 268 KB por causa de dois selos de 12pt.
+ * 96px para 12pt da ~576 dpi, muito acima de qualquer impressora, e devolve o arquivo ao
+ * tamanho de antes.
+ */
+const QR_ICON_PIXELS = 96;
+
+async function loadQrIcons(items: Array<{ icon: string }>): Promise<void> {
+  for (const { icon } of items) {
+    if (qrIconCache.has(icon)) continue;
+    let resultado: string | null = null;
+    try {
+      const file = path.resolve(process.cwd(), 'public', icon);
+      if (fs.existsSync(file)) {
+        const png = await sharp(fs.readFileSync(file))
+          .resize(QR_ICON_PIXELS, QR_ICON_PIXELS, { fit: 'contain', background: { r: 255, g: 255, b: 255, alpha: 0 } })
+          .png({ compressionLevel: 9 })
+          .toBuffer();
+        resultado = `data:image/png;base64,${png.toString('base64')}`;
+      }
+    } catch {
+      resultado = null;
+    }
+    qrIconCache.set(icon, resultado);
+  }
+}
+
+function qrIconDataUrl(fileName: string): string | null {
+  return qrIconCache.get(fileName) ?? null;
 }
 
 type QrSafeZone = PdfRenderDiagnostics['qr']['safeZone'];
@@ -162,8 +231,20 @@ function qrSafeZone(qrCount: number, template: TemplateName): QrSafeZone {
 
   const position = QR_BOX.positions[template];
   const spacerWidth = qrCount === 1 ? QR_BOX.singleSpacerWidth : QR_BOX.doubleSpacerWidth;
-  const cardWidth = QR_BOX.padding * 2 + qrCount * QR_BOX.size + Math.max(0, qrCount - 1) * QR_BOX.gap;
-  const cardHeight = QR_BOX.padding * 2 + QR_BOX.labelHeight + QR_BOX.size;
+  /**
+   * Tamanho do cartao, derivado do que o pdfmake DESENHA.
+   *
+   * A tabela do rodape aplica `padding/2` em cada lado de cada celula. Logo cada QR ocupa
+   * `size + padding` de largura, e a caixa toda `padding + labelHeight + size` de altura.
+   *
+   * A formula anterior usava `padding * 2` e somava um `gap` entre os QRs que nao existe no
+   * desenho — nao ha elemento separador ali, o vao entre dois codigos e o proprio padding
+   * das celulas. O resultado: declarava 137x93 para um cartao pintado de 126x84. Medido na
+   * pagina rasterizada, isso custava 19pt de faixa reservada a mais e ainda deslocava o
+   * cartao — ele saia 9pt acima do `bottom` e 11pt a esquerda do `right` que o template pede.
+   */
+  const cardWidth = qrCount * (QR_BOX.size + QR_BOX.padding);
+  const cardHeight = QR_BOX.padding + QR_BOX.labelHeight + QR_BOX.size;
   return {
     width: Math.max(cardWidth + QR_BOX.horizontalSafetyPadding, spacerWidth + QR_BOX.horizontalSafetyPadding),
     height: Math.max(cardHeight + QR_BOX.verticalSafetyPadding, QR_BOX.spacerHeight + QR_BOX.verticalSafetyPadding * 2),
@@ -613,7 +694,17 @@ export function buildDocDefinition(
             body: [[
               ...qrItems.map(item => ({
                 stack: [
-                  { text: item.label, fontSize: QR_BOX.labelSize, bold: true, alignment: 'center', margin: [0, 0, 0, 3] },
+                  // Icone da rede, igual ao do motor Canva. Sem o arquivo, cai no rotulo de
+                  // texto de antes — o cartao continua identificavel, so perde a marca.
+                  qrIconDataUrl(item.icon)
+                    ? {
+                        image: qrIconDataUrl(item.icon),
+                        width: QR_BOX.iconSize,
+                        height: QR_BOX.iconSize,
+                        alignment: 'center',
+                        margin: [0, 0, 0, QR_BOX.iconToQrGap]
+                      }
+                    : { text: item.label, fontSize: QR_BOX.labelSize, bold: true, alignment: 'center', margin: [0, 0, 0, QR_BOX.iconToQrGap] },
                   // Imagem PNG, e nao o `qr` vetorial do pdfmake.
                   //
                   // O vetor posiciona cada modulo em coordenada fracionaria (QR_BOX.size /
@@ -659,6 +750,17 @@ export function buildDocDefinition(
   // Espaco minimo que um titulo de secao precisa deixar abaixo de si: ele proprio mais duas
   // linhas do primeiro item. Abaixo disso o titulo fica orfao no rodape.
   const MIN_SPACE_AFTER_SECTION_TITLE = spec.baseFontSize * 1.6 * 3;
+
+  /**
+   * Altura do bloco de titulo de secao: margem de cima + a linha + margem de baixo.
+   *
+   * Espelha `sectionTitle()` e o estilo `sectionTitle` daqui de baixo. E o quanto o proximo
+   * bloco comeca abaixo do titulo — o dado que decide se o conteudo da secao cai na faixa
+   * do QR enquanto o titulo fica.
+   */
+  const SECTION_TITLE_HEIGHT = (template === 'template-modern' ? 11 : 10)
+    + (template === 'template-minimalist' ? 9 : 10) * 1.18
+    + 5;
 
   return {
     pageSize: 'A4',
@@ -722,7 +824,31 @@ export function buildDocDefinition(
       // pagina anterior, entao ele se apresenta como se ainda estivesse nela.
       if (currentNode.headlineLevel === 1) {
         if (!proximoBloco) return true;
+        /**
+         * O limite util nao e a margem inferior quando o cartao de QR esta na pagina.
+         *
+         * Este teste usava `contentBottomLimit` enquanto a regra do cartao, logo abaixo, usa
+         * `qrBandTop` — e `qrBandTop` fica bem mais alto. Um titulo que passava entre os dois
+         * limites era aprovado aqui, desenhado, e so entao o primeiro item da secao batia na
+         * faixa e descia para a pagina seguinte: titulo orfao no rodape, conteudo na outra
+         * folha. Foi assim que "FORMAÇÃO ACADÊMICA" ficou sozinha, a 4,4pt da faixa.
+         */
         if (top + MIN_SPACE_AFTER_SECTION_TITLE > contentBottomLimit) return true;
+
+        /**
+         * Contra a faixa do QR a exigencia e outra, e menor.
+         *
+         * Aqui nao se pede espaco para o titulo mais duas linhas: pede-se exatamente o que
+         * decide se o conteudo desce. O bloco seguinte quebra quando o topo DELE alcanca a
+         * faixa, e o topo dele e o do titulo mais a altura do titulo. Entao a condicao e
+         * essa, e nada mais — usar `MIN_SPACE_AFTER_SECTION_TITLE` aqui reservava 43pt onde
+         * 28 bastam e fazia a pagina 1 parar cedo demais (o A3-fuzz mediu 42,7pt de folga
+         * mediana desperdicada, contra o limite de 25).
+         */
+        const cartaoNestaPagina = qrItems.length > 0
+          && qrStrategy === 'page-1-only'
+          && currentNode.pageNumbers?.[0] === 1;
+        if (cartaoNestaPagina && top + SECTION_TITLE_HEIGHT >= qrBandTop) return true;
       }
 
       if (qrItems.length === 0 || qrStrategy !== 'page-1-only') return false;
@@ -823,6 +949,9 @@ export async function renderResumePdf(request: PdfRenderRequest): Promise<PdfRen
 
   // PNGs gerados uma unica vez: `buildDocDefinition` roda duas vezes (uma por estrategia de
   // reserva) e codificar o QR de novo a cada passada seria desperdicio puro.
+  // Icones lidos e reduzidos antes das passadas de layout, que sao sincronas.
+  await loadQrIcons(qrItems);
+
   const qrPngs = new Map<string, string>();
   for (const item of qrItems) {
     const png = await qrPngDataUrl(item.value);
