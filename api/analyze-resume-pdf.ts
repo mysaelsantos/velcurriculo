@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from '../server/http/vercelTypes.js';
+import { dentroDoLimite, ipDaRequisicao, tokenDeServicoValido } from '../server/http/protection.js';
 import { cleanPrompt, generateTextWithAI, generateVisionWithGemini, isProviderFailure } from '../server/ai/client.js';
 import { buildExtractionMessages, OCR_VISUAL_PROMPT, type AnalyzeResumeMode } from '../server/ai/prompts.js';
 import {
@@ -15,6 +16,16 @@ import {
 } from '../server/ai/validation.js';
 
 const TEXT_MIME_TYPE = 'text/plain';
+
+/**
+ * Limite por hora para quem NAO se identifica como servico (0 desliga).
+ * 20/hora e folgado para uso humano: uma pessoa importa 1 ou 2 documentos.
+ */
+const LIMITE_POR_HORA = Number.parseInt(process.env.ANALYZE_RATE_LIMIT_PER_HOUR ?? '20', 10);
+
+/** Teto de corpo. A Vercel ja corta em ~4,5 MB; aqui a mensagem e clara. */
+const MAX_BODY_BYTES = Number.parseInt(process.env.ANALYZE_MAX_BODY_BYTES ?? '4000000', 10);
+
 const SUPPORTED_VISION_MIME_TYPES = new Set([
   'application/pdf',
   'image/jpeg',
@@ -366,6 +377,36 @@ const transcribeVisibleTextWithGemini = async (payload: unknown, mimeType: strin
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ message: 'Method Not Allowed' });
+
+  /**
+   * Protecao do endpoint publico.
+   *
+   * POR QUE EXISTE (verificado em 05/10/2026): este endpoint respondia 200 SEM
+   * autenticacao, e cada chamada gasta Gemini + DeepSeek na conta do projeto. Um
+   * script esgotando a cota deixa CLIENTE DE VERDADE sem importar.
+   *
+   * - token de servico valido (o bot do WhatsApp) -> passa direto, sem limite;
+   * - sem token -> limite por IP, generoso, so para conter abuso;
+   * - sem IP ou com banco fora -> LIBERA (nunca travar cliente por falha nossa).
+   *
+   * `ANALYZE_RATE_LIMIT_PER_HOUR=0` desliga sem deploy.
+   */
+  if (!tokenDeServicoValido(req)) {
+    const permitido = await dentroDoLimite(ipDaRequisicao(req), LIMITE_POR_HORA);
+    if (!permitido) {
+      return res.status(429).json({
+        message: 'Muitas solicitacoes em pouco tempo. Tente novamente em alguns minutos.',
+      });
+    }
+  }
+
+  // Teto de corpo com mensagem clara: a Vercel corta em ~4,5 MB e o usuario
+  // receberia um erro de plataforma sem explicacao.
+  if (JSON.stringify(req.body ?? {}).length > MAX_BODY_BYTES) {
+    return res.status(413).json({
+      message: 'Arquivo muito grande. Envie um PDF menor ou uma foto do curriculo.',
+    });
+  }
 
   try {
     const { payload, mimeType } = req.body || {};

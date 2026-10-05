@@ -1,0 +1,74 @@
+import { timingSafeEqual } from 'node:crypto';
+import type { VercelRequest } from './vercelTypes.js';
+import { bearerToken } from './auth.js';
+import { getSupabaseServerClient, hasSupabaseServerConfig } from '../supabase/serverClient.js';
+
+/**
+ * Protecao dos endpoints publicos caros (leitura de curriculo gasta Gemini +
+ * DeepSeek). Duas pecas, com propositos diferentes:
+ *
+ *  1. TOKEN DE SERVICO - identifica chamadas legitimas de outro sistema nosso (o
+ *     bot do WhatsApp, que le o documento do cliente). Quem apresenta o token
+ *     passa SEM limite: o bot nao pode ser barrado por um controle de abuso.
+ *
+ *  2. LIMITE POR IP - contem o uso do endpoint aberto. Existe para proteger
+ *     CUSTO e COTA (um script esgotando a cota deixa cliente de verdade sem
+ *     importar), nao para proteger dado.
+ *
+ * LIMITE 0 desliga sem deploy: `ANALYZE_RATE_LIMIT_PER_HOUR=0`.
+ */
+
+/** O token apresentado confere com o configurado? Comparacao em tempo constante. */
+export function tokenDeServicoValido(req: VercelRequest): boolean {
+  const esperado = String(process.env.SERVICE_TOKEN ?? '').trim();
+  // Sem token configurado, NINGUEM e tratado como servico (falha fechada aqui de
+  // proposito: e identidade, nao custo).
+  if (!esperado) return false;
+
+  const cabecalho = req.headers['x-service-token'];
+  const doCabecalho = String(Array.isArray(cabecalho) ? cabecalho[0] : cabecalho ?? '').trim();
+  const recebido = doCabecalho || bearerToken(req);
+  if (!recebido) return false;
+
+  const a = Buffer.from(recebido);
+  const b = Buffer.from(esperado);
+  // Comprimentos diferentes ja reprovam; comparar so o que existe evita que o
+  // tempo de resposta entregue o tamanho do token.
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+/** IP de origem, do cabecalho que a Vercel preenche. */
+export function ipDaRequisicao(req: VercelRequest): string {
+  const encaminhado = req.headers['x-forwarded-for'];
+  const bruto = Array.isArray(encaminhado) ? encaminhado[0] : encaminhado;
+  return String(bruto ?? '').split(',')[0].trim();
+}
+
+/**
+ * Conta a chamada e diz se pode seguir.
+ *
+ * FAIL-OPEN DE PROPOSITO: sem banco configurado, sem IP ou com erro na checagem,
+ * LIBERA. Travar cliente pagante por indisponibilidade nossa seria pior que o
+ * abuso que este controle evita.
+ *
+ * O contador vive no banco porque a Vercel roda varias instancias: memoria local
+ * nao soma entre elas.
+ */
+export async function dentroDoLimite(ip: string, limitePorHora: number): Promise<boolean> {
+  if (!limitePorHora || limitePorHora <= 0) return true; // desligado por configuracao
+  if (!ip) return true; // sem IP nao da para contar (testes, chamadas internas)
+  if (!hasSupabaseServerConfig()) return true;
+
+  try {
+    const { data, error } = await getSupabaseServerClient().rpc('api_rate_limit_check', {
+      chave_value: `analyze:${ip}`,
+      limite_por_janela: limitePorHora,
+      janela_segundos: 3600,
+    });
+    if (error) return true;
+    return data !== false;
+  } catch {
+    return true;
+  }
+}
