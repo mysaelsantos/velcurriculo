@@ -214,11 +214,11 @@ const getExtractionIssues = (
 /**
  * Orcamento de tempo da importacao inteira (OCR + extracao).
  *
- * `vercel.json` limita as funcoes a 30s e este endpoint a 60s. Este prazo garante que uma nova
+ * `vercel.json` da 60s para as funcoes de `api/`. Este prazo de 45s garante que uma nova
  * tentativa so comece se couber no orcamento, para o pior caso virar uma resposta 5xx legivel
  * em vez de um 504 sem corpo JSON — que a interface nao consegue nem explicar ao usuario.
  * Repetir tem custo: tres tentativas de OCR (esperas de 2s e 4s) mais tres extracoes passam
- * dos 30s com folga.
+ * dos 30s com folga, e a medicao em producao deu 26s num unico import.
  */
 const ANALYZE_TIME_BUDGET_MS = 45_000;
 

@@ -4,9 +4,6 @@
   "outputDirectory": "dist",
   "functions": {
     "api/**/*.ts": {
-      "maxDuration": 30
-    },
-    "api/analyze-resume-pdf.ts": {
       "maxDuration": 60
     }
   },
