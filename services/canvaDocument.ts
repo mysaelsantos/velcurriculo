@@ -1949,6 +1949,7 @@ export function buildCanvasDocument(resume: ResumeData): CanvasDocument {
   }
 
   const headerMetrics = calculateHeaderMetrics(baseNodes, spec, hasHeaderContent, headerLayoutBottom);
+  let bodyStartY = headerMetrics.bodyStartY;
   const headerBg = baseNodes.find(node => node.id === 'header-bg');
   if (headerBg?.type === 'rect') {
     const useVisualBandHeight = spec.header.kind === 'band' && Boolean(nameText && jobTitleText && headerContacts.length);
@@ -1956,11 +1957,18 @@ export function buildCanvasDocument(resume: ResumeData): CanvasDocument {
       ? Math.max(headerMetrics.headerHeight, spec.header.visualHeight ?? headerMetrics.headerHeight)
       : headerMetrics.headerHeight;
     headerBg.visible = headerMetrics.headerHeight > 0;
+    // A faixa pode ter sido esticada ate `visualHeight` acima da altura medida. O corpo tem de
+    // comecar depois dela, com o mesmo respiro do layout padrao: antes ele seguia a altura
+    // medida e, com uma linha de contatos, o titulo do resumo ficava escondido sob a faixa.
+    if (headerBg.visible && headerBg.height > headerMetrics.headerHeight) {
+      const gapAfterHeader = Math.max(0, spec.body.startY - spec.header.height);
+      bodyStartY = Math.max(bodyStartY, headerBg.height + gapAfterHeader);
+    }
   }
 
   const qrNode = makeQrNode(resume);
-  const flow = buildTemplateFlow(resume, theme, headerMetrics.bodyStartY, spec);
-  const pages = paginateFlow(flow, baseNodes, qrNode, theme, spec, headerMetrics.bodyStartY);
+  const flow = buildTemplateFlow(resume, theme, bodyStartY, spec);
+  const pages = paginateFlow(flow, baseNodes, qrNode, theme, spec, bodyStartY);
   const overflowNodeIds = pages.flatMap(pageItem => pageItem.diagnostics.overflowNodeIds);
 
   return {

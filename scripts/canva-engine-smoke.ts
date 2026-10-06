@@ -798,6 +798,32 @@ assert(dynamicSummaryTitle && dynamicSummaryTitle.y < MODERN_CANVAS_SPEC.body.st
 assertNoOverflow(noContactsNoPhotoDocument, 'sem contatos/foto');
 assertNoQrCollision(noContactsNoPhotoDocument);
 
+/**
+ * Nada do corpo pode comecar dentro da faixa do header.
+ *
+ * No modern, nome + cargo + contatos forcam a faixa a `visualHeight` (206px). O corpo era
+ * posicionado pela altura MEDIDA do conteudo (~152px): com uma linha de contatos, o caso mais
+ * comum, "RESUMO PROFISSIONAL" ficava escondido sob a faixa (azul sobre azul), a regua dele
+ * aparecia como um traco solto dentro do azul e o resumo colava na borda. So 3 linhas de
+ * contato (o fixture de demonstracao) escapavam.
+ */
+const headerVariants: Array<[string, ResumeOverrides]> = [
+  ['uma linha de contatos, sem foto', { personalInfo: { address: '', age: '', maritalStatus: '', cnh: '', whatsappPhone: '', profilePicture: '' } }],
+  ['uma linha de contatos, com foto', { personalInfo: { address: '', age: '', maritalStatus: '', cnh: '', whatsappPhone: '' } }],
+  ['so email, sem foto', { personalInfo: { phone: '', whatsappPhone: '', address: '', age: '', maritalStatus: '', cnh: '', profilePicture: '' } }],
+  ['contatos completos', {}],
+];
+for (const template of ['template-modern', 'template-classic', 'template-minimalist'] as const) {
+  for (const [label, overrides] of headerVariants) {
+    const doc = resumeToCanvasDocumentSync(baseResume({ ...overrides, style: { template } }));
+    const band = doc.pages[0].nodes.find(node => node.id === 'header-bg');
+    if (!band || band.type !== 'rect' || band.visible === false || !band.height) continue;
+    const bodyNodes = doc.pages[0].nodes.filter(node => /^(summary|experience|exp|education|edu|course|languages|skills)-/.test(node.id));
+    const firstBodyTop = Math.min(...bodyNodes.map(node => node.y));
+    assert(firstBodyTop >= band.height, `${template} (${label}): corpo comeca em ${Math.round(firstBodyTop)}px, dentro da faixa do header (${Math.round(band.height)}px).`);
+  }
+}
+
 const assertDynamicHeaderForTemplate = (template: CanvasTemplateName) => {
   const spec = CANVAS_TEMPLATE_SPECS[template];
   const partialHeaderDocument = buildCanvasDocument(baseResume({
