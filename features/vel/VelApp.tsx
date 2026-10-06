@@ -5,6 +5,7 @@ import { StepBody, StepList, useStepMeta } from './VelSteps';
 import VelIntro, { VelLogo } from './VelIntro';
 import VelResumePreview from './VelResumePreview';
 import { ConfirmProvider } from './VelSortable';
+import GradualBlur from './GradualBlur';
 import { trackVisitor } from '../../services/tracker';
 import { FORM_STEPS, type ChatMessage } from './velModel';
 
@@ -432,7 +433,7 @@ function VelScreen() {
         <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 7, display: 'flex', justifyContent: 'center', padding: keyboardOpen ? '0 12px 8px' : '0 12px calc(10px + env(safe-area-inset-bottom))', pointerEvents: 'none', visibility: v.intro ? 'hidden' : 'visible' }}>
           <div style={{ position: 'relative', width: '100%', maxWidth: desktop ? 520 : 460, pointerEvents: 'auto' }}>
             {showToast && (
-              <div style={{ position: 'absolute', left: 0, right: 0, bottom: 'calc(100% + 12px)', display: 'flex', justifyContent: 'center' }}>
+              <div style={{ position: 'absolute', left: 0, right: 0, bottom: 'calc(100% + 12px)', zIndex: 2, display: 'flex', justifyContent: 'center' }}>
                 <div onClick={() => { v.setFlow(f => ({ ...f, view: 'chat' })); v.setUnread(0); v.setToast(null); }} style={{ maxWidth: '100%', boxSizing: 'border-box', background: '#fff', borderRadius: 20, boxShadow: '0 0 0 1px #e6e9ee,0 10px 30px rgba(15,23,41,.12)', padding: '10px 10px 10px 14px', display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', animation: 'vin .35s cubic-bezier(.2,.8,.2,1) both' }}>
                   <span style={{ width: 8, height: 8, borderRadius: '50%', background: BLUE, flex: 'none' }} />
                   {v.toast?.typing && <Dots />}
@@ -444,7 +445,16 @@ function VelScreen() {
               </div>
             )}
 
-            <div style={{ background: '#fff', borderRadius: 28, boxShadow: '0 0 0 1px #e6e9ee,0 10px 30px rgba(15,23,41,.10)', overflow: 'hidden', height: h, transition: drag.on ? 'none' : `height .5s ${ease}` }}>
+            {/*
+              Blur atrás do painel, saindo da borda de cima: borra o fundo (currículo/conversa)
+              logo acima e destaca o painel. Ancorado ao topo do painel, acompanha quando ele
+              cresce, encolhe ou é arrastado; invade 28px por baixo para envolver os cantos.
+              Props do exemplo do React Bits, sem alteração.
+            */}
+            <div aria-hidden="true" style={{ position: 'absolute', left: -12, right: -12, bottom: 'calc(100% - 28px)', height: '6rem', zIndex: 0, pointerEvents: 'none', opacity: v.intro ? 0 : 1 }}>
+              <GradualBlur target="parent" position="bottom" height="6rem" strength={2} divCount={5} curve="bezier" exponential={true} opacity={1} />
+            </div>
+            <div style={{ position: 'relative', zIndex: 1, background: '#fff', borderRadius: 28, boxShadow: '0 0 0 1px #e6e9ee,0 10px 30px rgba(15,23,41,.10)', overflow: 'hidden', height: h, transition: drag.on ? 'none' : `height .5s ${ease}` }}>
               <div onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragEnd} style={{ height: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', touchAction: 'none', userSelect: 'none', cursor: 'grab' }}>
                 <div style={{ width: 36, height: 4, borderRadius: 2, background: drag.on ? '#aab3c2' : '#d5dae2', transition: 'background .2s' }} />
               </div>
