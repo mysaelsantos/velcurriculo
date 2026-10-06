@@ -59,6 +59,16 @@ export default defineConfig(({ mode }) => {
             '**/artifacts/**',
             '**/.codex/**',
             '**/.codex-logs/**',
+            /**
+             * `whisper-lab/` tambem fica fora do watcher.
+             *
+             * E um laboratorio de transcricao com `node_modules` proprio (449 MB) e, durante as
+             * verificacoes automaticas, um perfil do Chromium (`--user-data-dir`) com milhares de
+             * arquivos travados — exatamente o cenario de EBUSY descrito acima. Ele nao tem nada a
+             * ver com o HMR do site: se voce quiser trabalhar nele, rode o servidor proprio dele
+             * (`node whisper-lab/lab/serve.mjs`) em outra porta.
+             */
+            '**/whisper-lab/**',
             // Diretorios temporarios de gravacao de editores/ferramentas.
             '**/*.tmpdir/**',
             '**/*.tmp',

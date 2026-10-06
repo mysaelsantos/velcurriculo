@@ -39,14 +39,14 @@ const ContinueProgressModal: React.FC<ContinueProgressModalProps> = ({ isOpen, o
         <div className="w-full space-y-3">
           <button
             onClick={onContinue}
-            className="w-full btn-primary text-white font-semibold py-3 px-4 rounded-xl transition-transform hover:scale-[1.02] active:scale-[0.98] flex items-center justify-center gap-2 shadow-lg shadow-blue-600/20"
+            className="w-full btn-primary text-white font-semibold py-3 px-4 rounded-full transition-transform hover:scale-[1.02] active:scale-[0.98] flex items-center justify-center gap-2 shadow-lg shadow-blue-600/20"
           >
             Continuar editando
           </button>
 
           <button
             onClick={onStartNew}
-            className="w-full bg-white text-gray-500 hover:text-gray-700 font-medium py-3 px-4 rounded-xl transition-colors hover:bg-gray-50 text-sm"
+            className="w-full bg-white text-gray-500 hover:text-gray-700 font-medium py-3 px-4 rounded-full transition-colors hover:bg-gray-50 text-sm"
           >
             Começar do zero
           </button>

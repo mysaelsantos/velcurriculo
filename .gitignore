@@ -16,3 +16,7 @@ yarn-error.log*
 *.log
 .codex/
 .codex-logs/
+
+# Laboratorio de transcricao (Whisper) — ferramenta de estudo/integracao, fora do build do site.
+# Tem node_modules proprio (449 MB) e um clone de referencia; nao deve entrar no repositorio.
+whisper-lab/

@@ -12,7 +12,8 @@ import { noDashes } from './velText.js';
 export const VEL_TEXT_FIELDS = ['name', 'jobTitle', 'email', 'phone', 'address', 'age', 'maritalStatus', 'cnh', 'linkedin', 'summary'] as const;
 export type VelTextField = typeof VEL_TEXT_FIELDS[number];
 
-const LEVELS = ['Básico', 'Intermediário', 'Avançado', 'Fluente'] as const;
+/** Os três níveis de idioma da Vel (mesmos do seletor, LANG_LEVELS). Qualquer outro, como "intermediário", é descartado. */
+const LEVELS = ['Básico', 'Avançado', 'Fluente'] as const;
 const TEMPLATES = { classic: 'template-classic', modern: 'template-modern', minimalist: 'template-minimalist' } as const;
 const MARITAL = ['Solteiro(a)', 'Casado(a)', 'Divorciado(a)', 'Viúvo(a)'];
 const CNH = ['Não possuo', 'A', 'B', 'A+B', 'C', 'D', 'E'];

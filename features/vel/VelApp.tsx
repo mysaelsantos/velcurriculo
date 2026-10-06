@@ -26,6 +26,10 @@ const CTA_SPACE = 86;
 const BLUR_UNDER = 56;
 /** Altura do degradê com que a continuação do blur entra por baixo da faixa. */
 const BLUR_BLEND = 24;
+/** Folga entre o painel e o teclado, com ele aberto. */
+const KB_PAD = 8;
+/** Folga entre o painel e o topo da tela, quando ele sobe até lá. */
+const TOP_GAP = 8;
 const BLUE = '#0056d6';
 
 const Dots = () => (
@@ -229,9 +233,11 @@ function VelScreen() {
   const cvRef = useRef<HTMLDivElement>(null);
   const modalRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
   const [drawer, setDrawer] = useState(false);
   const [rootH, setRootH] = useState(760);
   const [rootW, setRootW] = useState(390);
+  const [safeTop, setSafeTop] = useState(0);
   const [modalH, setModalH] = useState(340);
   const [drag, setDrag] = useState<{ on: boolean; dy: number }>({ on: false, dy: 0 });
   const dragRef = useRef<{ y0: number; moved: boolean }>({ y0: 0, moved: false });
@@ -291,6 +297,9 @@ function VelScreen() {
       setRootH(root.offsetHeight || 760);
       setRootW(root.offsetWidth || 390);
       if (modal.offsetHeight) setModalH(modal.offsetHeight);
+      // Recuo do topo (entalhe, barra de status) já em px: o painel não pode subir por baixo dele.
+      const header = headerRef.current;
+      if (header) setSafeTop(parseFloat(getComputedStyle(header).paddingTop) || 0);
     });
     ro.observe(root);
     // border-box: o espaço reservado ao botão é padding, e a caixa de conteúdo não muda quando
@@ -319,12 +328,18 @@ function VelScreen() {
   const mode = flow.list || meta.auto ? 'hidden' : meta.ok ? 'ready' : meta.sec ? 'sec' : 'hidden';
   const ctaVisible = mode !== 'hidden';
   /*
-   * Teto do painel = a tela disponível, deixando o cabeçalho (e, na fase do currículo, o
-   * seletor Currículo/Conversa) à vista. O protótipo travava em 500px: em celular alto o
-   * painel parava de crescer com metade da tela livre, e um curso ou experiência a mais (ou o
-   * campo de e-mail do pagamento) virava rolagem em vez de o card crescer.
+   * Teto do painel. Com o teclado fechado = a tela disponível, deixando o cabeçalho (e, na fase
+   * do currículo, o seletor Currículo/Conversa) à vista. O protótipo travava em 500px: em
+   * celular alto o painel parava de crescer com metade da tela livre, e um curso ou experiência
+   * a mais (ou o campo de e-mail do pagamento) virava rolagem em vez de o card crescer.
+   *
+   * Com o teclado aberto a área visível é pequena (em celular, menos da metade da tela) e
+   * reservar o cabeçalho e o seletor deixava o conteúdo apertado: o painel pode subir até o
+   * topo, por cima deles. Só cresce até onde o conteúdo precisa.
    */
-  const cap = Math.max(240, rootH - (p2 ? 132 : 84));
+  const cap = keyboardOpen
+    ? Math.max(160, rootH - safeTop - TOP_GAP - KB_PAD - 20)
+    : Math.max(240, rootH - (p2 ? 132 : 84));
   const full = 20 + Math.min(modalH, cap);
   /** Altura do painel recolhido: alça + barra de texto (que cresce com o texto). */
   const coll = 20 + barH;
@@ -412,7 +427,7 @@ function VelScreen() {
     <div className="vel-root" ref={rootRef} style={{ position: 'fixed', left: 0, right: 0, top: viewport.top, height: viewport.height, display: 'flex', flexDirection: 'column', background: p2 ? '#eef0f4' : '#fff', overflow: 'hidden', transition: 'background .5s ease' }}>
 
       {/* Cabeçalho */}
-      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 8, pointerEvents: 'none', paddingTop: 'env(safe-area-inset-top)' }}>
+      <div ref={headerRef} style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 8, pointerEvents: 'none', paddingTop: 'env(safe-area-inset-top)' }}>
         <div style={{ height: 54, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 10px' }}>
           <button aria-label="Menu" onClick={() => setDrawer(true)} className="vel-hover-ghost" style={{ pointerEvents: 'auto', width: 44, height: 44, border: 'none', background: 'transparent', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
             <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#0f1729" strokeWidth="1.8" strokeLinecap="round"><path d="M3.5 7h13M3.5 13h8" /></svg>
@@ -501,8 +516,8 @@ function VelScreen() {
         </div>
         <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, bottom: -16, height: Math.round(h * 0.5 + 80), zIndex: 5, pointerEvents: 'none', ...scrim(rgb, 'bottom'), transition: drag.on ? 'none' : `height .5s ${ease}` }} />
 
-        {/* Painel inferior */}
-        <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 7, display: 'flex', justifyContent: 'center', padding: keyboardOpen ? '0 12px 8px' : '0 12px calc(10px + env(safe-area-inset-bottom))', pointerEvents: 'none', visibility: v.intro ? 'hidden' : 'visible' }}>
+        {/* Painel inferior. Fica acima do cabeçalho (zIndex 8): quando sobe, ele e o blur cobrem o seletor e o logo, em vez de o seletor aparecer por cima do card. */}
+        <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 9, display: 'flex', justifyContent: 'center', padding: keyboardOpen ? `0 12px ${KB_PAD}px` : '0 12px calc(10px + env(safe-area-inset-bottom))', pointerEvents: 'none', visibility: v.intro ? 'hidden' : 'visible' }}>
           <div style={{ position: 'relative', width: '100%', maxWidth: desktop ? 520 : 460, pointerEvents: 'auto' }}>
             {showToast && (
               <div style={{ position: 'absolute', left: 0, right: 0, bottom: 'calc(100% + 12px)', zIndex: 2, display: 'flex', justifyContent: 'center' }}>

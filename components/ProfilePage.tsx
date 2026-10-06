@@ -625,7 +625,7 @@ export default function ProfilePage({ initialView = 'profile', embedded = false 
           <button
             type="button"
             onClick={() => profilePhotoInputRef.current?.click()}
-            className="group relative inline-flex rounded-full outline-none transition-transform hover:-translate-y-0.5 focus-visible:ring-4 focus-visible:ring-blue-200"
+            className="group relative inline-flex rounded-full outline-none transition duration-200 hover:-translate-y-0.5 focus-visible:ring-4 focus-visible:ring-blue-200"
             aria-label="Alterar foto de perfil"
           >
             <span className="block h-32 w-32 rounded-full bg-[#0056D6] p-[4px] shadow-lg shadow-blue-200/60">

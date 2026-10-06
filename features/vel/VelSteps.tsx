@@ -7,8 +7,10 @@ import {
   COLOR_OPTIONS, COLOR_SUGGESTIONS, EDU_OPTIONS, LANG_LEVELS, LANG_SUGGESTIONS, MONTHS, ROLES, SKILL_SUGGESTIONS,
   CHAR_LIMITS, CNH_OPTIONS, COURSE_SUGGESTIONS, MARITAL_OPTIONS, STEP_LABEL, SUMMARY_EXAMPLES, TEMPLATES, TERMS, type FormStep, createId, fmtMonth, fmtName, formatBRL, isEmailValid,
   maskPhone, nowMonth, phoneDigits,
+  AGE_DEFAULT, AGE_MAX, AGE_MIN, STATES, UFS, ageOf, cleanAge, joinAddress, normCity, normText, splitAddress, stepAge,
 } from './velModel';
 import { BASE_PRICE, PIX_TTL_MS } from './velServices';
+import { RollingNumber } from './VelRollingNumber';
 import { GripIcon, SortableList, moveItem, useConfirm, type DragHandleProps } from './VelSortable';
 import { MAX_PROFESSIONAL_EXPERIENCES } from '../../shared/resumeLimits';
 import { noDashes } from '../../shared/velText';
@@ -84,11 +86,11 @@ export function useStepMeta(v: VelFlow): StepMeta {
     };
     case 'edu': return { ok: !!edu?.degree.trim(), ...sub(edu?.degree ? 'Instituição e ano são opcionais' : 'Escolha a sua formação'), go: commit('edu') };
     case 'courses': return { ok: resume.courses.length > 0, sec: 'Pular', ...sub(resume.courses.length ? `${resume.courses.length} adicionado(s) · instituição e ano são opcionais` : 'Toque nas sugestões ou digite o nome'), go: commit('courses') };
-    case 'address': return { ok: !!p.address.trim(), sec: 'Pular', ...sub('Cidade e bairro bastam · aparece no topo do currículo'), go: commit('address') };
+    case 'address': return { ok: !!p.address.trim(), sec: 'Pular', ...sub('Estado, cidade e bairro · aparece no topo do currículo'), go: commit('address') };
     case 'age': {
-      const n = Number(p.age);
-      const valid = !!p.age && n >= 14 && n <= 99;
-      return { ok: valid, sec: 'Pular', ...(p.age && !valid ? sub('Confira a idade', WARN) : sub('Opcional · sai como "32 anos"')), go: commit('age') };
+      const n = ageOf(p.age);
+      const valid = n !== null && n >= AGE_MIN && n <= AGE_MAX;
+      return { ok: valid, sec: 'Pular', ...(p.age && !valid ? sub('Confira a idade', WARN) : sub('Toda idade tem o seu valor')), go: commit('age') };
     }
     case 'marital': return { ok: !!p.maritalStatus, sec: 'Pular', ...sub('Opcional · toque numa opção'), go: commit('marital') };
     case 'cnh': return { ok: !!p.cnh, sec: 'Pular', ...sub(p.cnh === 'Não possuo' ? 'Não vai aparecer no currículo' : 'Opcional · toque na categoria'), go: commit('cnh') };
@@ -170,6 +172,55 @@ function OptionCard({ icon, title, subtitle, onClick, right, bg = '#f7f8fa', rin
       </span>
       {right ?? <Chevron />}
     </button>
+  );
+}
+
+type ListOption = { value: string; label: string; hint?: string };
+
+/**
+ * Lista suspensa do Vel: cartão branco com opções em pílula. Estado e cidade usam esta mesma
+ * peça. Quem abre a lista (campo ou botão) guarda o foco e comanda o realce (`active`); aqui só
+ * se desenha, rola e escolhe. O preventDefault no mousedown impede que tocar numa opção tire o
+ * foco de quem a abriu.
+ */
+function OptionList({ id, options, active, selected, onActive, onPick, maxHeight, empty }: {
+  id: string; options: ListOption[]; active: number; selected?: string;
+  onActive: (i: number) => void; onPick: (value: string) => void; maxHeight?: number; empty?: string;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const byPointer = useRef(false);
+
+  // O teclado mantém a opção realçada à vista; o ponteiro não rola a lista debaixo de si.
+  useEffect(() => {
+    if (byPointer.current) { byPointer.current = false; return; }
+    const el = box.current;
+    const item = el?.children[active] as HTMLElement | undefined;
+    if (!el || !item) return;
+    const top = item.offsetTop - 4;
+    const bottom = item.offsetTop + item.offsetHeight + 4;
+    if (top < el.scrollTop) el.scrollTop = top;
+    else if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = bottom - el.clientHeight;
+  }, [active]);
+
+  return (
+    <div ref={box} id={id} role="listbox" style={{ position: 'relative', ...col(0), maxHeight, overflowY: 'auto', overscrollBehavior: 'contain', background: '#fff', borderRadius: 22, padding: 4, boxShadow: '0 0 0 1px #eceff3, 0 10px 24px rgba(15,23,41,.08)', animation: 'vin .18s ease both' }}>
+      {!options.length && empty && <span style={{ padding: '12px 16px', fontSize: 13, color: MUTED }}>{empty}</span>}
+      {options.map((o, i) => (
+        <div
+          key={o.value}
+          id={`${id}-${i}`}
+          role="option"
+          aria-selected={o.value === selected}
+          onMouseDown={e => e.preventDefault()}
+          onMouseMove={() => { if (i !== active) { byPointer.current = true; onActive(i); } }}
+          onClick={() => onPick(o.value)}
+          style={{ flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 44, borderRadius: 999, padding: '0 16px', background: i === active ? '#f2f6fd' : 'transparent', cursor: 'pointer', fontSize: 14, color: o.value === selected ? BLUE : '#0f1729' }}
+        >
+          <span>{o.label}</span>
+          {o.hint && <span style={{ fontSize: 11.5, color: MUTED }}>{o.hint}</span>}
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -381,7 +432,7 @@ function ItemList({ entries, current, onPick, onRemove, onReorder, noun }: {
       render={(entry, i, { handle }) => {
         const on = i === current;
         return (
-          <div onClick={() => onPick(i)} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 48, background: on ? '#f5f9ff' : '#f7f8fa', boxShadow: on ? `0 0 0 2px ${BLUE}` : 'none', borderRadius: 20, padding: '6px 6px 6px 16px', cursor: 'pointer', userSelect: 'none', WebkitUserSelect: 'none' }}>
+          <div onClick={() => onPick(i)} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 48, background: on ? '#f5f9ff' : '#f7f8fa', boxShadow: on ? `0 0 0 2px ${BLUE}` : 'none', borderRadius: 20, padding: '6px 6px 6px 16px', cursor: 'pointer', userSelect: 'none', WebkitUserSelect: 'none', transition: 'background .2s, box-shadow .2s' }}>
             <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 500, color: on ? BLUE : '#0f1729', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.label || `${noun} ${i + 1}`}</span>
             <RowActions handle={handle} onRemove={() => onRemove(i)} removeTitle={`Excluir ${entry.label || `${noun.toLowerCase()} ${i + 1}`}?`} />
           </div>
@@ -673,23 +724,303 @@ function StepCourses({ v, meta }: { v: VelFlow; meta: StepMeta }) {
  * CNH). O motor imprime no topo do currículo ("32 anos", "CNH: B"); "Não possuo" fica fora.
  */
 
+const STATE_OPTIONS: ListOption[] = STATES.map(([uf, name]) => ({ value: uf, label: name, hint: uf }));
+
+/** Cidade e bairro cabem juntos no limite do endereço: "bairro, cidade - UF". */
+const CITY_MAX = 40;
+const DISTRICT_MAX = CHAR_LIMITS.address - CITY_MAX - 7;
+
+/** Municípios do IBGE por estado (public/vel/municipios, gerado por scripts/gen-municipios.ts). */
+const citiesCache = new Map<string, Promise<string[]>>();
+function loadCities(uf: string): Promise<string[]> {
+  let p = citiesCache.get(uf);
+  if (!p) {
+    p = fetch(`/vel/municipios/${uf}.json`).then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))));
+    p.catch(() => citiesCache.delete(uf));
+    citiesCache.set(uf, p);
+  }
+  return p;
+}
+
 function StepAddress({ v, meta, onEnter }: { v: VelFlow; meta: StepMeta; onEnter: (e: React.KeyboardEvent) => void }) {
-  const p = v.resume.personalInfo;
+  const address = v.resume.personalInfo.address;
+  const [parts, setParts] = useState(() => splitAddress(address));
+  // Este card fica montado (recolhido) enquanto a pessoa conversa com a Vel, e a Vel pode mudar o
+  // endereço por fora. Se o endereço não é o que o card gravou por último, recomeça dele.
+  const [seen, setSeen] = useState(address);
+  if (address !== seen) { setSeen(address); setParts(splitAddress(address)); }
+
+  const [loaded, setLoaded] = useState<{ uf: string; list: string[] } | null>(null);
+  const [open, setOpen] = useState<'uf' | 'city' | null>(null);
+  const [hi, setHi] = useState(0);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const cityRef = useRef<HTMLInputElement>(null);
+  const districtRef = useRef<HTMLInputElement>(null);
+  const typed = useRef({ text: '', at: 0 });
+
+  const uf = parts.uf;
+  const cities = loaded?.uf === uf ? loaded.list : null;
+  useEffect(() => {
+    if (!uf) return;
+    let alive = true;
+    loadCities(uf).then(list => { if (alive) setLoaded({ uf, list }); }, () => { if (alive) setLoaded({ uf, list: [] }); });
+    return () => { alive = false; };
+  }, [uf]);
+
+  // Tocar fora de estado/cidade fecha a lista. Não dá para fechar ao perder o foco: o botão do
+  // estado nem sempre o recebe (Safari) e, com a lista em fluxo, fechá-la no mousedown move os
+  // campos antes do clique, que se perde.
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => { if (!boxRef.current?.contains(e.target as Node)) setOpen(null); };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open]);
+
+  const index = useMemo(() => (cities || []).map(c => [c, normCity(c)] as const), [cities]);
+  const nq = normCity(parts.city);
+  const matches = useMemo(() => {
+    if (!nq) return [];
+    const starts: string[] = [];
+    const contains: string[] = [];
+    for (const [c, n] of index) {
+      if (n.startsWith(nq)) starts.push(c);
+      else if (n.includes(nq)) contains.push(c);
+    }
+    return [...starts, ...contains].slice(0, 6);
+  }, [index, nq]);
+  const cityOptions = useMemo(() => matches.map(c => ({ value: c, label: c, hint: uf })), [matches, uf]);
+  // Só some a sugestão quando o texto já é o nome certo: "sao paulo" ainda precisa virar "São Paulo".
+  const exact = matches.length === 1 && matches[0] === parts.city.trim();
+  const showCities = open === 'city' && !!nq && !exact && (!uf || matches.length > 0);
+
+  /** O nome certo da cidade ("São Paulo") quando o texto bate com uma só, sem acento nem caixa. */
+  const canonicalCity = (text: string) => {
+    const n = normCity(text);
+    const hit = n ? index.filter(([, x]) => x === n) : [];
+    return hit.length === 1 ? hit[0][0] : text.trim();
+  };
+
+  // O currículo sempre recebe o nome certo da cidade; o campo só é corrigido ao sair dele, para
+  // não mexer no texto enquanto a pessoa digita.
+  const update = (patch: Partial<typeof parts>) => {
+    const next = { ...parts, ...patch };
+    const out = joinAddress({ ...next, city: canonicalCity(next.city) });
+    setParts(next);
+    setSeen(out);
+    v.setPersonal('address', out);
+  };
+
+  const openUf = () => { setHi(Math.max(0, UFS.indexOf(uf))); setOpen('uf'); };
+  // Trocar de um estado para outro limpa a cidade (ela era do estado anterior); escolher o
+  // primeiro estado depois de digitar a cidade mantém o que foi digitado.
+  const pickUf = (next: string) => { update(uf && uf !== next ? { uf: next, city: '' } : { uf: next }); setOpen(null); cityRef.current?.focus(); };
+  const pickCity = (city: string) => { update({ city }); setOpen(null); districtRef.current?.focus(); };
+
+  // Digitar com o botão do estado em foco salta até ele: "m" → Maranhão, "mg" → Minas Gerais.
+  const typeAhead = (key: string) => {
+    const now = Date.now();
+    const text = (now - typed.current.at > 700 ? '' : typed.current.text) + normText(key);
+    typed.current = { text, at: now };
+    let i = STATES.findIndex(([, name]) => normText(name).startsWith(text));
+    if (i < 0) i = STATES.findIndex(([sigla]) => sigla.toLowerCase().startsWith(text));
+    if (i >= 0) { setHi(i); setOpen('uf'); }
+  };
+
+  const onUfKey = (e: React.KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key;
+    const isOpen = open === 'uf';
+    if (k === 'Tab') setOpen(null);
+    else if (/^[a-zà-ÿ]$/i.test(k)) typeAhead(k);
+    else if (k === 'ArrowDown' || k === 'ArrowUp') {
+      e.preventDefault();
+      if (!isOpen) openUf();
+      else setHi(i => (i + (k === 'ArrowDown' ? 1 : STATES.length - 1)) % STATES.length);
+    } else if (isOpen && (k === 'Home' || k === 'End')) {
+      e.preventDefault();
+      setHi(k === 'Home' ? 0 : STATES.length - 1);
+    } else if (isOpen && (k === 'Enter' || k === ' ')) {
+      e.preventDefault();
+      pickUf(STATES[hi][0]);
+    } else if (isOpen && k === 'Escape') {
+      e.preventDefault();
+      setOpen(null);
+    }
+  };
+
+  const onCityKey = (e: React.KeyboardEvent) => {
+    if (e.key === 'Tab') { setOpen(null); return; }
+    if (showCities && e.key === 'Escape') { e.preventDefault(); setOpen(null); return; }
+    if (showCities && matches.length) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); setHi(i => (i + 1) % matches.length); return; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); setHi(i => (i + matches.length - 1) % matches.length); return; }
+      if (e.key === 'Enter') { e.preventDefault(); pickCity(matches[hi] ?? matches[0]); return; }
+    }
+    if (e.key === 'Enter') { e.preventDefault(); districtRef.current?.focus(); }
+  };
+
+  const field = inputStyle(52, { padding: '0 22px', fontSize: 16 });
+  const ufOpen = open === 'uf';
   return (
-    <div style={col(14)}>
+    <div style={col(10)}>
       <StepTitle title="Onde você mora?" meta={meta} />
-      <input className="vel-input" value={p.address} maxLength={CHAR_LIMITS.address} onChange={e => v.setPersonal('address', e.target.value)} onKeyDown={onEnter} placeholder="Ex.: Centro, Nova Serrana - MG" autoComplete="address-level2" style={inputStyle(52, { padding: '0 22px', fontSize: 16 })} />
+      <div ref={boxRef} style={col(10)}>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button
+            type="button"
+            className="vel-input"
+            role="combobox"
+            aria-label="Estado"
+            aria-haspopup="listbox"
+            aria-expanded={ufOpen}
+            aria-controls="vel-uf-list"
+            aria-activedescendant={ufOpen ? `vel-uf-list-${hi}` : undefined}
+            onClick={() => (ufOpen ? setOpen(null) : openUf())}
+            onKeyDown={onUfKey}
+            style={{ ...field, flex: 'none', width: 96, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px 0 22px', cursor: 'pointer', textAlign: 'left', color: uf ? '#0f1729' : '#9ca3af', ...(ufOpen ? { background: '#fff', boxShadow: `inset 0 0 0 2px ${BLUE}` } : null) }}
+          >
+            <span>{uf || 'UF'}</span>
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke={MUTED} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: 'none', transform: ufOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }}><path d="M3.5 6l4.5 4.5L12.5 6" /></svg>
+          </button>
+          <input
+            ref={cityRef}
+            className="vel-input"
+            role="combobox"
+            aria-expanded={showCities}
+            aria-autocomplete="list"
+            aria-controls="vel-city-list"
+            aria-activedescendant={showCities && matches.length ? `vel-city-list-${hi}` : undefined}
+            value={parts.city}
+            maxLength={CITY_MAX}
+            // Cidade não leva vírgula: ela separaria bairro e cidade quando o endereço fosse lido de volta.
+            onChange={e => { update({ city: e.target.value.replace(/,/g, '') }); setOpen('city'); setHi(0); }}
+            onFocus={() => { setOpen('city'); setHi(0); }}
+            // Ao sair, o campo e o currículo passam para o nome certo ("sao paulo" → "São Paulo"), mesmo que a lista só tenha carregado depois da digitação.
+            onBlur={() => { const c = canonicalCity(parts.city); if (c !== parts.city) update({ city: c }); }}
+            onKeyDown={onCityKey}
+            placeholder="Cidade"
+            autoComplete="off"
+            style={{ ...field, flex: 1, minWidth: 0 }}
+          />
+        </div>
+        {ufOpen && <OptionList id="vel-uf-list" options={STATE_OPTIONS} active={hi} selected={uf} onActive={setHi} onPick={pickUf} maxHeight={246} />}
+        {showCities && <OptionList id="vel-city-list" options={cityOptions} active={hi} onActive={setHi} onPick={pickCity} empty="Escolha o estado (UF) para ver as cidades" />}
+      </div>
+      <input ref={districtRef} className="vel-input" value={parts.district} maxLength={DISTRICT_MAX} onChange={e => update({ district: e.target.value })} onKeyDown={onEnter} placeholder="Bairro" autoComplete="address-level3" style={field} />
     </div>
   );
 }
 
+/** Quanto o dedo percorre por ano: pouco o bastante para parar na idade certa sem pressa. */
+const AGE_STEP_PX = 18;
+/** Abaixo disso o gesto é um toque (para digitar), não um arrasto. */
+const AGE_SLOP_PX = 8;
+
+const AgeChevron = ({ up }: { up: boolean }) => (
+  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="#c5ccd8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ position: 'absolute', left: '50%', marginLeft: -6, [up ? 'top' : 'bottom']: 5, pointerEvents: 'none' }}>
+    <path d={up ? 'M3.5 10l4.5-4.5L12.5 10' : 'M3.5 6l4.5 4.5L12.5 6'} />
+  </svg>
+);
+
+/**
+ * Idade: o 20 aparece em cinza como ponto de partida e só vira a idade da pessoa quando ela toca,
+ * desliza ou digita (quem toca em Pular não fica com 20 anos no currículo sem querer). Deslizar
+ * para cima soma, para baixo subtrai, um ano a cada AGE_STEP_PX; setas do teclado fazem o mesmo.
+ * O campo continua sendo um <input> (para digitar), mas com o texto transparente: quem aparece é
+ * o RollingNumber por cima, que gira os dígitos na vertical a cada mudança.
+ */
 function StepAge({ v, meta, onEnter }: { v: VelFlow; meta: StepMeta; onEnter: (e: React.KeyboardEvent) => void }) {
   const p = v.resume.personalInfo;
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Vários movimentos podem chegar antes do próximo render: a conta parte da idade mais recente.
+  const age = useRef(p.age);
+  age.current = p.age;
+  const drag = useRef<{ id: number; y: number; acc: number; moved: boolean } | null>(null);
+  const dragged = useRef(false);
+  const typedOver = useRef(false);
+  const n = ageOf(p.age);
+  // Idade que veio de fora como texto ("32 anos") vira só o número: o campo, a roda e o currículo concordam.
+  useEffect(() => {
+    const clean = cleanAge(p.age);
+    if (clean !== p.age) v.setPersonal('age', clean);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const bump = (steps: number) => {
+    const next = stepAge(age.current, steps);
+    if (next === age.current) return;
+    age.current = next;
+    v.setPersonal('age', next);
+  };
+
+  const onDown = (e: React.PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    drag.current = { id: e.pointerId, y: e.clientY, acc: 0, moved: false };
+    dragged.current = false;
+  };
+  const onMove = (e: React.PointerEvent) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    d.acc += d.y - e.clientY;
+    d.y = e.clientY;
+    if (!d.moved) {
+      if (Math.abs(d.acc) < AGE_SLOP_PX) return;
+      d.moved = true;
+      dragged.current = true;
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    }
+    const steps = Math.trunc(d.acc / AGE_STEP_PX);
+    if (steps) { d.acc -= steps * AGE_STEP_PX; bump(steps); }
+  };
+  const onUp = (e: React.PointerEvent) => { if (drag.current?.id === e.pointerId) drag.current = null; };
+  // Tocar no cinza adota o 20. Não há seleção: o primeiro dígito digitado depois de focar toma o
+  // lugar do número (typedOver) e, daí em diante, ficam só os dois últimos dígitos.
+  const onTap = () => {
+    if (dragged.current || age.current) return;
+    age.current = String(AGE_DEFAULT);
+    v.setPersonal('age', age.current);
+  };
+
   return (
     <div style={col(14)}>
       <StepTitle title="Qual a sua idade?" meta={meta} />
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
-        <input className="vel-input" type="tel" inputMode="numeric" value={p.age} onChange={e => v.setPersonal('age', e.target.value.replace(/\D/g, '').slice(0, 2))} onKeyDown={onEnter} placeholder="00" style={inputStyle(64, { width: 120, textAlign: 'center', fontSize: 26, fontWeight: 600, padding: 0, fontVariantNumeric: 'tabular-nums' })} />
+        <div onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onClick={onTap} style={{ position: 'relative', width: 120, height: 64, touchAction: 'none', cursor: 'ns-resize' }}>
+          <input
+            ref={inputRef}
+            className="vel-input vel-age"
+            type="tel"
+            inputMode="numeric"
+            role="spinbutton"
+            aria-label="Idade"
+            aria-valuemin={AGE_MIN}
+            aria-valuemax={AGE_MAX}
+            aria-valuenow={n ?? undefined}
+            aria-valuetext={n !== null ? `${n} anos` : undefined}
+            value={p.age}
+            onFocus={() => { typedOver.current = true; }}
+            onChange={e => {
+              const ne = e.nativeEvent as InputEvent;
+              let digits = e.target.value.replace(/\D/g, '');
+              // O primeiro dígito digitado depois de focar toma o lugar do número (sem seleção visível).
+              if (typedOver.current && ne.inputType === 'insertText' && ne.data) digits = ne.data.replace(/\D/g, '');
+              typedOver.current = false;
+              v.setPersonal('age', digits.slice(-2).replace(/^0+(?=\d)/, ''));
+            }}
+            // O número não é texto para selecionar: qualquer seleção (duplo toque, arrastar, Tab) vira cursor.
+            onSelect={e => { const el = e.currentTarget; if (el.selectionStart !== el.selectionEnd) el.setSelectionRange(el.value.length, el.value.length); }}
+            onKeyDown={e => {
+              if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); bump(e.key === 'ArrowUp' ? 1 : -1); return; }
+              onEnter(e);
+            }}
+            style={inputStyle(64, { width: 120, textAlign: 'center', fontSize: 26, fontWeight: 600, padding: 0, fontVariantNumeric: 'tabular-nums', touchAction: 'none', cursor: 'ns-resize', color: 'transparent', WebkitTextFillColor: 'transparent', caretColor: '#0f1729' })}
+          />
+          <div aria-hidden="true" style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', fontSize: 26, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+            <RollingNumber value={n ?? AGE_DEFAULT} muted={n === null} />
+          </div>
+          <AgeChevron up />
+          <AgeChevron up={false} />
+        </div>
         <span style={{ fontSize: 16, color: '#5f6b7f' }}>anos</span>
       </div>
     </div>
@@ -1030,7 +1361,8 @@ function StepLangs({ v, meta }: { v: VelFlow; meta: StepMeta }) {
     <div style={col(14)}>
       <StepTitle title="Fala outros idiomas?" meta={meta} />
       <SortableList items={langs} getKey={l => l.id} gap={14} onReorder={(from, to) => setLangs(list => moveItem(list, from, to))} render={(l, _i, { handle }) => {
-        const idx = Math.max(0, LANG_LEVELS.indexOf(l.proficiency as typeof LANG_LEVELS[number]));
+        // -1 = nível que não é um dos três (vazio, antigo ou importado): nenhum botão marcado, em vez de marcar "Básico" sem ser.
+        const idx = LANG_LEVELS.indexOf(l.proficiency as typeof LANG_LEVELS[number]);
         return (
           <div style={{ ...col(8), animation: 'vin .3s ease both', background: '#fff', borderRadius: 20 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 4px' }}>
@@ -1038,7 +1370,7 @@ function StepLangs({ v, meta }: { v: VelFlow; meta: StepMeta }) {
               <RowActions tone="#f2f4f7" handle={langs.length > 1 ? handle : undefined} onRemove={() => setLangs(list => list.filter(x => x.id !== l.id))} removeTitle={`Excluir ${l.language}?`} />
             </div>
             <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: `repeat(${LANG_LEVELS.length},1fr)`, background: '#f2f4f7', borderRadius: 999, padding: 3 }}>
-              <div style={{ position: 'absolute', top: 3, bottom: 3, left: 3, width: `calc(${100 / LANG_LEVELS.length}% - 1.5px)`, background: BLUE, borderRadius: 999, transform: `translateX(${idx * 100}%)`, transition: 'transform .4s cubic-bezier(.32,.72,0,1)' }} />
+              <div style={{ position: 'absolute', top: 3, bottom: 3, left: 3, width: `calc(${100 / LANG_LEVELS.length}% - 1.5px)`, background: BLUE, borderRadius: 999, transform: `translateX(${Math.max(idx, 0) * 100}%)`, opacity: idx < 0 ? 0 : 1, transition: 'transform .4s cubic-bezier(.32,.72,0,1), opacity .25s' }} />
               {LANG_LEVELS.map((label, k) => (
                 <button key={label} onClick={() => setLangs(list => list.map(x => (x.id === l.id ? { ...x, proficiency: label } : x)))} style={{ position: 'relative', zIndex: 1, height: 36, border: 'none', background: 'transparent', borderRadius: 999, fontSize: 12, fontWeight: 500, color: idx === k ? '#fff' : '#5f6b7f', cursor: 'pointer', transition: 'color .3s' }}>{label}</button>
               ))}

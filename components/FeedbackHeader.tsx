@@ -817,7 +817,7 @@ const FeedbackHeader: React.FC<FeedbackHeaderProps> = ({
                                 type="button"
                                 aria-label="Ir para a página principal"
                                 onClick={() => { window.location.hash = '/'; }}
-                                className="pointer-events-auto absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-0 bg-transparent p-0 transition-transform active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-4"
+                                className="pointer-events-auto absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-0 bg-transparent p-0 transition duration-200 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-4"
                             >
                                 <div
                                     ref={logoProbeRef}

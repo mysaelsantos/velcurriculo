@@ -84,7 +84,11 @@ export const MARITAL_OPTIONS = ['Solteiro(a)', 'Casado(a)', 'Divorciado(a)', 'Vi
 export const CNH_OPTIONS = ['Não possuo', 'A', 'B', 'A+B', 'C', 'D', 'E'];
 export const COURSE_SUGGESTIONS = ['Informática Básica', 'Excel Avançado', 'Administração', 'Recursos Humanos (RH)', 'Marketing Digital', 'Gestão Financeira', 'Atendimento ao Cliente', 'Liderança e Gestão', 'Primeiros Socorros'];
 
-export const LANG_LEVELS: Array<Exclude<Language['proficiency'], ''>> = ['Básico', 'Intermediário', 'Avançado', 'Fluente'];
+/**
+ * Só três níveis, de propósito. "Intermediário" deixou de ser opção: um idioma que já chegou com
+ * ele (importado, de um rascunho antigo) continua assim no currículo, mas nenhum botão fica marcado.
+ */
+export const LANG_LEVELS: Array<Exclude<Language['proficiency'], ''>> = ['Básico', 'Avançado', 'Fluente'];
 export const LANG_SUGGESTIONS = ['Inglês', 'Espanhol', 'Francês', 'Libras', 'Italiano'];
 
 export const SKILL_SUGGESTIONS = ['Atendimento ao cliente', 'Pacote Office', 'Organização', 'Comunicação', 'Trabalho em equipe', 'Excel'];
@@ -156,6 +160,75 @@ export const CHAR_LIMITS = {
   courseName: 100, courseInstitution: 70,
   skill: 60, language: 30,
 };
+
+/* ---------- Endereço: estado, cidade e bairro ---------- */
+
+/** Em ordem alfabética pelo nome, que é como a pessoa procura na lista. */
+export const STATES: Array<[uf: string, name: string]> = [
+  ['AC', 'Acre'], ['AL', 'Alagoas'], ['AP', 'Amapá'], ['AM', 'Amazonas'], ['BA', 'Bahia'], ['CE', 'Ceará'], ['DF', 'Distrito Federal'],
+  ['ES', 'Espírito Santo'], ['GO', 'Goiás'], ['MA', 'Maranhão'], ['MT', 'Mato Grosso'], ['MS', 'Mato Grosso do Sul'], ['MG', 'Minas Gerais'],
+  ['PA', 'Pará'], ['PB', 'Paraíba'], ['PR', 'Paraná'], ['PE', 'Pernambuco'], ['PI', 'Piauí'], ['RJ', 'Rio de Janeiro'], ['RN', 'Rio Grande do Norte'],
+  ['RS', 'Rio Grande do Sul'], ['RO', 'Rondônia'], ['RR', 'Roraima'], ['SC', 'Santa Catarina'], ['SP', 'São Paulo'], ['SE', 'Sergipe'], ['TO', 'Tocantins'],
+];
+export const UFS = STATES.map(([uf]) => uf);
+
+/** Sem acento nem caixa: base para comparar o que a pessoa digita com o nome certo. */
+export const normText = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+/** Para buscar cidade: "xique xique" acha "Xique-Xique" e "olho dagua" acha "Olho d'Água". */
+export const normCity = (s: string) => normText(s).replace(/['’`´]/g, '').replace(/[-–—]/g, ' ').replace(/\s+/g, ' ').trim();
+
+const UF_BY_NAME = new Map(STATES.map(([uf, name]) => [normText(name), uf]));
+
+/** "mg", "MG" ou "Minas Gerais" → "MG"; qualquer outra coisa → "". */
+export const ufFrom = (text: string) => {
+  const t = text.trim();
+  return UFS.includes(t.toUpperCase()) ? t.toUpperCase() : UF_BY_NAME.get(normText(t)) || '';
+};
+
+/**
+ * "Centro, Nova Serrana - MG" → bairro, cidade e UF. O motor só conhece a linha única; também
+ * vêm da importação com IA formatos como "Cidade, UF", "Cidade/UF" e "Cidade - Minas Gerais".
+ * Se o final não for um estado, tudo vai para o bairro (nada se perde).
+ */
+export function splitAddress(address: string) {
+  const text = address.trim();
+  const m = text.match(/^(.*?)\s*[,/\-–—]\s*([^,/\-–—]+?)\s*$/);
+  const uf = m ? ufFrom(m[2]) : '';
+  const head = m ? m[1].trim() : '';
+  if (!uf || !head) return { district: text, city: '', uf: '' };
+  const h = head.match(/^(?:(.*)(?:,|\s[-–—]\s)\s*)?(.+)$/);
+  return { district: (h?.[1] || '').trim(), city: (h?.[2] || head).trim(), uf };
+}
+
+export const joinAddress = ({ district, city, uf }: { district: string; city: string; uf: string }, max = CHAR_LIMITS.address) =>
+  [district.trim(), city.trim() && (uf ? `${city.trim()} - ${uf}` : city.trim())].filter(Boolean).join(', ').slice(0, max);
+
+/* ---------- Idade ---------- */
+
+export const AGE_MIN = 14;
+export const AGE_MAX = 99;
+/** Ponto de partida do seletor: a idade mais comum de quem monta o primeiro currículo. */
+export const AGE_DEFAULT = 20;
+
+/**
+ * A idade como número, lendo os dígitos do começo: "32 anos" → 32. A importação com IA devolve
+ * texto livre; o que não tem número, ou passa de 99, vira null.
+ */
+export const ageOf = (text: string) => {
+  const n = Number.parseInt(text, 10);
+  return Number.isFinite(n) && n >= 0 && n <= 99 ? n : null;
+};
+
+/** Idade que chegou como texto ("32 anos", "032") vira só o número; o que não dá para ler fica como está. */
+export const cleanAge = (text: string) => {
+  const n = ageOf(text);
+  return n === null ? text : String(n);
+};
+
+/** Soma `steps` anos (a partir do padrão se ainda não há idade), sempre dentro de 14 a 99. */
+export const stepAge = (current: string, steps: number) =>
+  String(Math.min(AGE_MAX, Math.max(AGE_MIN, (ageOf(current) || AGE_DEFAULT) + steps)));
 
 export const isEmailValid = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
 

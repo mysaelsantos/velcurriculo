@@ -70,6 +70,26 @@
       min-height: -webkit-fill-available;
     }
   }
+
+  /*
+   * Contornos de foco entram e saem com fade em todo o site: campos, seletores e qualquer
+   * elemento com classe focus:, focus-within: ou focus-visible: (anéis e bordas do Tailwind).
+   * Especificidade zero (:where): quem declara a própria transição (classes transition-*,
+   * CSS de componente, estilo inline) continua com a dele.
+   */
+  :where(input, textarea, select, [class*="focus:"], [class*="focus-within:"], [class*="focus-visible:"]) {
+    transition: box-shadow 0.2s ease, border-color 0.2s ease, background-color 0.2s ease, outline-color 0.2s ease;
+  }
+
+  /*
+   * Anel de foco do teclado próprio, no lugar do contorno padrão do navegador (que não anima).
+   * A entrada e a saída com fade são feitas por services/focusRingFade.ts. Também com
+   * especificidade zero: `outline-none`, `focus:outline-none` e `outline: none` continuam valendo.
+   */
+  :where(:focus-visible) {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
 }
 
 @layer utilities {

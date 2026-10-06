@@ -8,6 +8,9 @@ import '@fontsource/poppins/700.css';
 import '@fontsource/lato/400.css';
 import '@fontsource/lato/700.css';
 import './index.css';
+import { installFocusRingFade } from './services/focusRingFade';
+
+installFocusRingFade();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

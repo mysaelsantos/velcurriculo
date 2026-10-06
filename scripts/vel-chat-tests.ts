@@ -66,17 +66,27 @@ test('aplicar: resumo, visual, habilidades, idioma, curso e experiência', () =>
     { op: 'set', field: 'summary', value: 'Recepcionista com foco em atendimento.' },
     { op: 'style', template: 'classic', color: '#065F46' },
     { op: 'skills', add: ['Agendamento', 'atendimento'], remove: [] },
-    { op: 'language', language: 'Inglês', level: 'intermediário' },
+    { op: 'language', language: 'Inglês', level: 'avançado' },
     { op: 'course_add', name: 'Excel', institution: 'SENAC', year: '2023' },
     { op: 'experience_update', id: 'e1', changes: { description: 'Atendimento e agenda.' } },
   ]));
   ok(resume.summary.startsWith('Recepcionista'), 'resumo não aplicado');
   ok(resume.style.template === 'template-classic' && resume.style.color === '#065f46', 'visual não aplicado');
   ok(resume.skills.join('|') === 'Atendimento|Agendamento', `habilidade duplicada ou faltando: ${resume.skills}`);
-  ok(resume.languages[0]?.proficiency === 'Intermediário', 'nível do idioma não normalizado');
+  ok(resume.languages[0]?.proficiency === 'Avançado', 'nível do idioma não normalizado');
   ok(resume.courses[0]?.name === 'Excel', 'curso não adicionado');
   ok(resume.experiences[0].description === 'Atendimento e agenda.', 'experiência não atualizada');
   ok(changed.length === 6, `resumo do que mudou incompleto: ${changed}`);
+});
+
+test('idiomas: só Básico, Avançado e Fluente são níveis; intermediário é descartado', () => {
+  const levels = ['básico', 'AVANÇADO', 'Fluente'];
+  const kept = levels.map(level => (sanitizeVelEdits([{ op: 'language', language: 'Inglês', level }])[0] as { level?: string }).level);
+  ok(kept.join('|') === 'Básico|Avançado|Fluente', `os três níveis deveriam passar normalizados: ${kept}`);
+  const [e] = sanitizeVelEdits([{ op: 'language', language: 'Inglês', level: 'intermediário' }]) as Array<{ op: string; level?: string }>;
+  ok(e?.op === 'language' && e.level === undefined, `"intermediário" não deveria virar nível: ${JSON.stringify(e)}`);
+  const { resume } = applyVelEdits(base(), sanitizeVelEdits([{ op: 'language', language: 'Inglês', level: 'intermediário' }]));
+  ok(resume.languages[0]?.proficiency !== 'Intermediário', 'o currículo recebeu um nível que não existe mais');
 });
 
 test('aplicar: id inexistente não cria nem altera nada', () => {
