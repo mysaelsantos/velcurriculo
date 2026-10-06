@@ -1,0 +1,176 @@
+import enhanceHandler from '../api/enhance-text.js';
+import { applyVelEdits, resumeForAssistant, sanitizeVelEdits } from '../shared/velChatEdits.js';
+import { parseVelChatReply } from '../server/ai/velChat.js';
+import type { ResumeData } from '../types.js';
+
+/**
+ * Contrato do chat da Vel (DeepSeek): o que a IA pode e o que NÃO pode gravar no currículo.
+ * A IA é simulada — nenhum teste aqui chama o provedor de verdade.
+ */
+
+process.env.DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY || 'test-key';
+process.env.DEEPSEEK_BASE_URL = 'https://mock.deepseek';
+process.env.VEL_CHAT_RATE_LIMIT_PER_HOUR = '0';
+
+const ok = (condition: unknown, message: string) => { if (!condition) throw new Error(message); };
+const tests: Array<{ name: string; run: () => Promise<void> | void }> = [];
+const test = (name: string, run: () => Promise<void> | void) => tests.push({ name, run });
+
+const base = (): ResumeData => ({
+  personalInfo: { name: 'Ana Silva', jobTitle: 'Recepcionista', email: 'ana@ex.com', phone: '(11) 9 1234-5678', address: '', age: '', maritalStatus: '', cnh: '', linkedin: '', profilePicture: 'data:image/jpeg;base64,AAAA' },
+  summary: 'Atendimento ao público.',
+  experiences: [{ id: 'e1', jobTitle: 'Recepcionista', company: 'Clínica', location: '', startDate: 'Mar 2022', endDate: 'Atual', description: '' }],
+  education: [{ id: 'd1', degree: 'Ensino Médio completo', institution: '', startDate: '', endDate: '' }],
+  courses: [], languages: [], skills: ['Atendimento'],
+  style: { template: 'template-modern', color: '#002e9e', showQRCode: true, showLinkedinQr: true },
+});
+
+test('operação desconhecida e campo fora da lista são descartados', () => {
+  const edits = sanitizeVelEdits([
+    { op: 'delete_everything' },
+    { op: 'set', field: 'profilePicture', value: 'https://evil/x.png' },
+    { op: 'set', field: 'style', value: 'x' },
+    { op: 'set', field: 'summary', value: 'Resumo novo.' },
+  ]);
+  ok(edits.length === 1 && edits[0].op === 'set' && (edits[0] as any).field === 'summary', `esperado só o resumo, veio ${JSON.stringify(edits)}`);
+});
+
+test('valores inválidos não passam (e-mail, estado civil, CNH, cor, idade)', () => {
+  const edits = sanitizeVelEdits([
+    { op: 'set', field: 'email', value: 'nao-e-email' },
+    { op: 'set', field: 'maritalStatus', value: 'Enrolado(a)' },
+    { op: 'set', field: 'cnh', value: 'Z' },
+    { op: 'style', color: 'red' },
+    { op: 'set', field: 'age', value: '32 anos' },
+  ]);
+  ok(edits.length === 1 && (edits[0] as any).value === '32', `só a idade (normalizada) deveria passar: ${JSON.stringify(edits)}`);
+});
+
+test('nome não pode ser apagado pela IA', () => {
+  ok(sanitizeVelEdits([{ op: 'set', field: 'name', value: '' }]).length === 0, 'nome vazio passou');
+});
+
+test('textos são cortados nos limites de produção', () => {
+  const [e] = sanitizeVelEdits([{ op: 'set', field: 'summary', value: 'x'.repeat(5000) }]);
+  ok((e as any).value.length === 1000, 'resumo deveria parar em 1000');
+});
+
+test('lista de edições é limitada', () => {
+  const many = Array.from({ length: 40 }, (_, i) => ({ op: 'skills', add: [`H${i}`], remove: [] }));
+  ok(sanitizeVelEdits(many).length === 12, 'mais de 12 edições passaram');
+});
+
+test('aplicar: resumo, visual, habilidades, idioma, curso e experiência', () => {
+  const { resume, changed } = applyVelEdits(base(), sanitizeVelEdits([
+    { op: 'set', field: 'summary', value: 'Recepcionista com foco em atendimento.' },
+    { op: 'style', template: 'classic', color: '#065F46' },
+    { op: 'skills', add: ['Agendamento', 'atendimento'], remove: [] },
+    { op: 'language', language: 'Inglês', level: 'intermediário' },
+    { op: 'course_add', name: 'Excel', institution: 'SENAC', year: '2023' },
+    { op: 'experience_update', id: 'e1', changes: { description: 'Atendimento e agenda.' } },
+  ]));
+  ok(resume.summary.startsWith('Recepcionista'), 'resumo não aplicado');
+  ok(resume.style.template === 'template-classic' && resume.style.color === '#065f46', 'visual não aplicado');
+  ok(resume.skills.join('|') === 'Atendimento|Agendamento', `habilidade duplicada ou faltando: ${resume.skills}`);
+  ok(resume.languages[0]?.proficiency === 'Intermediário', 'nível do idioma não normalizado');
+  ok(resume.courses[0]?.name === 'Excel', 'curso não adicionado');
+  ok(resume.experiences[0].description === 'Atendimento e agenda.', 'experiência não atualizada');
+  ok(changed.length === 6, `resumo do que mudou incompleto: ${changed}`);
+});
+
+test('aplicar: id inexistente não cria nem altera nada', () => {
+  const { resume, changed } = applyVelEdits(base(), sanitizeVelEdits([{ op: 'experience_update', id: 'nao-existe', changes: { jobTitle: 'CEO' } }]));
+  ok(resume.experiences.length === 1 && resume.experiences[0].jobTitle === 'Recepcionista' && changed.length === 0, 'id inexistente alterou o currículo');
+});
+
+test('aplicar não muda o currículo original (sem mutação)', () => {
+  const original = base();
+  applyVelEdits(original, sanitizeVelEdits([{ op: 'skills', add: ['X'], remove: ['Atendimento'] }]));
+  ok(original.skills.join('|') === 'Atendimento', 'o original foi mutado');
+});
+
+test('a foto não vai para a IA', () => {
+  const sent = resumeForAssistant(base()) as any;
+  ok(!('profilePicture' in sent.personalInfo) && sent.personalInfo.hasPhoto === true, 'foto (base64) seria enviada');
+});
+
+test('resposta com JSON quebrado vira só texto, sem edição', () => {
+  const r = parseVelChatReply('Claro! Vou melhorar {isso aqui');
+  ok(r.edits.length === 0 && r.reply.includes('Claro'), 'JSON quebrado gerou edição ou perdeu o texto');
+});
+
+test('resposta: sugestões limitadas a 3 e curtas', () => {
+  const r = parseVelChatReply(JSON.stringify({ reply: 'Ok', edits: [], suggestions: ['a', 'b', 'c', 'd', 'x'.repeat(200)] }));
+  ok(r.suggestions.length === 3 && r.suggestions.every(s => s.length <= 48), 'sugestões fora do limite');
+});
+
+const makeRes = () => {
+  const res: any = { statusCode: 200, body: undefined };
+  res.status = (c: number) => { res.statusCode = c; return res; };
+  res.json = (b: unknown) => { res.body = b; return res; };
+  res.setHeader = () => res;
+  return res;
+};
+
+test('endpoint vel_chat: devolve resposta e só edições válidas (IA simulada)', async () => {
+  const original = globalThis.fetch;
+  let sentBody: any = null;
+  globalThis.fetch = (async (_url: string, init: any) => {
+    sentBody = JSON.parse(init.body);
+    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({
+      reply: 'Melhorei seu resumo.',
+      edits: [{ op: 'set', field: 'summary', value: 'Novo resumo.' }, { op: 'set', field: 'profilePicture', value: 'x' }],
+      suggestions: ['Sugira habilidades'],
+    }) } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as any;
+  try {
+    const res = makeRes();
+    await enhanceHandler({ method: 'POST', headers: {}, body: { task: 'vel_chat', message: 'melhore meu resumo', history: [{ role: 'assistant', text: 'Oi!' }], resume: resumeForAssistant(base()), step: 'summary' } } as any, res);
+    ok(res.statusCode === 200, `status ${res.statusCode}`);
+    ok(res.body.reply === 'Melhorei seu resumo.', 'resposta perdida');
+    ok(res.body.edits.length === 1 && res.body.edits[0].field === 'summary', `edição inválida chegou ao cliente: ${JSON.stringify(res.body.edits)}`);
+    ok(sentBody.response_format?.type === 'json_object', 'IA não foi chamada em modo JSON');
+    ok(!JSON.stringify(sentBody.messages).includes('base64'), 'foto foi enviada à IA');
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test('endpoint vel_chat: mensagem vazia é 400 e não chama a IA', async () => {
+  const original = globalThis.fetch;
+  let called = false;
+  globalThis.fetch = (async () => { called = true; return new Response('{}'); }) as any;
+  try {
+    const res = makeRes();
+    await enhanceHandler({ method: 'POST', headers: {}, body: { task: 'vel_chat', message: '   ' } } as any, res);
+    ok(res.statusCode === 400 && !called, `esperado 400 sem chamar a IA (status ${res.statusCode}, chamou=${called})`);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test('endpoint vel_chat: resposta vazia no modo JSON tenta de novo em modo texto', async () => {
+  const original = globalThis.fetch;
+  const formats: Array<string | undefined> = [];
+  globalThis.fetch = (async (_url: string, init: any) => {
+    const body = JSON.parse(init.body);
+    formats.push(body.response_format?.type);
+    const content = body.response_format ? '' : 'Claro! {"reply":"Respondido em texto.","edits":[],"suggestions":[]}';
+    return new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as any;
+  try {
+    const res = makeRes();
+    await enhanceHandler({ method: 'POST', headers: {}, body: { task: 'vel_chat', message: 'como me preparo para entrevista?' } } as any, res);
+    ok(res.statusCode === 200 && res.body.reply === 'Respondido em texto.', `esperado 200 com a resposta em texto, veio ${res.statusCode} ${JSON.stringify(res.body)}`);
+    ok(formats[0] === 'json_object' && formats.at(-1) === undefined, `ordem das tentativas errada: ${formats}`);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+let failed = 0;
+for (const t of tests) {
+  try { await t.run(); console.log(`PASS ${t.name}`); } catch (e) { failed++; console.log(`FAIL ${t.name}: ${(e as Error).message}`); }
+}
+console.log(`\nvel-chat: ${tests.length - failed} PASS / ${failed} FAIL`);
+if (failed) process.exit(1);

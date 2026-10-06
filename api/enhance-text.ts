@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from '../server/http/vercelTypes.j
 import { cleanPrompt, generateTextWithAI } from '../server/ai/client.js';
 import { buildEnhancementMessages, type EnhanceTextTask } from '../server/ai/prompts.js';
 import { cleanModelText, getSafeErrorMessage, hasStrongCliche, hasWeakExperienceLead } from '../server/ai/validation.js';
+import { handleVelChat } from '../server/ai/velChat.js';
 
 const isEnhanceTask = (value: unknown): value is EnhanceTextTask => (
   value === 'summary' || value === 'experience_description' || value === 'generate_experience_description' || value === 'full_review'
@@ -73,6 +74,9 @@ const getQualityFeedback = (task: EnhanceTextTask | 'legacy', value: string) => 
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ message: 'Method Not Allowed' });
+
+  // Conversa da Vel (DeepSeek): aqui dentro porque o projeto ja usa as 12 funcoes da Vercel.
+  if (req.body?.task === 'vel_chat') return handleVelChat(req, res);
 
   try {
     const requestedTask = req.body?.task;

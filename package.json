@@ -22,6 +22,7 @@
     "test:canva:5000": "tsx scripts/canva-engine-5000-audit.ts",
     "test:canva:visual": "tsx scripts/canva-engine-visual-regression.ts",
     "test:ai": "tsx scripts/ai-contract-tests.ts",
+    "test:vel:chat": "tsx scripts/vel-chat-tests.ts",
     "test:local-api": "tsx scripts/local-api-routing-tests.ts",
     "test:upload": "tsx scripts/import-file-validation-tests.ts",
     "test:pdf:text-layout": "tsx scripts/pdf-text-layout-tests.ts",

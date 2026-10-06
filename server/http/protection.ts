@@ -66,14 +66,15 @@ export function ipDaRequisicao(req: VercelRequest): string {
  * O contador vive no banco porque a Vercel roda varias instancias: memoria local
  * nao soma entre elas.
  */
-export async function dentroDoLimite(ip: string, limitePorHora: number): Promise<boolean> {
+export async function dentroDoLimite(ip: string, limitePorHora: number, prefixo = 'analyze'): Promise<boolean> {
   if (!limitePorHora || limitePorHora <= 0) return true; // desligado por configuracao
   if (!ip) return true; // sem IP nao da para contar (testes, chamadas internas)
   if (!hasSupabaseServerConfig()) return true;
 
   try {
     const { data, error } = await getSupabaseServerClient().rpc('api_rate_limit_check', {
-      chave_value: `analyze:${ip}`,
+      // Um contador por endpoint: o chat da Vel nao gasta a cota de leitura de curriculo.
+      chave_value: `${prefixo}:${ip}`,
       limite_por_janela: limitePorHora,
       janela_segundos: 3600,
     });

@@ -459,6 +459,14 @@ function VelScreen() {
                       <EditIcon />{m.action.label}
                     </button>
                   )}
+                  {/* Sugestões da Vel: só na última resposta e com a conversa parada. */}
+                  {m.role === 'asst' && !!m.suggestions?.length && i === flow.msgs.length - 1 && !v.typing && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {m.suggestions.map((s, k) => (
+                        <button key={s} onClick={() => void v.handleText(s)} className="vel-hover-gray vel-press" style={{ height: 36, border: 'none', borderRadius: 999, background: p2 ? '#fff' : '#f2f4f7', color: '#0f1729', padding: '0 14px', fontSize: 13, fontWeight: 500, cursor: 'pointer', animation: `vpop .45s ${k * 0.06}s cubic-bezier(.34,1.56,.64,1) both` }}>{s}</button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))}
               {v.typing && <div style={{ padding: '6px 0', animation: 'vin .3s ease both' }}><Dots /></div>}

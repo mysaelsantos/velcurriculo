@@ -10,10 +10,11 @@ import {
 } from './velModel';
 import {
   BASE_PRICE, PIX_RESTORE_WINDOW_MS, PIX_TTL_MS, type DownloadFormat, type PixSession, type SavedResume,
-  clearPixSession, createPixPayment, versionId, downloadResume, isPixPaid, readPaidSnapshots, readPixSession, readSavedResumes,
+  askVel, clearPixSession, createPixPayment, versionId, downloadResume, isPixPaid, readPaidSnapshots, readPixSession, readSavedResumes,
   rememberPaidSnapshot, savePixSession, saveResumeToHistory, sendReview, validateCoupon,
 } from './velServices';
 import { moveItem } from './VelSortable';
+import { applyVelEdits, resumeForAssistant } from '../../shared/velChatEdits';
 
 /**
  * Máquina de estados da interface Vel.
@@ -208,13 +209,13 @@ export function useVelFlow() {
     setFlow(f => ({ ...f, msgs: [...f.msgs, { role: 'user', text }] }));
   }, []);
 
-  const asst = useCallback((text: string, opts: { action?: ChatAction; step?: StepKey; delay?: number } = {}, after?: () => void) => {
+  const asst = useCallback((text: string, opts: { action?: ChatAction; step?: StepKey; delay?: number; suggestions?: string[] } = {}, after?: () => void) => {
     setTyping(true);
     if (flowRef.current.view === 'cv') setToast({ typing: true });
     later(() => {
       setTyping(false);
       const inCv = flowRef.current.view === 'cv';
-      setFlow(f => ({ ...f, msgs: [...f.msgs, { role: 'asst', text, action: opts.action, born: Date.now() }], ...(opts.step ? { step: opts.step } : {}) }));
+      setFlow(f => ({ ...f, msgs: [...f.msgs, { role: 'asst', text, action: opts.action, born: Date.now(), suggestions: opts.suggestions }], ...(opts.step ? { step: opts.step } : {}) }));
       setToast(inCv ? { text, action: opts.action } : null);
       setUnread(u => (inCv ? u + 1 : 0));
       if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -374,7 +375,7 @@ export function useVelFlow() {
     if (f.phase === 1 && k === 'role') {
       if (!fromChat) user(r.personalInfo.jobTitle);
       setFlow(x => ({ ...x, done }));
-      asst(`Já comecei seu currículo, ${firstName}. Toque em Etapas para editar qualquer parte, ou continue me contando por aqui.`, { action: { label: 'Ver currículo', view: 'cv' } }, () => toPhase2(done, f.bin));
+      asst(`Já comecei seu currículo, ${firstName}. Toque em Etapas para editar qualquer parte, ou me peça por aqui — eu posso ajustar o currículo para você.`, { action: { label: 'Ver currículo', view: 'cv' }, suggestions: ['Revise meu currículo', 'Escreva meu resumo', 'Que habilidades combinam?'] }, () => toPhase2(done, f.bin));
       return;
     }
 
@@ -416,6 +417,15 @@ export function useVelFlow() {
 
   const runAction = useCallback((a?: ChatAction) => {
     if (!a) return;
+    if (a.undo) {
+      const prev = aiUndo.current;
+      if (!prev) return;
+      aiUndo.current = null;
+      resumeRef.current = prev;
+      setResume(prev);
+      asst('Pronto, desfiz a alteração.', { delay: 100 });
+      return;
+    }
     if (a.view) {
       setFlow(f => ({ ...f, view: a.view! }));
       setUnread(0);
@@ -426,7 +436,7 @@ export function useVelFlow() {
       setFlow(f => ({ ...f, returnStep: undefined, step: a.step!, open: true, list: false, edit: !!a.edit || f.done.includes(a.step as FormStep), dir: 1 }));
       setToast(null);
     }
-  }, []);
+  }, [asst]);
 
   /* ---------------- início e importação ---------------- */
 
@@ -495,22 +505,59 @@ export function useVelFlow() {
 
   /* ---------------- texto livre na conversa ---------------- */
 
+  /** Currículo antes da última edição feita pela IA — o "Desfazer" da resposta volta para ele. */
+  const aiUndo = useRef<ResumeData | null>(null);
+
+  /**
+   * Manda a mensagem ao DeepSeek. Ele responde, pode editar o currículo (lista fechada de
+   * operações, ver shared/velChatEdits.ts) e sugere próximos pedidos. Se a chamada falhar,
+   * roda `fallback` (as regras fixas de antes), para a conversa nunca ficar sem resposta.
+   */
+  const askAssistant = useCallback(async (message: string, history: Array<{ role: 'user' | 'assistant'; text: string }>, fallback: () => void | Promise<void>) => {
+    setTyping(true);
+    if (flowRef.current.view === 'cv') setToast({ typing: true });
+    try {
+      const result = await askVel(message, history, resumeForAssistant(resumeRef.current), flowRef.current.step);
+      setTyping(false);
+      let action: ChatAction | undefined;
+      if (result.edits.length) {
+        const before = resumeRef.current;
+        const { resume: next, changed } = applyVelEdits(before, result.edits);
+        if (changed.length) {
+          aiUndo.current = before;
+          resumeRef.current = next;
+          setResume(next);
+          const covered = stepsCoveredBy(next);
+          setFlow(x => ({ ...x, done: [...new Set([...x.done, ...covered])] as FormStep[] }));
+          action = { label: 'Desfazer', undo: true };
+        }
+      }
+      asst(result.reply, { action, suggestions: result.suggestions, delay: 120 });
+    } catch (error) {
+      setTyping(false);
+      console.warn('[Vel] IA indisponível, usando respostas fixas.', error);
+      await fallback();
+    }
+  }, [asst]);
+
   const handleText = useCallback(async (raw: string) => {
     const t = raw.trim();
     const lo = t.toLowerCase();
     const f = flowRef.current;
     const r = resumeRef.current;
+    // Conversa até aqui (sem a mensagem nova), para a IA ter contexto.
+    const history = f.msgs.slice(-12).map(m => ({ role: m.role === 'user' ? 'user' as const : 'assistant' as const, text: m.text }));
     user(t);
 
     if (f.phase === 1) {
       if (f.step === 'start') {
         const k = /carteira|ctps/.test(lo) ? 'ctps' : /zero|come[cç]ar|novo|manual/.test(lo) ? 'zero' : /\bia\b|importar|enviar|arquivo|pdf|word/.test(lo) ? 'ai' : null;
         if (k) pickStart(k, true);
-        else asst('Escolha uma das opções no cartão abaixo para começar.');
+        else await askAssistant(t, history, () => asst('Escolha uma das opções no cartão abaixo para começar.'));
         return;
       }
       if (f.step === 'ai' || f.step === 'ctps' || f.step === 'ctpsHelp') {
-        asst('Selecione o arquivo no cartão abaixo que eu analiso para você.');
+        await askAssistant(t, history, () => asst('Selecione o arquivo no cartão abaixo que eu analiso para você.'));
         return;
       }
       if (f.step === 'name' && t.split(/\s+/).length >= 2 && !/\d/.test(t)) {
@@ -527,10 +574,13 @@ export function useVelFlow() {
         commit('role', true);
         return;
       }
-      asst(f.step === 'name' ? 'Pode me responder aqui mesmo. Qual é o seu nome completo, com sobrenome?' : 'Pode me responder aqui mesmo. Qual cargo você busca?');
+      // Não reconheceu nome/cargo: pode ser uma dúvida — a IA responde e puxa de volta à pergunta.
+      await askAssistant(t, history, () => asst(f.step === 'name' ? 'Pode me responder aqui mesmo. Qual é o seu nome completo, com sobrenome?' : 'Pode me responder aqui mesmo. Qual cargo você busca?'));
       return;
     }
 
+    // Fase do currículo: tudo vai para a IA; as regras abaixo são a reserva se ela falhar.
+    const legacy = async () => {
     const addDone = (k: FormStep) => setFlow(x => ({ ...x, done: x.done.includes(k) ? x.done : [...x.done, k] }));
     const next = pending()[0];
 
@@ -601,7 +651,9 @@ export function useVelFlow() {
 
     asst(next ? `Posso ajustar o resumo, as habilidades ou a cor, é só pedir. O próximo passo é ${STEP_LABEL[next].toLowerCase()}.` : 'Seu currículo está completo. Posso ajustar o resumo, as habilidades ou a cor, é só pedir.',
       next ? { action: { label: `Preencher ${STEP_LABEL[next].toLowerCase()}`, step: next } } : {});
-  }, [asst, commit, doFlash, patchResume, pending, pickStart, setBin, setPersonal, user]);
+    };
+    await askAssistant(t, history, legacy);
+  }, [askAssistant, asst, commit, doFlash, patchResume, pending, pickStart, setBin, setPersonal, user]);
 
   /* ---------------- cupom e Pix ---------------- */
 

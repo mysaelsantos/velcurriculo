@@ -2,6 +2,7 @@ import type { ResumeData } from '../../types';
 import { resumeSnapshotKey } from '../../services/resumeSnapshot';
 import { trackResumeGenerated } from '../../services/tracker';
 import { resumeFileSlug } from '../../shared/resumeFileName';
+import type { VelEdit } from '../../shared/velChatEdits';
 
 /**
  * Chamadas de negócio da interface Vel. São as mesmas rotas e o mesmo motor que o `App.tsx`
@@ -251,4 +252,23 @@ export async function sendReview(rating: number, text: string, author: string, e
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ rating, text, author: author || 'Anônimo', email: email || undefined }),
   }).catch(error => console.warn('[Vel] Avaliação não enviada.', error));
+}
+
+/* ---------- Conversa com a Vel (DeepSeek) ---------- */
+
+export type VelChatReply = { reply: string; edits: VelEdit[]; suggestions: string[] };
+
+/**
+ * Pergunta à Vel. A rota é a tarefa `vel_chat` do endpoint de IA. Lança erro em qualquer
+ * falha (rede, limite, resposta inválida) para quem chama cair nas respostas fixas.
+ */
+export async function askVel(message: string, history: Array<{ role: 'user' | 'assistant'; text: string }>, resume: unknown, step: string): Promise<VelChatReply> {
+  const response = await fetch('/api/enhance-text', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ task: 'vel_chat', message, history, resume, step }),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data || typeof data.reply !== 'string') throw new Error(data?.message || `vel_chat ${response.status}`);
+  return { reply: data.reply, edits: Array.isArray(data.edits) ? data.edits : [], suggestions: Array.isArray(data.suggestions) ? data.suggestions.filter((x: unknown) => typeof x === 'string').slice(0, 3) : [] };
 }
