@@ -30,16 +30,30 @@ const isUserPortalRoute =
   pathname === '/portal' ||
   pathname.startsWith('/portal/');
 
-// Interface Vel (nova): `?ui=vel` liga e lembra neste navegador, `?ui=classic` desliga.
+// Interface Vel: padrao nos dominios dos clientes. `?ui=classic` volta para o editor
+// clássico e fica lembrado neste navegador; `?ui=vel` desfaz.
+//
+// So vale nestes hosts: a mesma build atende admin.*, os sites publicos *.velcurriculo.com.br
+// e app.*, que tambem abrem na raiz sem hash e sao escolhidos pelo dominio dentro do App.
 // Rotas com hash (#/perfil, #/admin...) seguem no app clássico.
+const VEL_DEFAULT_HOSTS = new Set(['velcurriculo.com.br', 'www.velcurriculo.com.br', 'localhost', '127.0.0.1']);
+const VEL_OPT_IN_HOSTS = new Set([...VEL_DEFAULT_HOSTS, 'teste.velcurriculo.com.br']);
 const uiParam = new URLSearchParams(window.location.search).get('ui');
-try {
-  if (uiParam === 'vel') localStorage.setItem('vel:ui', 'vel');
-  if (uiParam === 'classic') localStorage.removeItem('vel:ui');
-} catch { /* armazenamento indisponível */ }
-const wantsVel = uiParam === 'vel' || (uiParam !== 'classic' && (() => {
-  try { return localStorage.getItem('vel:ui') === 'vel'; } catch { return false; }
-})());
+const storedUi = (() => {
+  try {
+    if (uiParam === 'vel' || uiParam === 'classic') localStorage.setItem('vel:ui', uiParam);
+    return localStorage.getItem('vel:ui');
+  } catch {
+    return null; // armazenamento indisponível: vale o padrão do host
+  }
+})();
+const wantsVel = VEL_OPT_IN_HOSTS.has(hostname) && (
+  uiParam === 'vel' || uiParam === 'classic'
+    ? uiParam === 'vel'
+    : storedUi === 'vel' || storedUi === 'classic'
+      ? storedUi === 'vel'
+      : VEL_DEFAULT_HOSTS.has(hostname)
+);
 // Link de parceiro com cupom (#/?cupom=CODIGO ou #/cupom=CODIGO) também abre a Vel.
 const isCouponLink = /^#\/?\??cupom=/i.test(hash);
 const isVelRoute = wantsVel && !isUserPortalRoute && (hash === '' || hash === '#' || hash === '#/' || isCouponLink);
