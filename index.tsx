@@ -58,11 +58,23 @@ const wantsVel = VEL_OPT_IN_HOSTS.has(hostname) && (
 const isCouponLink = /^#\/?\??cupom=/i.test(hash);
 const isVelRoute = wantsVel && !isUserPortalRoute && (hash === '' || hash === '#' || hash === '#/' || isCouponLink);
 
-const boot = isUserPortalRoute
-  ? import('./components/portal/UserPortal').then(module => module.default)
-  : isVelRoute
-    ? import('./features/vel/VelApp').then(module => module.default)
-    : import('./App').then(module => module.default);
+/**
+ * Cada tela num carregador proprio, dentro de um objeto — e NAO num ternario nem em `if`s.
+ *
+ * Com os tres `import()` na mesma expressao (ternario ou `if`s, que o minificador reescreve
+ * como ternario), as chamadas de pre-carregamento do Vite chegam ao minificador ainda com o
+ * mesmo marcador no lugar da lista de dependencias, sao fundidas numa so e depois recebem a
+ * lista do App. Resultado em producao: o JS do portal e da Vel carregava, mas o CSS deles
+ * (`apiUrl-*.css`, `VelApp-*.css`) nunca era pedido — a Vel ficava sem animacoes, estados de
+ * toque e a moldura arredondada da previa. Propriedades de objeto nao sao fundidas.
+ */
+const SCREENS = {
+  portal: () => import('./components/portal/UserPortal'),
+  vel: () => import('./features/vel/VelApp'),
+  classic: () => import('./App'),
+};
+const screen: keyof typeof SCREENS = isUserPortalRoute ? 'portal' : isVelRoute ? 'vel' : 'classic';
+const boot: Promise<React.ComponentType> = SCREENS[screen]().then(module => module.default);
 
 boot.then(Component => {
   root.render(
