@@ -2,7 +2,8 @@ import type { VercelRequest, VercelResponse } from '../http/vercelTypes.js';
 import { dentroDoLimite, ipDaRequisicao, tokenDeServicoValido } from '../http/protection.js';
 import { cleanPrompt, generateTextWithAI, type AiMessage } from './client.js';
 import { getSafeErrorMessage } from './validation.js';
-import { sanitizeVelEdits, type VelEdit } from '../../shared/velChatEdits.js';
+import { sanitizeVelEdits, sanitizeVelOpen, type VelEdit, type VelOpen } from '../../shared/velChatEdits.js';
+import { noDashes } from '../../shared/velText.js';
 
 /**
  * Assistente de conversa da Vel (DeepSeek).
@@ -23,7 +24,9 @@ const MAX_MESSAGE = 1200;
 const MAX_HISTORY = 12;
 
 const SYSTEM_PROMPT = `Você é a Vel, assistente do VelCurrículo (site brasileiro que monta currículos profissionais).
-Fale em português do Brasil, com tom simpático e direto. Respostas curtas: no máximo 3 frases, sem listas longas, sem markdown.
+Fale em português do Brasil, com tom simpático e direto, como uma pessoa conversando. Respostas curtas: no máximo 3 frases, sem listas, sem markdown.
+NUNCA use travessão (—), meia-risca (–) nem hífen solto (" - ") como pontuação, nem em respostas nem em textos do currículo. Use vírgula, ponto ou "e".
+Se a mensagem for só um cumprimento ou conversa ("tudo bem?", "oi"), responda com simpatia em uma frase e volte ao que o app está esperando.
 
 O que você faz:
 1. Edita o currículo da pessoa quando ela pede (ex.: "melhore meu resumo", "troque a cor para verde", "adicione inglês intermediário", "coloque que trabalhei na Loja X como vendedora de 2020 a 2022").
@@ -49,8 +52,10 @@ Responda SEMPRE com um JSON neste formato, e nada além dele:
 {
   "reply": "texto da sua resposta para a pessoa",
   "edits": [ ...operações, ou lista vazia ],
-  "suggestions": [ até 3 pedidos curtos (máx. 40 caracteres) que a pessoa pode tocar a seguir, escritos como se fosse ela falando ]
+  "suggestions": [ até 3 pedidos curtos (máx. 40 caracteres) que a pessoa pode tocar a seguir, escritos como se fosse ela falando ],
+  "open": { card a abrir, veja abaixo } ou null
 }
+Se a sua resposta termina perguntando ou sugerindo preencher uma parte do currículo, "open" NÃO pode ser null.
 
 Operações de edição permitidas (use só estas):
 {"op":"set","field":"name|jobTitle|email|phone|address|age|maritalStatus|cnh|linkedin|summary","value":"..."}
@@ -64,7 +69,16 @@ Operações de edição permitidas (use só estas):
 {"op":"education_update","id":"<id existente>","changes":{"degree":"...","institution":"...","startDate":"...","endDate":"..."}}
 {"op":"education_add","fields":{"degree":"...","institution":"...","startDate":"...","endDate":"..."}}
 
-Quando editar, diga em "reply" o que mudou, em poucas palavras.`;
+Quando editar, diga em "reply" o que mudou, em poucas palavras.
+
+Abrir um card do app (campo opcional "open" no JSON):
+{"open": {"step": "exp|edu|courses|contact|address|age|marital|cnh|style|photo|langs|skills|summary|pay", "mode": "card|button", "label": "texto curto do botão", "new": true}}
+- Cards: exp = experiências, edu = formação, courses = cursos, contact = telefone/e-mail/LinkedIn, address = endereço, age = idade, marital = estado civil, cnh = CNH, style = modelo e cor, photo = foto, langs = idiomas, skills = habilidades, summary = resumo, pay = pagar e baixar.
+- "new": true só em exp ou edu, quando for para incluir um item novo.
+- mode "card": abre na hora. Use quando a pessoa pede claramente para preencher, adicionar ou trocar algo que ela mesma precisa digitar ou escolher e ela NÃO te deu os dados (ex.: "quero colocar uma experiência", "vou mudar minha foto", "quero baixar"). Na resposta, diga algo como "Abri aqui para você".
+- mode "button": botão para tocar. Use quando você sugere ou pergunta (ex.: "Quer me contar onde trabalhou?" com botão "Adicionar experiência"), ou depois de revisar e apontar o que falta (o botão leva ao item mais importante).
+- Não use "open" quando a resposta for só conversa, quando você mesmo já fez a edição pedida, ou quando a pessoa já te deu os dados (edite em vez de abrir).
+- Label curto, até 24 caracteres, começando com verbo quando couber ("Adicionar experiência", "Colocar telefone").`;
 
 type ChatTurn = { role: 'user' | 'assistant'; text: string };
 
@@ -76,17 +90,25 @@ const toHistory = (raw: unknown): ChatTurn[] => (Array.isArray(raw) ? raw : [])
   })
   .filter(t => t.text);
 
+/** O que o app está esperando em cada etapa da conversa inicial, para a IA puxar de volta. */
+const STEP_HINT: Record<string, string> = {
+  name: 'O app está esperando o NOME COMPLETO da pessoa. Não edite o nome a partir desta mensagem; responda e peça o nome completo.',
+  role: 'O app está esperando o CARGO que a pessoa busca. Não edite o cargo a partir desta mensagem; responda e pergunte o cargo.',
+  start: 'O app está esperando a pessoa escolher como começar: do zero, importando um currículo ou pela Carteira de Trabalho Digital.',
+};
+
 export function buildVelChatMessages(message: string, history: ChatTurn[], resume: unknown, step: string): AiMessage[] {
   const resumeJson = JSON.stringify(resume ?? {}).slice(0, 12000);
+  const hint = STEP_HINT[step] ? `\n${STEP_HINT[step]}` : '';
   return [
     { role: 'system', content: SYSTEM_PROMPT },
-    { role: 'system', content: `Currículo atual da pessoa (JSON):\n${resumeJson}\n\nEtapa em que ela está no app: ${step || 'desconhecida'}.` },
+    { role: 'system', content: `Currículo atual da pessoa (JSON):\n${resumeJson}\n\nEtapa em que ela está no app: ${step || 'desconhecida'}.${hint}` },
     ...history.map(t => ({ role: t.role, content: t.text }) as AiMessage),
     { role: 'user', content: message },
   ];
 }
 
-export type VelChatResult = { reply: string; edits: VelEdit[]; suggestions: string[] };
+export type VelChatResult = { reply: string; edits: VelEdit[]; suggestions: string[]; open: VelOpen | null };
 
 /** Lê a resposta do modelo sem confiar no formato: JSON quebrado vira só texto, sem edição. */
 export function parseVelChatReply(raw: string): VelChatResult {
@@ -96,14 +118,42 @@ export function parseVelChatReply(raw: string): VelChatResult {
     const end = raw.lastIndexOf('}');
     data = JSON.parse(start >= 0 && end > start ? raw.slice(start, end + 1) : raw);
   } catch {
-    return { reply: cleanPrompt(raw, 800), edits: [], suggestions: [] };
+    return { reply: noDashes(cleanPrompt(raw, 800)), edits: [], suggestions: [], open: null };
   }
-  const reply = cleanPrompt(data.reply, 800);
+  const reply = noDashes(cleanPrompt(data.reply, 800));
   const suggestions = (Array.isArray(data.suggestions) ? data.suggestions : [])
-    .map(s => cleanPrompt(s, 48))
+    .map(s => noDashes(cleanPrompt(s, 48)))
     .filter(Boolean)
     .slice(0, 3);
-  return { reply: reply || 'Pronto.', edits: sanitizeVelEdits(data.edits), suggestions };
+  return { reply: reply || 'Pronto.', edits: sanitizeVelEdits(data.edits), suggestions, open: sanitizeVelOpen(data.open) };
+}
+
+/**
+ * Reserva para quando o modelo pergunta sobre uma parte do currículo mas esquece o "open":
+ * a última frase da resposta, se for pergunta, aponta o card certo como botão (nunca abre sozinho).
+ */
+const OPEN_BY_TOPIC: Array<[RegExp, Record<string, unknown>]> = [
+  [/trabalh|experi[eê]ncia|emprego|empresa/i, { step: 'exp', new: true, label: 'Adicionar experiência' }],
+  [/estud|forma[cç][aã]o|escola|faculdade/i, { step: 'edu', label: 'Formação' }],
+  [/curso/i, { step: 'courses', label: 'Adicionar curso' }],
+  [/telefone|whats|e-?mail|contato|linkedin/i, { step: 'contact', label: 'Colocar contato' }],
+  [/resumo|sobre voc[eê]/i, { step: 'summary', label: 'Escrever resumo' }],
+  [/habilidade/i, { step: 'skills', label: 'Escolher habilidades' }],
+  [/idioma|ingl[eê]s|espanhol/i, { step: 'langs', label: 'Adicionar idioma' }],
+  [/foto/i, { step: 'photo', label: 'Colocar foto' }],
+];
+
+export function inferVelOpen(result: VelChatResult): VelChatResult {
+  if (result.open || result.edits.length) return result;
+  // Disse que abriu mas não mandou o card: abre pelo assunto da resposta.
+  if (/\babri\b/i.test(result.reply)) {
+    const hit = OPEN_BY_TOPIC.find(([re]) => re.test(result.reply));
+    if (hit) return { ...result, open: sanitizeVelOpen({ ...hit[1], mode: 'card' }) };
+  }
+  const last = result.reply.split(/(?<=[.!])\s+/).pop() || '';
+  if (!last.trim().endsWith('?')) return result;
+  const hit = OPEN_BY_TOPIC.find(([re]) => re.test(last));
+  return hit ? { ...result, open: sanitizeVelOpen({ ...hit[1], mode: 'button' }) } : result;
 }
 
 export async function handleVelChat(req: VercelRequest, res: VercelResponse) {
@@ -130,7 +180,7 @@ export async function handleVelChat(req: VercelRequest, res: VercelResponse) {
       if (!/resposta vazia/i.test(String(error?.message))) throw error;
       raw = await ask();
     }
-    return res.status(200).json(parseVelChatReply(raw));
+    return res.status(200).json(inferVelOpen(parseVelChatReply(raw)));
   } catch (error: any) {
     console.error('[vel-chat]', { message: getSafeErrorMessage(error) });
     return res.status(error?.message === 'RESOURCE_EXHAUSTED' ? 429 : 502).json({

@@ -25,9 +25,10 @@ export const STEP_LABEL: Record<FormStep, string> = {
 export type MonthYear = { m: number; y: number };
 export type Period = { start: MonthYear; end: MonthYear; current: boolean };
 
-export type ChatAction = { label: string; view?: 'cv' | 'chat'; step?: StepKey; edit?: boolean; undo?: boolean };
+/** `add`: cria uma experiência ou formação em branco e abre o card dela. */
+export type ChatAction = { label: string; view?: 'cv' | 'chat'; step?: StepKey; edit?: boolean; undo?: boolean; add?: 'exp' | 'edu' };
 /** `suggestions`: pedidos curtos que a Vel (DeepSeek) sugere como próximo passo — viram botões. */
-export type ChatMessage = { role: 'user' | 'asst'; text: string; action?: ChatAction; born?: number; suggestions?: string[] };
+export type ChatMessage = { role: 'user' | 'asst'; text: string; action?: ChatAction; extra?: ChatAction; born?: number; suggestions?: string[] };
 
 export const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 

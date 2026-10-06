@@ -1,6 +1,7 @@
 import enhanceHandler from '../api/enhance-text.js';
 import { applyVelEdits, resumeForAssistant, sanitizeVelEdits } from '../shared/velChatEdits.js';
-import { parseVelChatReply } from '../server/ai/velChat.js';
+import { inferVelOpen, parseVelChatReply } from '../server/ai/velChat.js';
+import { looksLikeRole, nameFromAnswer, noDashes } from '../shared/velText.js';
 import type { ResumeData } from '../types.js';
 
 /**
@@ -166,6 +167,76 @@ test('endpoint vel_chat: resposta vazia no modo JSON tenta de novo em modo texto
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test('nome: perguntas e cumprimentos nunca viram nome', () => {
+  for (const t of ['Tudo bem?', 'Tudo bem', 'tudo certo', 'Oi, tudo bem', 'bom dia', 'Como funciona?', 'Quero fazer meu currículo', 'não sei', 'Ana 123', 'pode me ajudar', 'ok obrigado', 'Ana', 'Boa tarde!']) {
+    ok(nameFromAnswer(t) === null, `"${t}" foi aceito como nome`);
+  }
+});
+
+test('nome: nomes reais e frases de apresentação são aceitos', () => {
+  const cases: Array<[string, string]> = [
+    ['Ana Silva', 'Ana Silva'], ['maria da conceição souza', 'maria da conceição souza'], ['Meu nome é João Pedro Alves', 'João Pedro Alves'],
+    ['me chamo Lúcia Ferreira.', 'Lúcia Ferreira'], ['Oi, sou a Bruna Costa', 'Bruna Costa'], ["Joana D'Arc Lima", "Joana D'Arc Lima"], ['Ana-Clara Reis', 'Ana-Clara Reis'],
+  ];
+  for (const [input, want] of cases) ok(nameFromAnswer(input) === want, `"${input}" deveria dar "${want}", deu "${nameFromAnswer(input)}"`);
+});
+
+test('cargo: aceita cargo, recusa conversa', () => {
+  for (const t of ['Auxiliar administrativo', 'Recepcionista', 'Vendedor(a)', 'Operador de caixa', 'Motorista categoria D']) ok(looksLikeRole(t), `"${t}" recusado como cargo`);
+  for (const t of ['Tudo bem?', 'tudo bem', 'oi', 'Como faço?', 'não sei ainda', 'qual cargo devo colocar', 'ok']) ok(!looksLikeRole(t), `"${t}" aceito como cargo`);
+});
+
+test('sem travessão: pontuação vira vírgula, hífen de palavra fica', () => {
+  const cases: Array<[string, string]> = [
+    ['Pronto — ajustei o resumo.', 'Pronto, ajustei o resumo.'],
+    ['Atendimento ao público – agenda e caixa', 'Atendimento ao público, agenda e caixa'],
+    ['Organizei a agenda - e o caixa', 'Organizei a agenda, e o caixa'],
+    ['Atualize seu e-mail e bem-estar', 'Atualize seu e-mail e bem-estar'],
+    ['- Atendia clientes\n- Controlava o caixa', '• Atendia clientes\n• Controlava o caixa'],
+    ['De 2020 – 2022 na loja', 'De 2020 a 2022 na loja'],
+    ['Feito —.', 'Feito.'],
+  ];
+  for (const [input, want] of cases) ok(noDashes(input) === want, `"${input}" virou "${noDashes(input)}", esperado "${want}"`);
+});
+
+test('sem travessão: resposta, sugestões e textos editados pela IA saem limpos', () => {
+  const r = parseVelChatReply(JSON.stringify({
+    reply: 'Feito — melhorei o resumo.',
+    edits: [
+      { op: 'set', field: 'summary', value: 'Recepcionista — foco em atendimento.' },
+      { op: 'experience_update', id: 'e1', changes: { description: '- Atendia pacientes – agenda' } },
+    ],
+    suggestions: ['Trocar a cor — verde'],
+  }));
+  const all = JSON.stringify(r);
+  ok(!/[—–]|\s-\s/.test(all), `sobrou travessão: ${all}`);
+  ok((r.edits[1] as any).changes.description === '• Atendia pacientes, agenda', `descrição: ${(r.edits[1] as any).changes.description}`);
+});
+
+test('abrir card: etapa fora da lista é descartada, modo e label normalizados', () => {
+  ok(parseVelChatReply(JSON.stringify({ reply: 'x', open: { step: 'pix', mode: 'card' } })).open === null, 'etapa pix (pagamento) passou');
+  ok(parseVelChatReply(JSON.stringify({ reply: 'x', open: { step: 'name', mode: 'card' } })).open === null, 'etapa de nome passou');
+  const a = parseVelChatReply(JSON.stringify({ reply: 'x', open: { step: 'exp', mode: 'qualquer', new: true } })).open;
+  ok(a?.mode === 'button' && a.label === 'Adicionar experiência' && a.new === true, `padrão errado: ${JSON.stringify(a)}`);
+  const b = parseVelChatReply(JSON.stringify({ reply: 'x', open: { step: 'contact', mode: 'card', label: 'Colocar telefone — agora', new: true } })).open;
+  ok(b?.mode === 'card' && b.label === 'Colocar telefone, agora' && !b.new, `card de contato: ${JSON.stringify(b)}`);
+  ok(parseVelChatReply('{"reply":"oi","edits":[]}').open === null, 'sem open deveria ser null');
+});
+
+test('abrir card: pergunta sobre parte do currículo sem "open" ganha o botão certo', () => {
+  const ask = (reply: string, extra: object = {}) => inferVelOpen(parseVelChatReply(JSON.stringify({ reply, edits: [], ...extra }))).open;
+  const a = ask('Seu currículo está vazio. Quer começar me contando onde você trabalhou?');
+  ok(a?.step === 'exp' && a.mode === 'button' && a.new === true, `experiência: ${JSON.stringify(a)}`);
+  ok(ask('Quer colocar seu telefone?')?.step === 'contact', 'contato não inferido');
+  ok(ask('Tudo ótimo! Como posso ajudar?') === null, 'conversa solta ganhou botão');
+  ok(ask('Adicionei sua experiência. Quer mais alguma?', { edits: [{ op: 'skills', add: ['X'], remove: [] }] }) === null, 'resposta com edição ganhou botão');
+  ok(ask('Quer falar do resumo? Ou da experiência.') === null, 'última frase sem pergunta ganhou botão');
+  ok(ask('Quer revisar?', { open: { step: 'style', mode: 'card' } })?.step === 'style', 'open do modelo foi sobrescrito');
+  const c = ask('Abri aqui para você colocar seu telefone. É rapidinho.');
+  ok(c?.step === 'contact' && c.mode === 'card', `"abri" sem open: ${JSON.stringify(c)}`);
+  ok(ask('Pronto.', { open: 'skills' })?.step === 'skills', 'open como texto simples não aceito');
 });
 
 let failed = 0;

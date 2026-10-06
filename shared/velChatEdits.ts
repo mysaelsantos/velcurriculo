@@ -1,4 +1,5 @@
 import type { ResumeData } from '../types.js';
+import { noDashes } from './velText.js';
 
 /**
  * Edições que o assistente da Vel (DeepSeek) pode pedir no currículo.
@@ -53,7 +54,7 @@ const record = (value: unknown): Record<string, unknown> => (value && typeof val
 const pickFields = <K extends string>(raw: unknown, fields: readonly K[], limitKey: (k: K) => string) => {
   const src = record(raw);
   const out: Partial<Record<K, string>> = {};
-  for (const k of fields) if (k in src) out[k] = text(src[k], LIMITS[limitKey(k)] ?? 100);
+  for (const k of fields) if (k in src) out[k] = text(k === 'description' ? noDashes(String(src[k] ?? '')) : src[k], LIMITS[limitKey(k)] ?? 100);
   return out;
 };
 
@@ -69,7 +70,7 @@ export function sanitizeVelEdits(raw: unknown): VelEdit[] {
       case 'set': {
         const field = e.field as VelTextField;
         if (!VEL_TEXT_FIELDS.includes(field)) break;
-        let value = text(e.value, LIMITS[field]);
+        let value = text(field === 'summary' ? noDashes(String(e.value ?? '')) : e.value, LIMITS[field]);
         if (field === 'age') value = value.replace(/\D/g, '').slice(0, 2);
         if (field === 'maritalStatus' && value && !MARITAL.includes(value)) break;
         if (field === 'cnh' && value && !CNH.includes(value)) break;
@@ -204,6 +205,32 @@ export function applyVelEdits(resume: ResumeData, edits: VelEdit[]): { resume: R
     }
   }
   return { resume: r, changed: [...new Set(changed)] };
+}
+
+/**
+ * Card que a Vel pode abrir. `card` abre na hora (a pessoa pediu para preencher algo agora);
+ * `button` vira um botão pílula na resposta (a Vel só sugeriu). `new` cria um item em branco
+ * (só experiência e formação).
+ */
+export const VEL_OPEN_STEPS = ['exp', 'edu', 'courses', 'contact', 'address', 'age', 'marital', 'cnh', 'style', 'photo', 'langs', 'skills', 'summary', 'pay'] as const;
+export type VelOpenStep = typeof VEL_OPEN_STEPS[number];
+export type VelOpen = { step: VelOpenStep; mode: 'card' | 'button'; label: string; new?: boolean };
+
+const OPEN_LABEL: Record<VelOpenStep, string> = {
+  exp: 'Experiência', edu: 'Formação', courses: 'Cursos', contact: 'Contato', address: 'Endereço', age: 'Idade',
+  marital: 'Estado civil', cnh: 'CNH', style: 'Mudar visual', photo: 'Foto', langs: 'Idiomas', skills: 'Habilidades',
+  summary: 'Resumo', pay: 'Finalizar e baixar',
+};
+
+export function sanitizeVelOpen(raw: unknown): VelOpen | null {
+  // O modelo às vezes manda só o nome da etapa ("contact") em vez do objeto.
+  const o = typeof raw === 'string' ? { step: raw.trim() } : record(raw);
+  const step = o.step as VelOpenStep;
+  if (!VEL_OPEN_STEPS.includes(step)) return null;
+  const mode = o.mode === 'card' ? 'card' : 'button';
+  const label = noDashes(text(o.label, 28)) || (o.new === true && step === 'exp' ? 'Adicionar experiência' : o.new === true && step === 'edu' ? 'Adicionar formação' : OPEN_LABEL[step]);
+  const isNew = o.new === true && (step === 'exp' || step === 'edu');
+  return { step, mode, label, ...(isNew ? { new: true } : {}) };
 }
 
 /** Currículo enxuto para mandar à IA: sem foto (base64 pesado e inútil para texto). */

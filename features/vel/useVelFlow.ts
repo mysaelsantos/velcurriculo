@@ -15,6 +15,7 @@ import {
 } from './velServices';
 import { moveItem } from './VelSortable';
 import { applyVelEdits, resumeForAssistant } from '../../shared/velChatEdits';
+import { looksLikeRole, nameFromAnswer, noDashes } from '../../shared/velText';
 
 /**
  * Máquina de estados da interface Vel.
@@ -209,14 +210,15 @@ export function useVelFlow() {
     setFlow(f => ({ ...f, msgs: [...f.msgs, { role: 'user', text }] }));
   }, []);
 
-  const asst = useCallback((text: string, opts: { action?: ChatAction; step?: StepKey; delay?: number; suggestions?: string[] } = {}, after?: () => void) => {
+  const asst = useCallback((raw: string, opts: { action?: ChatAction; extra?: ChatAction; step?: StepKey; delay?: number; suggestions?: string[] } = {}, after?: () => void) => {
+    const text = noDashes(raw);
     setTyping(true);
     if (flowRef.current.view === 'cv') setToast({ typing: true });
     later(() => {
       setTyping(false);
       const inCv = flowRef.current.view === 'cv';
-      setFlow(f => ({ ...f, msgs: [...f.msgs, { role: 'asst', text, action: opts.action, born: Date.now(), suggestions: opts.suggestions }], ...(opts.step ? { step: opts.step } : {}) }));
-      setToast(inCv ? { text, action: opts.action } : null);
+      setFlow(f => ({ ...f, msgs: [...f.msgs, { role: 'asst', text, action: opts.action, extra: opts.extra, born: Date.now(), suggestions: opts.suggestions }], ...(opts.step ? { step: opts.step } : {}) }));
+      setToast(inCv ? { text, action: opts.extra || opts.action } : null);
       setUnread(u => (inCv ? u + 1 : 0));
       if (toastTimer.current) clearTimeout(toastTimer.current);
       toastTimer.current = later(() => setToast(null), 6000);
@@ -375,7 +377,7 @@ export function useVelFlow() {
     if (f.phase === 1 && k === 'role') {
       if (!fromChat) user(r.personalInfo.jobTitle);
       setFlow(x => ({ ...x, done }));
-      asst(`Já comecei seu currículo, ${firstName}. Toque em Etapas para editar qualquer parte, ou me peça por aqui — eu posso ajustar o currículo para você.`, { action: { label: 'Ver currículo', view: 'cv' }, suggestions: ['Revise meu currículo', 'Escreva meu resumo', 'Que habilidades combinam?'] }, () => toPhase2(done, f.bin));
+      asst(`Já comecei seu currículo, ${firstName}. Toque em Etapas para editar qualquer parte, ou me peça por aqui que eu ajusto o currículo para você.`, { action: { label: 'Ver currículo', view: 'cv' }, suggestions: ['Revise meu currículo', 'Escreva meu resumo', 'Que habilidades combinam?'] }, () => toPhase2(done, f.bin));
       return;
     }
 
@@ -426,6 +428,16 @@ export function useVelFlow() {
       asst('Pronto, desfiz a alteração.', { delay: 100 });
       return;
     }
+    if (a.add === 'exp' && resumeRef.current.experiences.length < MAX_PROFESSIONAL_EXPERIENCES) {
+      addExperience();
+      setToast(null);
+      return;
+    }
+    if (a.add === 'edu') {
+      addEducation();
+      setToast(null);
+      return;
+    }
     if (a.view) {
       setFlow(f => ({ ...f, view: a.view! }));
       setUnread(0);
@@ -436,7 +448,7 @@ export function useVelFlow() {
       setFlow(f => ({ ...f, returnStep: undefined, step: a.step!, open: true, list: false, edit: !!a.edit || f.done.includes(a.step as FormStep), dir: 1 }));
       setToast(null);
     }
-  }, [asst]);
+  }, [asst, addExperience, addEducation]);
 
   /* ---------------- início e importação ---------------- */
 
@@ -520,9 +532,12 @@ export function useVelFlow() {
       const result = await askVel(message, history, resumeForAssistant(resumeRef.current), flowRef.current.step);
       setTyping(false);
       let action: ChatAction | undefined;
-      if (result.edits.length) {
+      // Enquanto o app pergunta nome ou cargo, só a resposta da própria pessoa grava esses campos.
+      const asking = flowRef.current.phase === 1 ? flowRef.current.step : null;
+      const edits = result.edits.filter(e => !(e.op === 'set' && ((asking === 'name' && e.field === 'name') || (asking === 'role' && e.field === 'jobTitle'))));
+      if (edits.length) {
         const before = resumeRef.current;
-        const { resume: next, changed } = applyVelEdits(before, result.edits);
+        const { resume: next, changed } = applyVelEdits(before, edits);
         if (changed.length) {
           aiUndo.current = before;
           resumeRef.current = next;
@@ -532,13 +547,20 @@ export function useVelFlow() {
           action = { label: 'Desfazer', undo: true };
         }
       }
-      asst(result.reply, { action, suggestions: result.suggestions, delay: 120 });
+      // Card pedido pela Vel: só depois da conversa inicial (antes disso o app conduz as etapas).
+      const o = flowRef.current.phase === 2 ? result.open : null;
+      const openAction: ChatAction | undefined = o
+        ? (o.new ? { label: o.label, add: o.step as 'exp' | 'edu' } : { label: o.label, step: o.step, edit: true })
+        : undefined;
+      // "card" abre na hora e deixa o botão para reabrir; "button" só mostra o botão.
+      asst(result.reply, { action: action || openAction, extra: action ? openAction : undefined, suggestions: result.suggestions, delay: 120 },
+        o?.mode === 'card' && openAction ? () => runAction(openAction) : undefined);
     } catch (error) {
       setTyping(false);
       console.warn('[Vel] IA indisponível, usando respostas fixas.', error);
       await fallback();
     }
-  }, [asst]);
+  }, [asst, runAction]);
 
   const handleText = useCallback(async (raw: string) => {
     const t = raw.trim();
@@ -560,14 +582,17 @@ export function useVelFlow() {
         await askAssistant(t, history, () => asst('Selecione o arquivo no cartão abaixo que eu analiso para você.'));
         return;
       }
-      if (f.step === 'name' && t.split(/\s+/).length >= 2 && !/\d/.test(t)) {
-        const name = fmtName(t);
+      // Só grava se a resposta tem cara de nome: "Tudo bem?" vai para a IA, não para o currículo.
+      const answeredName = f.step === 'name' ? nameFromAnswer(t) : null;
+      if (answeredName) {
+        const name = fmtName(answeredName);
         resumeRef.current = { ...r, personalInfo: { ...r.personalInfo, name } };
         setPersonal('name', name);
         commit('name', true);
         return;
       }
-      if (f.step === 'role' && t.length > 2) {
+      // O próprio nome repetido não é cargo.
+      if (f.step === 'role' && looksLikeRole(t) && fmtName(t) !== r.personalInfo.name) {
         const role = t.charAt(0).toUpperCase() + t.slice(1);
         resumeRef.current = { ...r, personalInfo: { ...r.personalInfo, jobTitle: role } };
         setPersonal('jobTitle', role);
@@ -594,7 +619,7 @@ export function useVelFlow() {
         const { enhanceText } = await import('../../services/aiTextService');
         const summary = await enhanceText({ task: 'summary', text: r.summary, context: summaryContext(r) });
         setTyping(false);
-        patchResume(x => ({ ...x, summary: summary.slice(0, CHAR_LIMITS.summary) }));
+        patchResume(x => ({ ...x, summary: noDashes(summary).slice(0, CHAR_LIMITS.summary) }));
         addDone('summary');
         doFlash('summary');
         asst('Deixei seu resumo mais profissional. A seção mudou no currículo.', { action: { label: 'Editar resumo', step: 'summary', edit: true }, delay: 200 });
@@ -795,7 +820,7 @@ export function useVelFlow() {
   const finishRate = useCallback((sent: boolean) => {
     const r = resumeRef.current;
     if (sent && rating) {
-      const text = [rateTags.join(', '), rateText.trim()].filter(Boolean).join(' — ');
+      const text = [rateTags.join(', '), rateText.trim()].filter(Boolean).join('. ');
       void sendReview(rating, text, r.personalInfo.name, r.personalInfo.email);
     }
     setFlow(f => ({ ...f, open: false, step: 'download' }));
@@ -892,5 +917,5 @@ const summaryContext = (r: ResumeData) => ({
 
 export const improveSummary = async (r: ResumeData) => {
   const { enhanceText } = await import('../../services/aiTextService');
-  return enhanceText({ task: 'summary', text: r.summary, context: summaryContext(r) });
+  return noDashes(await enhanceText({ task: 'summary', text: r.summary, context: summaryContext(r) }));
 };

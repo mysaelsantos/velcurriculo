@@ -11,6 +11,7 @@ import {
 import { BASE_PRICE, PIX_TTL_MS } from './velServices';
 import { GripIcon, SortableList, moveItem, useConfirm, type DragHandleProps } from './VelSortable';
 import { MAX_PROFESSIONAL_EXPERIENCES } from '../../shared/resumeLimits';
+import { noDashes } from '../../shared/velText';
 
 const MUTED = '#8a94a6';
 const WARN = '#b45309';
@@ -78,7 +79,7 @@ export function useStepMeta(v: VelFlow): StepMeta {
     case 'exp': return { ok: !!(exp?.jobTitle.trim() && exp?.company.trim()), ...sub('Cargo e empresa'), go: commit('exp') };
     case 'period': return {
       ok: periodValid && v.periodTab === 'start',
-      ...(per.current ? sub(`${fmtMonth(per.start)} – atual`) : v.periodTab === 'end' ? sub('Agora toque no mês em que saiu', BLUE) : sub(`${fmtMonth(per.start)} – ${fmtMonth(per.end)}`)),
+      ...(per.current ? sub(`${fmtMonth(per.start)} até hoje`) : v.periodTab === 'end' ? sub('Agora toque no mês em que saiu', BLUE) : sub(`${fmtMonth(per.start)} a ${fmtMonth(per.end)}`)),
       go: commit('period'),
     };
     case 'edu': return { ok: !!edu?.degree.trim(), ...sub(edu?.degree ? 'Instituição e ano são opcionais' : 'Escolha a sua formação'), go: commit('edu') };
@@ -426,7 +427,9 @@ function useExpanded(ids: string[], initial: string | null) {
   return [openId, setOpenId] as const;
 }
 
-const periodText = (exp: { startDate: string; endDate: string }) => [exp.startDate, exp.endDate].filter(Boolean).join(' – ');
+const periodText = (exp: { startDate: string; endDate: string }) => (exp.startDate && /^atual$/i.test(exp.endDate.trim())
+  ? `${exp.startDate} até hoje`
+  : [exp.startDate, exp.endDate].filter(Boolean).join(' a '));
 
 /** Campos de uma experiência (dentro do card aberto), com o "Escrever/Melhorar com IA". */
 function ExperienceFields({ v, exp, onEnter, onPeriod }: { v: VelFlow; exp: Experience; onEnter: (e: React.KeyboardEvent) => void; onPeriod: () => void }) {
@@ -451,7 +454,7 @@ function ExperienceFields({ v, exp, onEnter, onPeriod }: { v: VelFlow; exp: Expe
       const text = exp.description.trim()
         ? await enhanceText({ task: 'experience_description', text: exp.description, context })
         : await enhanceText({ task: 'generate_experience_description', text: '', context });
-      v.updateExperience(exp.id, { description: text.slice(0, CHAR_LIMITS.expDescription) });
+      v.updateExperience(exp.id, { description: noDashes(text).slice(0, CHAR_LIMITS.expDescription) });
     } catch {
       setFail('Não consegui escrever agora. Tente de novo em instantes.');
     } finally {

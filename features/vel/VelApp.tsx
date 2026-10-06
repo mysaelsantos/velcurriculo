@@ -7,7 +7,7 @@ import VelResumePreview from './VelResumePreview';
 import { ConfirmProvider } from './VelSortable';
 import GradualBlur from './GradualBlur';
 import { trackVisitor } from '../../services/tracker';
-import { FORM_STEPS, type ChatMessage } from './velModel';
+import { FORM_STEPS, type ChatAction, type ChatMessage } from './velModel';
 
 /**
  * Interface Vel — fluxo "Híbrido" do Claude Design ligado ao app real.
@@ -454,10 +454,14 @@ function VelScreen() {
                   {m.role === 'user'
                     ? <div style={{ alignSelf: 'flex-end', maxWidth: '78%', background: p2 ? '#fff' : '#f2f4f7', borderRadius: 22, padding: '10px 16px', fontSize: 15, lineHeight: 1.45 }}>{m.text}</div>
                     : <AsstText m={m} />}
-                  {m.action && (
-                    <button onClick={() => v.runAction(m.action)} className="vel-hover-blue vel-press" style={{ alignSelf: 'flex-start', height: 40, border: 'none', borderRadius: 999, background: '#eff6ff', color: BLUE, padding: '0 16px 0 12px', fontSize: 13.5, fontWeight: 500, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, transition: 'background .15s' }}>
-                      <EditIcon />{m.action.label}
-                    </button>
+                  {(m.action || m.extra) && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                      {[m.action, m.extra].filter((a): a is ChatAction => !!a).map(a => (
+                        <button key={a.label} onClick={() => v.runAction(a)} className="vel-hover-blue vel-press" style={{ height: 40, border: 'none', borderRadius: 999, background: '#eff6ff', color: BLUE, padding: '0 16px 0 12px', fontSize: 13.5, fontWeight: 500, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, transition: 'background .15s' }}>
+                          <EditIcon />{a.label}
+                        </button>
+                      ))}
+                    </div>
                   )}
                   {/* Sugestões da Vel: só na última resposta e com a conversa parada. */}
                   {m.role === 'asst' && !!m.suggestions?.length && i === flow.msgs.length - 1 && !v.typing && (
