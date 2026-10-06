@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
+import type { Experience } from '../../types';
 import type { VelFlow } from './useVelFlow';
 import { improveSummary } from './useVelFlow';
 import {
@@ -347,7 +348,7 @@ function RowActions({ handle, onRemove, removeTitle, removeMessage, tone = '#fff
   const btn: React.CSSProperties = { width: 30, height: 30, flex: 'none', border: 'none', borderRadius: '50%', background: tone, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0 };
   return (
     <span style={{ display: 'flex', gap: 6, flex: 'none' }}>
-      {handle && <button type="button" {...handle} style={{ ...btn, ...handle.style }}><GripIcon /></button>}
+      {handle && <button type="button" {...handle} onClick={e => e.stopPropagation()} style={{ ...btn, ...handle.style }}><GripIcon /></button>}
       <button
         type="button"
         aria-label="Remover"
@@ -391,14 +392,43 @@ function ItemList({ entries, current, onPick, onRemove, onReorder, noun }: {
 const linkBtn = (color = BLUE): React.CSSProperties => ({ height: 30, border: 'none', background: 'transparent', padding: '0 8px', fontSize: 12.5, fontWeight: 500, color, cursor: 'pointer' });
 
 /**
- * Experiências em lista, como em produção (até MAX_PROFESSIONAL_EXPERIENCES), editadas uma
- * de cada vez. Além de cargo e empresa: cidade e descrição das atividades, com o
- * "Escrever/Melhorar com IA" do formulário clássico.
+ * Card fechado com o resumo do item; tocar expande ali mesmo com os campos para editar.
+ * Padrão das listas da Vel (experiências e cursos): alça e "x" ficam no cabeçalho do card.
  */
-function StepExp({ v, meta, onEnter }: { v: VelFlow; meta: StepMeta; onEnter: (e: React.KeyboardEvent) => void }) {
-  const list = v.resume.experiences;
-  const idx = Math.min(v.flow.expIdx || 0, Math.max(0, list.length - 1));
-  const exp = list[idx];
+function ExpandableCard({ title, subtitle, expanded, onToggle, handle, onRemove, removeTitle, children }: {
+  title: string; subtitle: string; expanded: boolean; onToggle: () => void;
+  handle?: DragHandleProps; onRemove: () => void; removeTitle: string; children: React.ReactNode;
+}) {
+  return (
+    <div style={{ background: expanded ? '#fff' : '#f7f8fa', borderRadius: 20, boxShadow: expanded ? `0 0 0 2px ${BLUE}` : 'none', transition: 'background .2s, box-shadow .2s' }}>
+      <div role="button" tabIndex={0} aria-expanded={expanded} onClick={onToggle} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(); } }} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 56, padding: '8px 8px 8px 16px', cursor: 'pointer' }}>
+        <span style={{ flex: 1, minWidth: 0, ...col(2) }}>
+          <span style={{ fontSize: 14.5, fontWeight: 500, color: '#0f1729', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</span>
+          <span style={{ fontSize: 12, color: MUTED, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{subtitle}</span>
+        </span>
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#8a94a6" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ flex: 'none', transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform .25s' }} aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
+        <RowActions handle={handle} onRemove={onRemove} removeTitle={removeTitle} tone={expanded ? '#f2f4f7' : '#fff'} />
+      </div>
+      {expanded && <div style={{ ...col(10), padding: '0 12px 12px', animation: 'vin .25s ease both' }}>{children}</div>}
+    </div>
+  );
+}
+
+/** Abre o card do item novo quando a lista cresce; o resto segue o toque da pessoa. */
+function useExpanded(ids: string[], initial: string | null) {
+  const [openId, setOpenId] = useState<string | null>(initial);
+  const count = useRef(ids.length);
+  useEffect(() => {
+    if (ids.length > count.current) setOpenId(ids[ids.length - 1]);
+    count.current = ids.length;
+  }, [ids]);
+  return [openId, setOpenId] as const;
+}
+
+const periodText = (exp: { startDate: string; endDate: string }) => [exp.startDate, exp.endDate].filter(Boolean).join(' – ');
+
+/** Campos de uma experiência (dentro do card aberto), com o "Escrever/Melhorar com IA". */
+function ExperienceFields({ v, exp, onEnter, onPeriod }: { v: VelFlow; exp: Experience; onEnter: (e: React.KeyboardEvent) => void; onPeriod: () => void }) {
   const [busy, setBusy] = useState(false);
   const [fail, setFail] = useState<string | null>(null);
   const descRef = useRef<HTMLTextAreaElement>(null);
@@ -407,11 +437,11 @@ function StepExp({ v, meta, onEnter }: { v: VelFlow; meta: StepMeta; onEnter: (e
     if (!ta) return;
     ta.style.height = 'auto';
     ta.style.height = `${Math.min(ta.scrollHeight, 200)}px`;
-  }, [exp?.description]);
+  }, [exp.description]);
 
-  const hasContext = !!(exp?.jobTitle.trim() || exp?.company.trim());
+  const hasContext = !!(exp.jobTitle.trim() || exp.company.trim());
   const writeWithAi = async () => {
-    if (busy || !exp || !hasContext) return;
+    if (busy || !hasContext) return;
     setBusy(true);
     setFail(null);
     try {
@@ -428,27 +458,68 @@ function StepExp({ v, meta, onEnter }: { v: VelFlow; meta: StepMeta; onEnter: (e
     }
   };
 
-  const canAdd = list.length < MAX_PROFESSIONAL_EXPERIENCES && hasContext;
   return (
-    <div style={col(12)}>
-      <StepTitle title={idx === 0 ? 'Experiência mais recente' : `Experiência ${idx + 1}`} meta={meta} />
-      <ItemList noun="Experiência" entries={list.map(e => ({ id: e.id, label: [e.jobTitle, e.company].filter(Boolean).join(' · ') }))} current={idx} onPick={v.selectExperience} onRemove={v.removeExperience} onReorder={v.reorderExperiences} />
-      <input className="vel-input" value={exp?.jobTitle || ''} maxLength={CHAR_LIMITS.expJobTitle} onChange={e => v.patchExperience({ jobTitle: e.target.value })} onKeyDown={onEnter} placeholder="Cargo" style={inputStyle()} />
-      <input className="vel-input" value={exp?.company || ''} maxLength={CHAR_LIMITS.expCompany} onChange={e => v.patchExperience({ company: e.target.value })} onKeyDown={onEnter} placeholder="Empresa" style={inputStyle()} />
-      <input className="vel-input" value={exp?.location || ''} maxLength={CHAR_LIMITS.expLocation} onChange={e => v.patchExperience({ location: e.target.value })} placeholder="Cidade (opcional)" style={inputStyle()} />
+    <>
+      <input className="vel-input" value={exp.jobTitle} maxLength={CHAR_LIMITS.expJobTitle} onChange={e => v.patchExperience({ jobTitle: e.target.value })} onKeyDown={onEnter} placeholder="Cargo" style={inputStyle(48)} />
+      <input className="vel-input" value={exp.company} maxLength={CHAR_LIMITS.expCompany} onChange={e => v.patchExperience({ company: e.target.value })} onKeyDown={onEnter} placeholder="Empresa" style={inputStyle(48)} />
+      <input className="vel-input" value={exp.location} maxLength={CHAR_LIMITS.expLocation} onChange={e => v.patchExperience({ location: e.target.value })} placeholder="Cidade (opcional)" style={inputStyle(48)} />
+      <button onClick={onPeriod} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, height: 48, border: 'none', borderRadius: 999, background: '#f5f7fa', padding: '0 8px 0 20px', cursor: 'pointer', textAlign: 'left' }}>
+        <span style={{ fontSize: 14, color: exp.startDate ? '#0f1729' : MUTED }}>{periodText(exp) || 'Período'}</span>
+        <span style={{ height: 34, borderRadius: 999, background: '#fff', color: BLUE, padding: '0 12px', fontSize: 12.5, fontWeight: 500, display: 'flex', alignItems: 'center' }}>{exp.startDate ? 'Alterar' : 'Escolher'}</span>
+      </button>
       <div style={{ background: '#f5f7fa', borderRadius: 22, ...col(0) }}>
-        <textarea ref={descRef} value={exp?.description || ''} maxLength={CHAR_LIMITS.expDescription} onChange={e => v.patchExperience({ description: e.target.value })} placeholder="O que você fazia lá? (opcional)" style={{ width: '100%', minHeight: 72, maxHeight: 200, border: 'none', outline: 'none', background: 'transparent', padding: '14px 18px 4px', fontSize: 14, lineHeight: 1.5, color: '#0f1729', resize: 'none', boxSizing: 'border-box', display: 'block', opacity: busy ? 0.4 : 1 }} />
+        <textarea ref={descRef} value={exp.description} maxLength={CHAR_LIMITS.expDescription} onChange={e => v.patchExperience({ description: e.target.value })} placeholder="O que você fazia lá? (opcional)" style={{ width: '100%', minHeight: 72, maxHeight: 200, border: 'none', outline: 'none', background: 'transparent', padding: '14px 18px 4px', fontSize: 14, lineHeight: 1.5, color: '#0f1729', resize: 'none', boxSizing: 'border-box', display: 'block', opacity: busy ? 0.4 : 1 }} />
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 8px 8px 18px' }}>
-          <span style={{ fontSize: 11.5, color: fail ? ERR : MUTED }}>{fail || `${(exp?.description || '').length}/${CHAR_LIMITS.expDescription}`}</span>
+          <span style={{ fontSize: 11.5, color: fail ? ERR : MUTED }}>{fail || `${exp.description.length}/${CHAR_LIMITS.expDescription}`}</span>
           <button onClick={writeWithAi} style={{ height: 32, border: 'none', borderRadius: 999, padding: '0 12px 0 10px', fontSize: 12.5, fontWeight: 500, background: '#fff', color: BLUE, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, opacity: hasContext ? 1 : 0.4 }}>
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke={BLUE} strokeWidth="1.8" strokeLinejoin="round"><path d="M8 2.5l1.4 4.1 4.1 1.4-4.1 1.4L8 13.5l-1.4-4.1L2.5 8l4.1-1.4z" /></svg>
-            {busy ? 'Escrevendo…' : exp?.description.trim() ? 'Melhorar com IA' : 'Escrever com IA'}
+            {busy ? 'Escrevendo…' : exp.description.trim() ? 'Melhorar com IA' : 'Escrever com IA'}
           </button>
         </div>
       </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-        {canAdd ? <button onClick={v.addExperience} style={linkBtn()}>+ Outra experiência</button> : <span />}
-      </div>
+    </>
+  );
+}
+
+/**
+ * Experiências (até MAX_PROFESSIONAL_EXPERIENCES): cada uma é um card com cargo, empresa e
+ * período; tocar abre os campos dela. A ordem dos cards é a ordem do currículo.
+ */
+function StepExp({ v, meta, onEnter }: { v: VelFlow; meta: StepMeta; onEnter: (e: React.KeyboardEvent) => void }) {
+  const list = v.resume.experiences;
+  const idx = Math.min(v.flow.expIdx || 0, Math.max(0, list.length - 1));
+  const ids = useMemo(() => list.map(e => e.id), [list]);
+  const [openId, setOpenId] = useExpanded(ids, list[idx]?.id ?? null);
+  const current = list[idx];
+  const canAdd = !list.length || (list.length < MAX_PROFESSIONAL_EXPERIENCES && !!(current?.jobTitle.trim() || current?.company.trim()));
+
+  return (
+    <div style={col(12)}>
+      <StepTitle title={list.length > 1 ? 'Suas experiências' : 'Experiência mais recente'} meta={meta} />
+      {list.length > 1 && <span style={{ fontSize: 12, color: MUTED, textAlign: 'center', marginTop: -6 }}>A mais recente primeiro · segure um card para mudar a ordem</span>}
+      <SortableList
+        items={list}
+        getKey={e => e.id}
+        onReorder={v.reorderExperiences}
+        render={(exp, i, { handle }) => (
+          <ExpandableCard
+            title={exp.jobTitle || `Experiência ${i + 1}`}
+            subtitle={[exp.company, periodText(exp)].filter(Boolean).join(' · ') || 'Toque para preencher'}
+            expanded={openId === exp.id}
+            onToggle={() => {
+              if (openId === exp.id) { setOpenId(null); return; }
+              v.selectExperience(i);
+              setOpenId(exp.id);
+            }}
+            handle={list.length > 1 ? handle : undefined}
+            onRemove={() => v.removeExperience(i)}
+            removeTitle={`Excluir ${[exp.jobTitle, exp.company].filter(Boolean).join(' · ') || 'esta experiência'}?`}
+          >
+            <ExperienceFields v={v} exp={exp} onEnter={onEnter} onPeriod={() => { v.selectExperience(i); v.setFlow(f => ({ ...f, step: 'period', dir: 1 })); }} />
+          </ExpandableCard>
+        )}
+      />
+      {canAdd && <button onClick={v.addExperience} style={{ ...linkBtn(), alignSelf: 'flex-start' }}>{list.length ? '+ Outra experiência' : '+ Adicionar experiência'}</button>}
     </div>
   );
 }
@@ -554,7 +625,9 @@ function StepCourses({ v, meta }: { v: VelFlow; meta: StepMeta }) {
     setCourses(list => [...list, { id: createId(), name: t, institution: '', completionDate: '' }]);
     setName('');
   };
-  const small: React.CSSProperties = { flex: 1, minWidth: 0, height: 38, border: 'none', outline: 'none', background: '#fff', borderRadius: 999, padding: '0 14px', fontSize: 13, color: '#0f1729' };
+  const ids = useMemo(() => courses.map(c => c.id), [courses]);
+  const [openId, setOpenId] = useExpanded(ids, null);
+  const patch = (id: string, change: Partial<(typeof courses)[number]>) => setCourses(list => list.map(x => (x.id === id ? { ...x, ...change } : x)));
   return (
     <div style={col(12)}>
       <StepTitle title="Fez algum curso?" meta={meta} />
@@ -563,16 +636,19 @@ function StepCourses({ v, meta }: { v: VelFlow; meta: StepMeta }) {
         getKey={c => c.id}
         onReorder={(from, to) => setCourses(list => moveItem(list, from, to))}
         render={(c, _i, { handle }) => (
-          <div style={{ ...col(6), background: '#f7f8fa', borderRadius: 20, padding: '10px 10px 10px 16px', animation: 'vin .3s ease both' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <span style={{ fontSize: 14, fontWeight: 500, color: '#0f1729' }}>{c.name}</span>
-              <RowActions handle={courses.length > 1 ? handle : undefined} onRemove={() => setCourses(list => list.filter(x => x.id !== c.id))} removeTitle={`Excluir o curso ${c.name}?`} />
-            </div>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <input value={c.institution} maxLength={CHAR_LIMITS.courseInstitution} onChange={e => setCourses(list => list.map(x => (x.id === c.id ? { ...x, institution: e.target.value } : x)))} placeholder="Instituição" style={small} />
-              <input type="tel" inputMode="numeric" value={c.completionDate} onChange={e => setCourses(list => list.map(x => (x.id === c.id ? { ...x, completionDate: e.target.value.replace(/\D/g, '').slice(0, 4) } : x)))} placeholder="Ano" style={{ ...small, flex: '0 0 72px' }} />
-            </div>
-          </div>
+          <ExpandableCard
+            title={c.name || 'Curso sem nome'}
+            subtitle={[c.institution, c.completionDate].filter(Boolean).join(' · ') || 'Toque para incluir instituição e ano'}
+            expanded={openId === c.id}
+            onToggle={() => setOpenId(openId === c.id ? null : c.id)}
+            handle={courses.length > 1 ? handle : undefined}
+            onRemove={() => setCourses(list => list.filter(x => x.id !== c.id))}
+            removeTitle={`Excluir o curso ${c.name}?`}
+          >
+            <input className="vel-input" value={c.name} maxLength={CHAR_LIMITS.courseName} onChange={e => patch(c.id, { name: e.target.value })} placeholder="Nome do curso" style={inputStyle(48)} />
+            <input className="vel-input" value={c.institution} maxLength={CHAR_LIMITS.courseInstitution} onChange={e => patch(c.id, { institution: e.target.value })} placeholder="Instituição (opcional)" style={inputStyle(48)} />
+            <input className="vel-input" type="tel" inputMode="numeric" value={c.completionDate} onChange={e => patch(c.id, { completionDate: e.target.value.replace(/\D/g, '').slice(0, 4) })} placeholder="Ano de conclusão (opcional)" style={inputStyle(48)} />
+          </ExpandableCard>
         )}
       />
       <div style={{ display: 'flex', gap: 8, background: '#f5f7fa', borderRadius: 999, padding: '4px 4px 4px 18px', alignItems: 'center' }}>
