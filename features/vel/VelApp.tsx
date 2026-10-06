@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import './vel.css';
 import { useVelFlow, type VelFlow } from './useVelFlow';
 import { StepBody, StepList, useStepMeta } from './VelSteps';
@@ -16,7 +16,10 @@ import { FORM_STEPS, type ChatMessage } from './velModel';
  * currículo (motor Canva, sem alterações).
  */
 
-const COLL = 76;
+/** Altura da barra de texto com uma linha; a barra cresce com o texto até TEXT_MAX. */
+const BAR_MIN = 56;
+/** Altura máxima do campo de texto (≈5 linhas); daí em diante ele rola por dentro. */
+const TEXT_MAX = 130;
 /** Espaço que o botão principal ocupa no rodapé do painel (botão + respiro), reservado no fim do conteúdo. */
 const CTA_SPACE = 86;
 /** Quanto da faixa de blur (6rem) fica escondido atrás do painel — o resto aparece acima. */
@@ -233,6 +236,19 @@ function VelScreen() {
   const [drag, setDrag] = useState<{ on: boolean; dy: number }>({ on: false, dy: 0 });
   const dragRef = useRef<{ y0: number; moved: boolean }>({ y0: 0, moved: false });
   const [input, setInput] = useState('');
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const [barH, setBarH] = useState(BAR_MIN);
+  // Campo de texto que cresce enquanto a pessoa digita; o painel recolhido cresce junto.
+  useLayoutEffect(() => {
+    const ta = textRef.current;
+    if (!ta) return;
+    ta.style.height = 'auto';
+    const next = Math.min(ta.scrollHeight, TEXT_MAX);
+    ta.style.height = `${next}px`;
+    ta.style.overflowY = ta.scrollHeight > TEXT_MAX ? 'auto' : 'hidden';
+    setBarH(Math.max(BAR_MIN, next + 14));
+  }, [input]);
+  const barGesture = useRef<{ x: number; y: number; id: number } | null>(null);
 
   useEffect(() => { void trackVisitor(); }, []);
 
@@ -310,9 +326,11 @@ function VelScreen() {
    */
   const cap = Math.max(240, rootH - (p2 ? 132 : 84));
   const full = 20 + Math.min(modalH, cap);
-  const base = flow.open ? full : COLL;
-  const h = drag.on ? Math.max(COLL, Math.min(full, base - drag.dy)) : base;
-  const p = full > COLL ? (h - COLL) / (full - COLL) : 0;
+  /** Altura do painel recolhido: alça + barra de texto (que cresce com o texto). */
+  const coll = 20 + barH;
+  const base = flow.open ? full : coll;
+  const h = drag.on ? Math.max(coll, Math.min(full, base - drag.dy)) : base;
+  const p = full > coll ? (h - coll) / (full - coll) : 0;
   const ease = 'cubic-bezier(.32,.72,0,1)';
   const padT = p2 ? 140 : 90;
   const padB = h + 24;
@@ -331,7 +349,8 @@ function VelScreen() {
 
   const onDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
     dragRef.current = { y0: e.clientY, moved: false };
-    e.currentTarget.setPointerCapture(e.pointerId);
+    // Um toque muito rápido pode já ter soltado: a captura falha, mas o gesto continua valendo.
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     if (!flow.open) v.setFlow(f => ({ ...f, list: false, edit: false, step: v.pending()[0] || f.step }));
     setDrag({ on: true, dy: 0 });
   };
@@ -341,6 +360,33 @@ function VelScreen() {
     if (Math.abs(dy) > 4) dragRef.current.moved = true;
     setDrag({ on: true, dy });
   };
+  /*
+   * Deslizar a barra de texto para cima abre o painel, em qualquer ponto dela. Só vira
+   * arrasto depois de o dedo subir 12px na vertical — um toque no campo, no botão de etapas
+   * ou no de enviar continua sendo toque.
+   */
+  const onBarPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (flow.open) return;
+    barGesture.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+  };
+  const onBarPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const g = barGesture.current;
+    if (drag.on) { onDragMove(e); return; }
+    if (!g || g.id !== e.pointerId) return;
+    const dy = e.clientY - g.y, dx = e.clientX - g.x;
+    if (dy < -12 && Math.abs(dy) > Math.abs(dx)) {
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      dragRef.current = { y0: g.y, moved: true };
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      v.setFlow(f => ({ ...f, list: false, edit: false, step: v.pending()[0] || f.step }));
+      setDrag({ on: true, dy });
+    }
+  };
+  const onBarPointerUp = () => {
+    barGesture.current = null;
+    if (drag.on) onDragEnd();
+  };
+
   const onDragEnd = () => {
     if (!drag.on) return;
     let open = flow.open;
@@ -457,8 +503,9 @@ function VelScreen() {
               A faixa de 6rem fica deslocada para baixo (BLUR_UNDER px escondidos atrás do
               painel), então só ~40px aparecem acima dele.
             */}
-            <div aria-hidden="true" style={{ position: 'absolute', left: -12, right: -12, bottom: `calc(100% - ${BLUR_UNDER}px)`, height: '6rem', zIndex: 0, pointerEvents: 'none', opacity: v.intro ? 0 : 1 }}>
-              <GradualBlur target="parent" position="bottom" height="6rem" strength={2} divCount={5} curve="bezier" exponential={true} opacity={1} />
+            <div aria-hidden="true" className={`vel-dock-blur${drag.on ? ' is-dragging' : ''}`} style={{ position: 'absolute', left: -12, right: -12, bottom: `calc(100% - ${BLUR_UNDER}px)`, height: '6rem', zIndex: 0, pointerEvents: 'none', opacity: v.intro ? 0 : 1 }}>
+              {/* Opacidade = quanto o painel está aberto: some ao recolher, sem diminuir a intensidade. */}
+              <GradualBlur target="parent" position="bottom" height="6rem" strength={2} divCount={5} curve="bezier" exponential={true} opacity={p} />
             </div>
             {/*
               Continuação atrás do painel inteiro: a faixa acima termina logo abaixo da borda do
@@ -466,7 +513,7 @@ function VelScreen() {
               cobre do fim da faixa até o rodapé com a intensidade da camada mais forte do blur
               (2rem), entrando em degradê por baixo da faixa — o efeito do topo não muda.
             */}
-            <div aria-hidden="true" style={{ position: 'absolute', left: -12, right: -12, top: BLUR_UNDER - BLUR_BLEND, bottom: -60, zIndex: 0, pointerEvents: 'none', opacity: v.intro ? 0 : 1, backdropFilter: 'blur(2rem)', WebkitBackdropFilter: 'blur(2rem)', WebkitMaskImage: `linear-gradient(to bottom, transparent 0, #000 ${BLUR_BLEND}px)`, maskImage: `linear-gradient(to bottom, transparent 0, #000 ${BLUR_BLEND}px)` }} />
+            <div aria-hidden="true" style={{ position: 'absolute', left: -12, right: -12, top: BLUR_UNDER - BLUR_BLEND, bottom: -60, zIndex: 0, pointerEvents: 'none', opacity: v.intro ? 0 : p, transition: drag.on ? 'none' : `opacity .5s ${ease}`, backdropFilter: 'blur(2rem)', WebkitBackdropFilter: 'blur(2rem)', WebkitMaskImage: `linear-gradient(to bottom, transparent 0, #000 ${BLUR_BLEND}px)`, maskImage: `linear-gradient(to bottom, transparent 0, #000 ${BLUR_BLEND}px)` }} />
             <div style={{ position: 'relative', zIndex: 1, background: '#fff', borderRadius: 28, boxShadow: '0 0 0 1px #e6e9ee,0 10px 30px rgba(15,23,41,.10)', overflow: 'hidden', height: h, transition: drag.on ? 'none' : `height .5s ${ease}` }}>
               <div onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragEnd} style={{ height: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', touchAction: 'none', userSelect: 'none', cursor: 'grab' }}>
                 <div style={{ width: 36, height: 4, borderRadius: 2, background: drag.on ? '#aab3c2' : '#d5dae2', transition: 'background .2s' }} />
@@ -497,7 +544,7 @@ function VelScreen() {
                 </div>
 
                 {/* Barra recolhida: etapas + mensagem */}
-                <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 56, boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: 6, padding: '0 6px 6px', opacity: Math.max(0, 1 - p * 2.5), pointerEvents: flow.open ? 'none' : 'auto', transition: drag.on ? 'none' : 'opacity .35s ease' }}>
+                <div onPointerDown={onBarPointerDown} onPointerMove={onBarPointerMove} onPointerUp={onBarPointerUp} onPointerCancel={onBarPointerUp} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: barH, boxSizing: 'border-box', display: 'flex', alignItems: 'flex-end', gap: 6, padding: '0 6px 8px', touchAction: 'none', opacity: Math.max(0, 1 - p * 2.5), pointerEvents: flow.open ? 'none' : 'auto', transition: drag.on ? 'none' : 'opacity .35s ease' }}>
                   <button aria-label="Etapas" onClick={() => v.setFlow(f => ({ ...f, open: true, list: true, edit: false }))} className="vel-hover-gray" style={{ position: 'relative', width: 40, height: 40, flex: 'none', border: 'none', background: 'transparent', borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <svg width="36" height="36" viewBox="0 0 36 36" style={{ position: 'absolute', inset: 2, transform: 'rotate(-90deg)' }}>
                       <circle cx="18" cy="18" r="16" fill="none" stroke="#e6e9ee" strokeWidth="2.5" />
@@ -506,8 +553,9 @@ function VelScreen() {
                     <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="#0f1729" strokeWidth="2" strokeLinecap="round" style={{ position: 'relative' }}><path d="M3.5 7h13M3.5 13h8" /></svg>
                   </button>
                   <div style={{ position: 'relative', flex: 1, minWidth: 0, display: 'flex' }}>
-                    <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') send(); }} aria-label={ph.text} style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', fontSize: 16, padding: '10px 2px', background: 'transparent', color: '#0f1729', position: 'relative', zIndex: 1 }} />
-                    <span aria-hidden="true" style={{ position: 'absolute', left: 2, right: 0, top: '50%', fontSize: 15, color: '#8a94a6', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', pointerEvents: 'none', opacity: input ? 0 : ph.visible ? 1 : 0, transform: `translateY(-50%) translateY(${ph.visible ? 0 : -6}px)`, transition: 'opacity 1s ease, transform 1s cubic-bezier(.4,0,.2,1)' }}>{ph.text}</span>
+                    {/* Cresce com o texto (até ~5 linhas). Enter envia; Shift+Enter quebra a linha. */}
+                    <textarea ref={textRef} rows={1} value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} aria-label={ph.text} style={{ flex: 1, minWidth: 0, height: 42, border: 'none', outline: 'none', resize: 'none', fontSize: 16, lineHeight: '22px', padding: '10px 2px', background: 'transparent', color: '#0f1729', position: 'relative', zIndex: 1, boxSizing: 'border-box', display: 'block', overflowY: 'hidden', fontFamily: 'inherit' }} />
+                    <span aria-hidden="true" style={{ position: 'absolute', left: 2, right: 0, top: 10, lineHeight: '22px', fontSize: 15, color: '#8a94a6', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', pointerEvents: 'none', opacity: input ? 0 : ph.visible ? 1 : 0, transform: `translateY(${ph.visible ? 0 : -6}px)`, transition: 'opacity 1s ease, transform 1s cubic-bezier(.4,0,.2,1)' }}>{ph.text}</span>
                   </div>
                   <button aria-label="Enviar" onClick={send} className="vel-press" style={{ width: 40, height: 40, flex: 'none', border: 'none', background: input.trim() ? BLUE : '#c9d0da', borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'background .2s' }}>
                     <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 14V4M4.5 8.5L9 4l4.5 4.5" /></svg>
