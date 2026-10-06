@@ -42,6 +42,8 @@
     "test:canva:fuzz": "tsx scripts/canva-layout-fuzz.ts",
     "test:security": "tsx scripts/security-smoke.ts",
     "test:admin-auth": "tsx scripts/admin-auth-tests.ts",
+    "test:canva:server": "tsx scripts/canva-server-tests.ts",
+    "test:canva:routes": "tsx scripts/canva-routes-tests.ts",
     "db:apply:supabase": "tsx scripts/apply-supabase-schema.ts"
   },
   "dependencies": {
@@ -50,6 +52,7 @@
     "@fontsource/inter": "^5.2.8",
     "@fontsource/lato": "^5.2.7",
     "@fontsource/poppins": "^5.2.7",
+    "@resvg/resvg-wasm": "^2.6.2",
     "@supabase/supabase-js": "^2.46.1",
     "@tanstack/react-query": "^5.100.14",
     "clsx": "^2.1.1",

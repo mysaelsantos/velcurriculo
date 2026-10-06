@@ -71,13 +71,19 @@ export interface PageData extends Partial<ResumeData> {
   qrCodeOffsets?: Record<string, number>;
 }
 
-export type PdfEngine = 'legacy' | 'new';
+/** 'canva': o motor do site desenhado no servidor (server/canva) - usado pelo bot do WhatsApp. */
+export type PdfEngine = 'legacy' | 'new' | 'canva';
+
+/** Formatos que o motor Canva gera no servidor. */
+export type CanvaFileFormat = 'pdf' | 'png' | 'docx';
 export type ResumeRenderEngine = 'legacy' | 'pdfmake' | 'canva';
 export type PdfRenderSource = 'preview' | 'download' | 'admin' | 'fixture';
 export type PaymentProduct = 'pdf' | 'pdf_plus_site';
 
 export interface PdfRenderRequest {
   resume: ResumeData;
+  /** Render pago pelo motor Canva: quais arquivos gerar (num unico resgate do renderToken). */
+  formats?: CanvaFileFormat[];
   options?: {
     engine?: PdfEngine;
     includeDiagnostics?: boolean;

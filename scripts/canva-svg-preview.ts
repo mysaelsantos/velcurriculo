@@ -1,27 +1,17 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import {
-  buildCanvasDocument,
-  hydrateCanvasDocumentAssets,
-  type CanvasDocument,
-  type CanvasNode,
-  type CanvasTextNode,
-} from '../services/canvaDocument.js';
-import { A4_HEIGHT_PX, A4_WIDTH_PX } from '../shared/a4.js';
 import type { ResumeData } from '../types.js';
+import { buildCanvaModel } from '../server/canva/canvaFiles.js';
+import { loadDocumentPhotos, pageSvg } from '../server/canva/svgRender.js';
 
 /**
- * Renderiza o modelo do motor Canva em SVG, sem navegador.
+ * Renderiza o modelo do motor Canva em SVG, sem navegador (galeria/inspecao a olho nu).
  *
- * O modelo ja carrega a geometria final (posicao, largura e as linhas de texto ja quebradas),
- * entao o SVG reproduz o que o Konva desenharia. Serve para inspecionar o layout a olho nu.
+ * Desde 06/10/2026 e um invólucro de server/canva/svgRender.ts - o MESMO desenho que o
+ * servidor rasteriza para o bot do WhatsApp. Antes havia aqui uma copia propria com tres
+ * diferencas em relacao ao Konva (linha de base estimada, traco de icone afinado, espacos
+ * colapsados); manter duas versoes deixaria a galeria mostrar algo que ninguem recebe.
  */
-
-const escapar = (valor: string) => valor
-  .replace(/&/g, '&amp;')
-  .replace(/</g, '&lt;')
-  .replace(/>/g, '&gt;')
-  .replace(/"/g, '&quot;');
 
 const fonteEmbutida = (arquivo: string) => readFileSync(resolve('public', 'fonts', 'docx', arquivo)).toString('base64');
 
@@ -34,133 +24,18 @@ const FACES = [
   { family: 'Lato', weight: 700, arquivo: 'Lato-Bold.ttf' },
 ];
 
+/** @font-face para quem abre o SVG num navegador (o resvg recebe as fontes direto). */
 export const cssDasFontes = () => FACES.map(face => (
   `@font-face{font-family:'${face.family}';font-weight:${face.weight};font-style:normal;`
   + `src:url(data:font/ttf;base64,${fonteEmbutida(face.arquivo)}) format('truetype');}`
 )).join('\n');
 
-const ancoraDe = (align: string) => (align === 'right' ? 'end' : align === 'center' ? 'middle' : 'start');
-
-const xDaLinha = (node: CanvasTextNode, x: number) => {
-  if (node.align === 'right') return x + node.width;
-  if (node.align === 'center') return x + node.width / 2;
-  return x;
-};
-
-// A galeria nao estica linha justificada, porque o export tambem nao estica. O motor
-// entrega o texto ja quebrado, e o Konva so distribui espaco extra em linha que NAO
-// termina paragrafo (`lastInParagraph`) — como cada linha chega separada por \n, todas
-// terminam paragrafo e o justify vira no-op no PNG/PDF baixado. O pdfmake do servidor
-// nunca pede justificado. Esticar aqui faria a galeria mostrar algo que nenhum arquivo
-// entregue ao usuario tem.
-const textoSvg = (node: CanvasTextNode, x: number, y: number) => {
-  const linhas = node.layout?.lines?.length ? node.layout.lines : String(node.text || '').split('\n');
-  const alturaLinha = node.fontSize * node.lineHeight;
-  // O Konva alinha a primeira linha pelo topo da caixa; a baseline fica ~0,8em abaixo.
-  const baseInicial = y + alturaLinha * 0.5 + node.fontSize * 0.35;
-  const espacamento = node.letterSpacing ? ` letter-spacing="${node.letterSpacing}"` : '';
-
-  return linhas.map((linha, indice) => {
-    if (!linha) return '';
-    return `<text x="${xDaLinha(node, x).toFixed(2)}" y="${(baseInicial + indice * alturaLinha).toFixed(2)}"`
-      + ` font-family="${node.fontFamily}" font-size="${node.fontSize}" font-weight="${node.fontWeight}"`
-      + ` fill="${node.fill}" text-anchor="${ancoraDe(node.align)}"${espacamento}`
-      + `>${escapar(linha)}</text>`;
-  }).join('');
-};
-
-const imagemDataUrl = (src: string) => {
-  if (src.startsWith('data:')) return src;
-  const limpo = src.replace(/^\//, '');
-  try {
-    const bytes = readFileSync(resolve(limpo.startsWith('public/') ? limpo : resolve('public', limpo)));
-    const tipo = limpo.endsWith('.png') ? 'image/png' : 'image/jpeg';
-    return `data:${tipo};base64,${bytes.toString('base64')}`;
-  } catch {
-    try {
-      return `data:image/png;base64,${readFileSync(resolve(limpo)).toString('base64')}`;
-    } catch {
-      return '';
-    }
-  }
-};
-
-let contadorDeClip = 0;
-
-const nodeSvg = (node: CanvasNode, ox: number, oy: number): string => {
-  if (node.visible === false) return '';
-  const x = ox + node.x;
-  const y = oy + node.y;
-
-  if (node.type === 'group') return node.children.map(filho => nodeSvg(filho, x, y)).join('');
-
-  if (node.type === 'rect') {
-    const traco = node.stroke ? ` stroke="${node.stroke}" stroke-width="${node.strokeWidth || 1}"` : '';
-    return `<rect x="${x}" y="${y}" width="${node.width}" height="${node.height}" fill="${node.fill}"`
-      + `${node.cornerRadius ? ` rx="${node.cornerRadius}"` : ''}${traco}/>`;
-  }
-
-  if (node.type === 'line') {
-    return `<line x1="${x}" y1="${y}" x2="${x + node.width}" y2="${y}" stroke="${node.stroke}" stroke-width="${node.strokeWidth}"/>`;
-  }
-
-  if (node.type === 'text') return textoSvg(node, x, y);
-
-  if (node.type === 'icon') {
-    const [vx, vy, vw, vh] = node.viewBox;
-    const escala = node.width / vw;
-    return `<g transform="translate(${x} ${y}) scale(${escala}) translate(${-vx} ${-vy})" fill="${node.fill || 'none'}"`
-      + ` stroke="${node.stroke}" stroke-width="${node.strokeWidth}" stroke-linecap="round" stroke-linejoin="round">`
-      + node.paths.map(d => `<path d="${d}"/>`).join('')
-      + `</g>`;
-  }
-
-  if (node.type === 'image') {
-    const href = imagemDataUrl(node.src);
-    const borda = node.borderWidth || 0;
-    const idClip = `clip${contadorDeClip += 1}`;
-    const raio = Math.min(node.width, node.height) / 2;
-    if (!href) {
-      return `<circle cx="${x + node.width / 2}" cy="${y + node.height / 2}" r="${raio}" fill="${node.fallbackFill || '#dbeafe'}"/>`;
-    }
-    return `<defs><clipPath id="${idClip}"><circle cx="${x + node.width / 2}" cy="${y + node.height / 2}" r="${raio - borda}"/></clipPath></defs>`
-      + `<image x="${x + borda}" y="${y + borda}" width="${node.width - borda * 2}" height="${node.height - borda * 2}"`
-      + ` href="${href}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${idClip})"/>`
-      + (borda ? `<circle cx="${x + node.width / 2}" cy="${y + node.height / 2}" r="${raio - borda / 2}" fill="none" stroke="${node.borderColor}" stroke-width="${borda}"/>` : '');
-  }
-
-  if (node.type === 'qrGroup') {
-    const m = node.metrics;
-    const partes = [
-      `<rect x="${x}" y="${y}" width="${node.width}" height="${node.height}" rx="${m.radius}" fill="#ffffff" stroke="${m.borderColor}" stroke-width="1"/>`,
-    ];
-    node.items.forEach((item, indice) => {
-      const itemX = x + m.padding + indice * (m.qrSize + m.gap);
-      const iconeY = y + m.padding;
-      const qrY = iconeY + m.itemIconSize + m.iconToQrGap;
-      const icone = imagemDataUrl(item.iconSrc);
-      if (icone) partes.push(`<image x="${itemX + (m.qrSize - m.itemIconSize) / 2}" y="${iconeY}" width="${m.itemIconSize}" height="${m.itemIconSize}" href="${icone}"/>`);
-      if (item.qrDataUrl) partes.push(`<image x="${itemX}" y="${qrY}" width="${m.qrSize}" height="${m.qrSize}" href="${item.qrDataUrl}" image-rendering="pixelated"/>`);
-    });
-    return partes.join('');
-  }
-
-  return '';
-};
-
-export const paginaSvg = (documentModel: CanvasDocument, indice: number) => {
-  const page = documentModel.pages[indice];
-  return `<svg viewBox="0 0 ${A4_WIDTH_PX} ${A4_HEIGHT_PX}" xmlns="http://www.w3.org/2000/svg" role="img">`
-    + `<rect width="${A4_WIDTH_PX}" height="${A4_HEIGHT_PX}" fill="#ffffff"/>`
-    + page.nodes.map(node => nodeSvg(node, 0, 0)).join('')
-    + `</svg>`;
-};
-
 export const renderizarResumo = async (resume: ResumeData) => {
-  const documentModel = await hydrateCanvasDocumentAssets(buildCanvasDocument(resume));
+  const documentModel = await buildCanvaModel(resume);
+  const fotos = await loadDocumentPhotos(documentModel);
   return {
     documentModel,
-    paginas: documentModel.pages.map((_, indice) => paginaSvg(documentModel, indice)),
+    paginas: documentModel.pages.map((_, indice) => pageSvg(documentModel, indice, fotos)),
   };
 };
 

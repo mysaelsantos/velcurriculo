@@ -37,6 +37,6 @@ export function resumeFileSlug(name: unknown): string {
   return slug || 'profissional';
 }
 
-export function resumeFileName(name: unknown, extension: 'pdf' | 'docx'): string {
+export function resumeFileName(name: unknown, extension: 'pdf' | 'docx' | 'png'): string {
   return `curriculo-${resumeFileSlug(name)}.${extension}`;
 }

@@ -10,6 +10,68 @@ function storagePathFor(result: PdfRenderResult, resume: ResumeData) {
   return `${day}/${email}/${id}-${result.fileName}`;
 }
 
+export type StoredCanvaFile = {
+  format: 'pdf' | 'png' | 'docx';
+  fileName: string;
+  contentType: string;
+  byteLength: number;
+  storagePath: string;
+  page?: number;
+};
+
+/**
+ * Guarda os arquivos do motor Canva (PDF, PNG e Word do bot do WhatsApp) no bucket privado.
+ * So o PDF entra em `pdf_renders` (a aba "PDFs gerados" do admin), com source 'canva'.
+ * Sempre exige o storage: e o caminho do arquivo que o bot manda ao cliente.
+ */
+export async function persistCanvaFiles(
+  files: Array<{ format: 'pdf' | 'png' | 'docx'; fileName: string; contentType: string; bytes: Buffer; page?: number }>,
+  resume: ResumeData,
+  meta: { template: string; pageCount: number },
+): Promise<StoredCanvaFile[]> {
+  if (!hasSupabaseServerConfig()) throw new Error('Supabase storage is not configured.');
+  const supabase = getSupabaseServerClient();
+  const day = new Date().toISOString().slice(0, 10);
+  const email = resume.personalInfo?.email?.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'anonymous';
+  const batch = crypto.randomUUID();
+  const stored: StoredCanvaFile[] = [];
+
+  for (const file of files) {
+    const path = `${day}/${email}/${batch}-${file.fileName}`;
+    const upload = await supabase.storage.from(PDF_BUCKET).upload(path, file.bytes, {
+      contentType: file.contentType,
+      upsert: false,
+    });
+    if (upload.error) throw upload.error;
+    stored.push({
+      format: file.format,
+      fileName: file.fileName,
+      contentType: file.contentType,
+      byteLength: file.bytes.byteLength,
+      storagePath: path,
+      ...(file.page ? { page: file.page } : {}),
+    });
+
+    if (file.format === 'pdf') {
+      const insert = await supabase.from('pdf_renders').insert({
+        storage_path: path,
+        file_name: file.fileName,
+        byte_length: file.bytes.byteLength,
+        page_count: meta.pageCount,
+        template: meta.template,
+        source: 'canva',
+        customer_email: resume.personalInfo?.email || null,
+        customer_name: resume.personalInfo?.name || null,
+        diagnostics: { engine: 'canva', formats: files.map(item => item.format) },
+      });
+      // O registro no admin e informativo: falhar nele nao pode impedir a entrega ao cliente.
+      if (insert.error) console.warn('[persistCanvaFiles] pdf_renders:', insert.error.message);
+    }
+  }
+
+  return stored;
+}
+
 export async function persistPdfRender(
   result: PdfRenderResult,
   resume: ResumeData,

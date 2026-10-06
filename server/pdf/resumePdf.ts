@@ -323,6 +323,17 @@ async function parseDataImage(src: string, diagnostics: PdfRenderDiagnostics): P
   return normalizeProfileImageBuffer(Buffer.from(match[2].replace(/\s+/g, ''), 'base64'), diagnostics, 'data-url');
 }
 
+/**
+ * A MESMA politica de imagem do PDF (URL externa bloqueada contra SSRF, so arquivos de public/,
+ * limite de tamanho, normalizacao pelo sharp) para outros motores - hoje o Canva no servidor,
+ * usado pelo bot do WhatsApp. Uma politica so, para nao divergir.
+ */
+export async function loadSafeProfileImage(src: string): Promise<{ dataUrl: string | null; warnings: string[] }> {
+  const diagnostics = { warnings: [] } as unknown as PdfRenderDiagnostics;
+  const dataUrl = await imageToDataUrl(src, diagnostics);
+  return { dataUrl, warnings: diagnostics.warnings.map(warning => warning.code) };
+}
+
 async function imageToDataUrl(src: string, diagnostics: PdfRenderDiagnostics): Promise<string | null> {
   const value = text(src);
   if (!value) return null;
