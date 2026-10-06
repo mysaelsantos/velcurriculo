@@ -5,7 +5,7 @@ import { StepBody, StepList, useStepMeta } from './VelSteps';
 import VelIntro, { VelLogo } from './VelIntro';
 import VelResumePreview from './VelResumePreview';
 import { trackVisitor } from '../../services/tracker';
-import type { ChatMessage } from './velModel';
+import { FORM_STEPS, type ChatMessage } from './velModel';
 
 /**
  * Interface Vel — fluxo "Híbrido" do Claude Design ligado ao app real.
@@ -107,8 +107,8 @@ function Drawer({ v, open, onClose }: { v: VelFlow; open: boolean; onClose: () =
 function ResumeDialog({ v }: { v: VelFlow }) {
   const d = v.resumeOffer;
   if (!d) return null;
-  const order = ['name', 'role', 'bin', 'exp', 'period', 'edu', 'contact', 'style', 'photo', 'langs', 'skills', 'summary'].filter(k => !(d.flow.bin === 'no' && (k === 'exp' || k === 'period')));
-  const doneN = order.filter(k => d.flow.done.includes(k as never)).length;
+  const order = FORM_STEPS.filter(k => !(d.flow.bin === 'no' && (k === 'exp' || k === 'period')));
+  const doneN = order.filter(k => d.flow.done.includes(k)).length;
   const ago = Math.max(0, Date.now() - d.t);
   const when = d.fromClassic ? 'do editor anterior' : ago < 60e3 ? 'salvo agora' : ago < 3600e3 ? `salvo há ${Math.round(ago / 60e3)} min` : ago < 86400e3 ? `salvo há ${Math.round(ago / 3600e3)} h` : `salvo há ${Math.round(ago / 86400e3)} dia(s)`;
   const firstName = d.resume.personalInfo.name.split(' ')[0];

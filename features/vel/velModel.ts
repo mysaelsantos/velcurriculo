@@ -10,16 +10,16 @@ import type { Experience, Language, ResumeData, Style } from '../../types';
 
 export type StepKey =
   | 'start' | 'ai' | 'ctps' | 'ctpsHelp'
-  | 'name' | 'role' | 'bin' | 'exp' | 'period' | 'edu' | 'contact' | 'style' | 'photo' | 'langs' | 'skills' | 'summary'
+  | 'name' | 'role' | 'bin' | 'exp' | 'period' | 'edu' | 'courses' | 'contact' | 'personal' | 'style' | 'photo' | 'langs' | 'skills' | 'summary'
   | 'pay' | 'pix' | 'download' | 'rate';
 
-export type FormStep = Extract<StepKey, 'name' | 'role' | 'bin' | 'exp' | 'period' | 'edu' | 'contact' | 'style' | 'photo' | 'langs' | 'skills' | 'summary'>;
+export type FormStep = Extract<StepKey, 'name' | 'role' | 'bin' | 'exp' | 'period' | 'edu' | 'courses' | 'contact' | 'personal' | 'style' | 'photo' | 'langs' | 'skills' | 'summary'>;
 
-export const FORM_STEPS: FormStep[] = ['name', 'role', 'bin', 'exp', 'period', 'edu', 'contact', 'style', 'photo', 'langs', 'skills', 'summary'];
+export const FORM_STEPS: FormStep[] = ['name', 'role', 'bin', 'exp', 'period', 'edu', 'courses', 'contact', 'personal', 'style', 'photo', 'langs', 'skills', 'summary'];
 
 export const STEP_LABEL: Record<FormStep, string> = {
-  name: 'Nome', role: 'Cargo', bin: 'Já trabalhou?', exp: 'Experiência', period: 'Período', edu: 'Formação',
-  contact: 'Contato', style: 'Visual', photo: 'Foto', langs: 'Idiomas', skills: 'Habilidades', summary: 'Resumo',
+  name: 'Nome', role: 'Cargo', bin: 'Já trabalhou?', exp: 'Experiência', period: 'Período', edu: 'Formação', courses: 'Cursos',
+  contact: 'Contato', personal: 'Dados pessoais', style: 'Visual', photo: 'Foto', langs: 'Idiomas', skills: 'Habilidades', summary: 'Resumo',
 };
 
 export type MonthYear = { m: number; y: number };
@@ -76,6 +76,11 @@ export const ROLES: Record<string, string[]> = {
 };
 
 export const EDU_OPTIONS = ['Ensino Fundamental', 'Ensino Médio incompleto', 'Ensino Médio completo', 'Técnico', 'Superior incompleto', 'Superior completo'];
+
+/** Opções de produção (ResumeForm): o motor imprime o texto como está, e "Não possuo" some do currículo. */
+export const MARITAL_OPTIONS = ['Solteiro(a)', 'Casado(a)', 'Divorciado(a)', 'Viúvo(a)'];
+export const CNH_OPTIONS = ['Não possuo', 'A', 'B', 'A+B', 'C', 'D', 'E'];
+export const COURSE_SUGGESTIONS = ['Informática Básica', 'Excel Avançado', 'Administração', 'Recursos Humanos (RH)', 'Marketing Digital', 'Gestão Financeira', 'Atendimento ao Cliente', 'Liderança e Gestão', 'Primeiros Socorros'];
 
 export const LANG_LEVELS: Array<Exclude<Language['proficiency'], ''>> = ['Básico', 'Intermediário', 'Avançado', 'Fluente'];
 export const LANG_SUGGESTIONS = ['Inglês', 'Espanhol', 'Francês', 'Libras', 'Italiano'];
@@ -142,9 +147,11 @@ export const phoneDigits = (value: string | undefined) => (value || '').replace(
 
 /** Limites de caracteres de produção (`CHAR_LIMITS` em ResumeForm). */
 export const CHAR_LIMITS = {
-  name: 70, jobTitle: 70, email: 100, linkedin: 200,
+  name: 70, jobTitle: 70, email: 100, linkedin: 200, address: 100,
   summary: 1000,
-  expJobTitle: 70, expCompany: 50,
+  expJobTitle: 70, expCompany: 50, expLocation: 50, expDescription: 1500,
+  eduDegree: 100, eduInstitution: 70,
+  courseName: 100, courseInstitution: 70,
   skill: 60, language: 30,
 };
 
@@ -177,7 +184,9 @@ export const stepsCoveredBy = (resume: ResumeData): FormStep[] => {
     if (exp.startDate.trim()) done.push('period');
   }
   if (resume.education.some(e => e.degree.trim())) done.push('edu');
+  if (resume.courses.length) done.push('courses');
   if (isEmailValid(p.email) || p.phone.replace(/\D/g, '').length >= 10) done.push('contact');
+  if (p.address.trim() || p.age.trim() || p.maritalStatus.trim() || p.cnh.trim()) done.push('personal');
   if (p.profilePicture) done.push('photo');
   if (resume.languages.length) done.push('langs');
   if (resume.skills.length) done.push('skills');

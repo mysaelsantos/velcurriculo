@@ -50,5 +50,13 @@
   border-radius: 12px;
   overflow: hidden;
   background: #fff;
-  box-shadow: 0 1px 2px rgba(15, 23, 41, .06), 0 12px 40px rgba(15, 23, 41, .08);
+  /* No celular o canvas do Konva, sob um transform: scale(), vira camada própria da GPU e
+     border-radius + overflow: hidden deixa de recortá-lo (cantos ficavam retos). clip-path
+     recorta em qualquer navegador; como ele também cortaria a sombra, ela vai no pai. */
+  clip-path: inset(0 round 12px);
+  -webkit-clip-path: inset(0 round 12px);
+  isolation: isolate;
+}
+.vel-page-frame > div > .flex {
+  filter: drop-shadow(0 1px 1px rgba(15, 23, 41, .06)) drop-shadow(0 10px 24px rgba(15, 23, 41, .08));
 }

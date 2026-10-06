@@ -35,6 +35,7 @@
     "test:photo": "tsx scripts/photo-payload-audit.ts",
     "test:canva:split": "tsx scripts/canva-split-audit.ts",
     "test:canva:overlap": "tsx scripts/canva-overlap-triage.ts",
+    "test:canva:fuzz": "tsx scripts/canva-layout-fuzz.ts",
     "test:security": "tsx scripts/security-smoke.ts",
     "db:apply:supabase": "tsx scripts/apply-supabase-schema.ts"
   },

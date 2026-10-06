@@ -4,10 +4,11 @@ import type { VelFlow } from './useVelFlow';
 import { improveSummary } from './useVelFlow';
 import {
   COLOR_OPTIONS, COLOR_SUGGESTIONS, EDU_OPTIONS, LANG_LEVELS, LANG_SUGGESTIONS, MONTHS, ROLES, SKILL_SUGGESTIONS,
-  CHAR_LIMITS, STEP_LABEL, SUMMARY_EXAMPLES, TEMPLATES, TERMS, type FormStep, createId, fmtMonth, fmtName, formatBRL, isEmailValid,
+  CHAR_LIMITS, CNH_OPTIONS, COURSE_SUGGESTIONS, MARITAL_OPTIONS, STEP_LABEL, SUMMARY_EXAMPLES, TEMPLATES, TERMS, type FormStep, createId, fmtMonth, fmtName, formatBRL, isEmailValid,
   maskPhone, nowMonth, phoneDigits,
 } from './velModel';
 import { BASE_PRICE, PIX_TTL_MS } from './velServices';
+import { MAX_PROFESSIONAL_EXPERIENCES } from '../../shared/resumeLimits';
 
 const MUTED = '#8a94a6';
 const WARN = '#b45309';
@@ -38,7 +39,8 @@ const sub = (t: string, c = MUTED) => ({ sub: t, subColor: c });
 export function useStepMeta(v: VelFlow): StepMeta {
   const { flow, resume } = v;
   const p = resume.personalInfo;
-  const exp = resume.experiences[0];
+  const exp = resume.experiences[flow.expIdx || 0];
+  const edu = resume.education[flow.eduIdx || 0];
   const words = p.name.trim().split(' ').filter(Boolean).length;
   const emailValid = isEmailValid(p.email);
   const phoneValid = phoneDigits(p.phone) >= 10;
@@ -77,7 +79,12 @@ export function useStepMeta(v: VelFlow): StepMeta {
       ...(per.current ? sub(`${fmtMonth(per.start)} – atual`) : v.periodTab === 'end' ? sub('Agora toque no mês em que saiu', BLUE) : sub(`${fmtMonth(per.start)} – ${fmtMonth(per.end)}`)),
       go: commit('period'),
     };
-    case 'edu': return { auto: true, ...sub(resume.education[0]?.degree || 'Escolha a sua formação') };
+    case 'edu': return { ok: !!edu?.degree.trim(), ...sub(edu?.degree ? 'Instituição e ano são opcionais' : 'Escolha a sua formação'), go: commit('edu') };
+    case 'courses': return { ok: resume.courses.length > 0, sec: 'Pular', ...sub(resume.courses.length ? `${resume.courses.length} adicionado(s) · instituição e ano são opcionais` : 'Toque nas sugestões ou digite o nome'), go: commit('courses') };
+    case 'personal': {
+      const any = !!(p.address.trim() || p.age.trim() || p.maritalStatus || p.cnh);
+      return { ok: any, sec: 'Pular', ...sub('Opcional · aparece no topo do currículo'), go: commit('personal') };
+    }
     case 'contact': return { ok: emailValid || phoneValid, sec: 'Pular', ...(p.email.includes('@') && !emailValid ? sub('Confira o e-mail', ERR) : sub('E-mail ou telefone, pelo menos um')), go: commit('contact') };
     case 'style': return { ok: !v.picker, auto: v.picker, ...sub(v.picker ? 'Ajuste o tom do currículo' : 'Veja a mudança no currículo'), go: commit('style') };
     case 'photo': return { ok: !!p.profilePicture && !v.cropping, auto: v.cropping, sec: 'Pular', ...sub(v.cropping ? 'Arraste para posicionar e use o zoom' : p.profilePicture ? 'Ficou ótima' : 'Toque no círculo para enviar'), go: commit('photo') };
@@ -327,15 +334,80 @@ function StepBin({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   );
 }
 
+/** Abas das experiências/formações já cadastradas, para trocar qual está em edição. */
+function ItemTabs({ items, current, onPick }: { items: string[]; current: number; onPick: (i: number) => void }) {
+  if (items.length < 2) return null;
+  return (
+    <div style={{ display: 'flex', gap: 6, overflowX: 'auto', margin: '0 -18px', padding: '2px 18px' }}>
+      {items.map((label, i) => (
+        <button key={i} onClick={() => onPick(i)} style={{ ...chip(i === current), maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis' }}>{label || `Item ${i + 1}`}</button>
+      ))}
+    </div>
+  );
+}
+
+const linkBtn = (color = BLUE): React.CSSProperties => ({ height: 30, border: 'none', background: 'transparent', padding: '0 8px', fontSize: 12.5, fontWeight: 500, color, cursor: 'pointer' });
+
+/**
+ * Experiências em lista, como em produção (até MAX_PROFESSIONAL_EXPERIENCES), editadas uma
+ * de cada vez. Além de cargo e empresa: cidade e descrição das atividades, com o
+ * "Escrever/Melhorar com IA" do formulário clássico.
+ */
 function StepExp({ v, meta, onEnter }: { v: VelFlow; meta: StepMeta; onEnter: (e: React.KeyboardEvent) => void }) {
-  const exp = v.resume.experiences[0];
-  const others = Math.max(0, v.resume.experiences.length - 1);
+  const list = v.resume.experiences;
+  const idx = Math.min(v.flow.expIdx || 0, Math.max(0, list.length - 1));
+  const exp = list[idx];
+  const [busy, setBusy] = useState(false);
+  const [fail, setFail] = useState<string | null>(null);
+  const descRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const ta = descRef.current;
+    if (!ta) return;
+    ta.style.height = 'auto';
+    ta.style.height = `${Math.min(ta.scrollHeight, 200)}px`;
+  }, [exp?.description]);
+
+  const hasContext = !!(exp?.jobTitle.trim() || exp?.company.trim());
+  const writeWithAi = async () => {
+    if (busy || !exp || !hasContext) return;
+    setBusy(true);
+    setFail(null);
+    try {
+      const { enhanceText } = await import('../../services/aiTextService');
+      const context = { jobTitle: exp.jobTitle, company: exp.company, startDate: exp.startDate, endDate: exp.endDate };
+      const text = exp.description.trim()
+        ? await enhanceText({ task: 'experience_description', text: exp.description, context })
+        : await enhanceText({ task: 'generate_experience_description', text: '', context });
+      v.patchExperience({ description: text.slice(0, CHAR_LIMITS.expDescription) });
+    } catch {
+      setFail('Não consegui escrever agora. Tente de novo em instantes.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const canAdd = list.length < MAX_PROFESSIONAL_EXPERIENCES && hasContext;
   return (
     <div style={col(12)}>
-      <StepTitle title="Experiência mais recente" meta={meta} />
+      <StepTitle title={idx === 0 ? 'Experiência mais recente' : `Experiência ${idx + 1}`} meta={meta} />
+      <ItemTabs items={list.map(e => [e.jobTitle, e.company].filter(Boolean).join(' · '))} current={idx} onPick={v.selectExperience} />
       <input className="vel-input" value={exp?.jobTitle || ''} maxLength={CHAR_LIMITS.expJobTitle} onChange={e => v.patchExperience({ jobTitle: e.target.value })} onKeyDown={onEnter} placeholder="Cargo" style={inputStyle()} />
       <input className="vel-input" value={exp?.company || ''} maxLength={CHAR_LIMITS.expCompany} onChange={e => v.patchExperience({ company: e.target.value })} onKeyDown={onEnter} placeholder="Empresa" style={inputStyle()} />
-      {others > 0 && <span style={{ fontSize: 12, color: MUTED, textAlign: 'center' }}>{others === 1 ? 'Mais 1 experiência importada continua no currículo.' : `Mais ${others} experiências importadas continuam no currículo.`}</span>}
+      <input className="vel-input" value={exp?.location || ''} maxLength={CHAR_LIMITS.expLocation} onChange={e => v.patchExperience({ location: e.target.value })} placeholder="Cidade (opcional)" style={inputStyle()} />
+      <div style={{ background: '#f5f7fa', borderRadius: 22, ...col(0) }}>
+        <textarea ref={descRef} value={exp?.description || ''} maxLength={CHAR_LIMITS.expDescription} onChange={e => v.patchExperience({ description: e.target.value })} placeholder="O que você fazia lá? (opcional)" style={{ width: '100%', minHeight: 72, maxHeight: 200, border: 'none', outline: 'none', background: 'transparent', padding: '14px 18px 4px', fontSize: 14, lineHeight: 1.5, color: '#0f1729', resize: 'none', boxSizing: 'border-box', display: 'block', opacity: busy ? 0.4 : 1 }} />
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 8px 8px 18px' }}>
+          <span style={{ fontSize: 11.5, color: fail ? ERR : MUTED }}>{fail || `${(exp?.description || '').length}/${CHAR_LIMITS.expDescription}`}</span>
+          <button onClick={writeWithAi} style={{ height: 32, border: 'none', borderRadius: 999, padding: '0 12px 0 10px', fontSize: 12.5, fontWeight: 500, background: '#fff', color: BLUE, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, opacity: hasContext ? 1 : 0.4 }}>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke={BLUE} strokeWidth="1.8" strokeLinejoin="round"><path d="M8 2.5l1.4 4.1 4.1 1.4-4.1 1.4L8 13.5l-1.4-4.1L2.5 8l4.1-1.4z" /></svg>
+            {busy ? 'Escrevendo…' : exp?.description.trim() ? 'Melhorar com IA' : 'Escrever com IA'}
+          </button>
+        </div>
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+        {canAdd ? <button onClick={v.addExperience} style={linkBtn()}>+ Outra experiência</button> : <span />}
+        {list.length > 1 && <button onClick={() => v.removeExperience(idx)} style={linkBtn(ERR)}>Remover esta</button>}
+      </div>
     </div>
   );
 }
@@ -351,7 +423,7 @@ function StepPeriod({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   const navBtn: React.CSSProperties = { width: 38, height: 38, border: 'none', borderRadius: '50%', background: '#f2f4f7', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' };
   return (
     <div style={col(12)}>
-      <StepTitle title="Em que período?" meta={meta} />
+      <StepTitle title={v.resume.experiences.length > 1 ? `Período em ${v.resume.experiences[v.flow.expIdx || 0]?.company || 'esta experiência'}` : 'Em que período?'} meta={meta} />
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <button aria-label="Ano anterior" onClick={() => setViewYear(y => y - 1)} style={navBtn}><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#0f1729" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8.5 3L4.5 7l4 4" /></svg></button>
         <span style={{ fontSize: 16, fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>{viewYear}</span>
@@ -397,16 +469,105 @@ function StepPeriod({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   );
 }
 
+/** Formação: nível em atalhos (como no protótipo), instituição e conclusão, e mais de uma. */
 function StepEdu({ v, meta }: { v: VelFlow; meta: StepMeta }) {
-  const current = v.resume.education[0]?.degree;
+  const list = v.resume.education;
+  const idx = Math.min(v.flow.eduIdx || 0, Math.max(0, list.length - 1));
+  const edu = list[idx];
+  const studying = edu?.endDate === 'Atualmente';
+  const options = edu?.degree && !EDU_OPTIONS.includes(edu.degree) ? [edu.degree, ...EDU_OPTIONS] : EDU_OPTIONS;
   return (
-    <div style={col(14)}>
+    <div style={col(12)}>
       <StepTitle title="Até onde você estudou?" meta={meta} />
+      <ItemTabs items={list.map(e => e.degree)} current={idx} onPick={v.selectEducation} />
       <div style={col(6)}>
-        {EDU_OPTIONS.map(label => {
-          const on = current === label;
-          return <button key={label} onClick={() => { v.setEducation(label); setTimeout(() => v.commit('edu'), 450); }} style={{ height: 46, border: 'none', borderRadius: 999, padding: '0 18px', fontSize: 14, fontWeight: 500, background: on ? BLUE : '#f7f8fa', color: on ? '#fff' : '#0f1729', cursor: 'pointer', textAlign: 'left', transition: 'background .2s, color .2s' }}>{label}</button>;
+        {options.map(label => {
+          const on = edu?.degree === label;
+          return <button key={label} onClick={() => v.setEducation(label)} style={{ height: 44, border: 'none', borderRadius: 999, padding: '0 18px', fontSize: 14, fontWeight: 500, background: on ? BLUE : '#f7f8fa', color: on ? '#fff' : '#0f1729', cursor: 'pointer', textAlign: 'left', transition: 'background .2s, color .2s' }}>{label}</button>;
         })}
+      </div>
+      {edu?.degree && (
+        <div style={{ ...col(10), animation: 'vin .3s ease both' }}>
+          <input className="vel-input" value={edu.institution} maxLength={CHAR_LIMITS.eduInstitution} onChange={e => v.patchEducation({ institution: e.target.value })} placeholder="Escola ou instituição (opcional)" style={inputStyle()} />
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input className="vel-input" type="tel" inputMode="numeric" value={studying ? '' : edu.endDate} disabled={studying} onChange={e => v.patchEducation({ endDate: e.target.value.replace(/\D/g, '').slice(0, 4) })} placeholder={studying ? 'Cursando' : 'Ano de conclusão'} style={inputStyle(50, { flex: 1, opacity: studying ? 0.5 : 1 })} />
+            <button onClick={() => v.patchEducation({ endDate: studying ? '' : 'Atualmente' })} style={{ ...chip(studying), height: 50, padding: '0 18px' }}>Cursando</button>
+          </div>
+        </div>
+      )}
+      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+        {edu?.degree ? <button onClick={v.addEducation} style={linkBtn()}>+ Outra formação</button> : <span />}
+        {list.length > 1 && <button onClick={() => v.removeEducation(idx)} style={linkBtn(ERR)}>Remover esta</button>}
+      </div>
+    </div>
+  );
+}
+
+/** Cursos complementares — etapa do formulário de produção que o protótipo não tinha. */
+function StepCourses({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+  const courses = v.resume.courses;
+  const [name, setName] = useState('');
+  const setCourses = (fn: (c: typeof courses) => typeof courses) => v.patchResume(r => ({ ...r, courses: fn(r.courses) }));
+  const add = (label: string) => {
+    const t = label.trim().slice(0, CHAR_LIMITS.courseName);
+    if (!t || courses.some(c => c.name.toLowerCase() === t.toLowerCase())) return;
+    setCourses(list => [...list, { id: createId(), name: t, institution: '', completionDate: '' }]);
+    setName('');
+  };
+  const small: React.CSSProperties = { flex: 1, minWidth: 0, height: 38, border: 'none', outline: 'none', background: '#fff', borderRadius: 999, padding: '0 14px', fontSize: 13, color: '#0f1729' };
+  return (
+    <div style={col(12)}>
+      <StepTitle title="Fez algum curso?" meta={meta} />
+      {courses.map(c => (
+        <div key={c.id} style={{ ...col(6), background: '#f7f8fa', borderRadius: 20, padding: '10px 10px 10px 16px', animation: 'vin .3s ease both' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span style={{ fontSize: 14, fontWeight: 500, color: '#0f1729' }}>{c.name}</span>
+            <button aria-label="Remover" onClick={() => setCourses(list => list.filter(x => x.id !== c.id))} style={{ width: 28, height: 28, flex: 'none', border: 'none', borderRadius: '50%', background: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="#5f6b7f" strokeWidth="1.8" strokeLinecap="round"><path d="M2 2l6 6M8 2l-6 6" /></svg>
+            </button>
+          </div>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <input value={c.institution} maxLength={CHAR_LIMITS.courseInstitution} onChange={e => setCourses(list => list.map(x => (x.id === c.id ? { ...x, institution: e.target.value } : x)))} placeholder="Instituição" style={small} />
+            <input type="tel" inputMode="numeric" value={c.completionDate} onChange={e => setCourses(list => list.map(x => (x.id === c.id ? { ...x, completionDate: e.target.value.replace(/\D/g, '').slice(0, 4) } : x)))} placeholder="Ano" style={{ ...small, flex: '0 0 72px' }} />
+          </div>
+        </div>
+      ))}
+      <div style={{ display: 'flex', gap: 8, background: '#f5f7fa', borderRadius: 999, padding: '4px 4px 4px 18px', alignItems: 'center' }}>
+        <input value={name} maxLength={CHAR_LIMITS.courseName} onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') add(name); }} placeholder="Nome do curso" style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', fontSize: 14, color: '#0f1729' }} />
+        <button onClick={() => add(name)} style={{ height: 38, border: 'none', borderRadius: 999, background: '#fff', color: '#0f1729', padding: '0 16px', fontSize: 13, fontWeight: 500, cursor: 'pointer' }}>Adicionar</button>
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        {COURSE_SUGGESTIONS.filter(x => !courses.some(c => c.name === x)).map((label, i) => (
+          <button key={label} onClick={() => add(label)} style={{ ...chip(false), animation: `vpop .45s ${i * 0.04}s cubic-bezier(.34,1.56,.64,1) both` }}>+ {label}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Dados pessoais do formulário de produção que o protótipo não tinha: cidade, idade, estado
+ * civil e CNH. O motor imprime no topo do currículo ("32 anos", "CNH: B"); "Não possuo" fica
+ * fora do currículo.
+ */
+function StepPersonal({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+  const p = v.resume.personalInfo;
+  const toggle = (field: 'maritalStatus' | 'cnh', value: string) => v.setPersonal(field, p[field] === value ? '' : value);
+  const label: React.CSSProperties = { fontSize: 11, fontWeight: 600, letterSpacing: '.06em', color: MUTED, padding: '0 4px' };
+  return (
+    <div style={col(12)}>
+      <StepTitle title="Mais sobre você" meta={meta} />
+      <div style={{ display: 'flex', gap: 8 }}>
+        <input className="vel-input" value={p.address} maxLength={CHAR_LIMITS.address} onChange={e => v.setPersonal('address', e.target.value)} placeholder="Cidade, bairro" autoComplete="address-level2" style={inputStyle(50, { flex: 1 })} />
+        <input className="vel-input" type="tel" inputMode="numeric" value={p.age} onChange={e => v.setPersonal('age', e.target.value.replace(/\D/g, '').slice(0, 2))} placeholder="Idade" style={inputStyle(50, { flex: '0 0 92px', padding: '0 16px' })} />
+      </div>
+      <span style={label}>ESTADO CIVIL</span>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        {MARITAL_OPTIONS.map(o => <button key={o} onClick={() => toggle('maritalStatus', o)} style={{ ...chip(p.maritalStatus === o), height: 36 }}>{o}</button>)}
+      </div>
+      <span style={label}>CNH</span>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        {CNH_OPTIONS.map(o => <button key={o} onClick={() => toggle('cnh', o)} style={{ ...chip(p.cnh === o), height: 36, minWidth: 44 }}>{o}</button>)}
       </div>
     </div>
   );
@@ -699,6 +860,14 @@ function StepPhoto({ v, meta }: { v: VelFlow; meta: StepMeta }) {
 function StepLangs({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   const langs = v.resume.languages;
   const setLangs = (fn: (l: typeof langs) => typeof langs) => v.patchResume(r => ({ ...r, languages: fn(r.languages) }));
+  const [other, setOther] = useState('');
+  const addOther = () => {
+    const t = other.trim().slice(0, CHAR_LIMITS.language);
+    if (t && !langs.some(l => l.language.toLowerCase() === t.toLowerCase())) {
+      setLangs(list => [...list, { id: createId(), language: t.charAt(0).toUpperCase() + t.slice(1), proficiency: 'Básico' }]);
+    }
+    setOther('');
+  };
   return (
     <div style={col(14)}>
       <StepTitle title="Fala outros idiomas?" meta={meta} />
@@ -725,6 +894,10 @@ function StepLangs({ v, meta }: { v: VelFlow; meta: StepMeta }) {
         {LANG_SUGGESTIONS.filter(n => !langs.some(l => l.language === n)).map((label, i) => (
           <button key={label} onClick={() => setLangs(list => [...list, { id: createId(), language: label, proficiency: 'Básico' }])} style={{ ...chip(false), height: 36, animation: `vpop .45s ${i * 0.05}s cubic-bezier(.34,1.56,.64,1) both` }}>+ {label}</button>
         ))}
+      </div>
+      <div style={{ display: 'flex', gap: 8, background: '#f5f7fa', borderRadius: 999, padding: '4px 4px 4px 18px', alignItems: 'center' }}>
+        <input value={other} maxLength={CHAR_LIMITS.language} onChange={e => setOther(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') addOther(); }} placeholder="Outro idioma" style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', fontSize: 14, color: '#0f1729' }} />
+        <button onClick={addOther} style={{ height: 38, border: 'none', borderRadius: 999, background: '#fff', color: '#0f1729', padding: '0 16px', fontSize: 13, fontWeight: 500, cursor: 'pointer' }}>Adicionar</button>
       </div>
     </div>
   );
@@ -1104,6 +1277,8 @@ export function StepBody({ v, meta }: { v: VelFlow; meta: StepMeta }) {
     case 'exp': return <StepExp v={v} meta={meta} onEnter={onEnter} />;
     case 'period': return <StepPeriod v={v} meta={meta} />;
     case 'edu': return <StepEdu v={v} meta={meta} />;
+    case 'courses': return <StepCourses v={v} meta={meta} />;
+    case 'personal': return <StepPersonal v={v} meta={meta} />;
     case 'contact': return <StepContact v={v} meta={meta} />;
     case 'style': return <StepStyle v={v} meta={meta} />;
     case 'photo': return <StepPhoto v={v} meta={meta} />;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Experience, ResumeData } from '../../types';
+import type { Education, Experience, ResumeData } from '../../types';
 import { getImportFileValidationError } from '../../services/importFileValidation';
 import { montarRessalvasDaImportacao } from '../../shared/importWarnings';
 import { MAX_PROFESSIONAL_EXPERIENCES } from '../../shared/resumeLimits';
@@ -39,6 +39,9 @@ export type Flow = {
   bin: Bin;
   period: Period;
   rateShown: boolean;
+  /** Experiência e formação em edição (as etapas editam uma de cada vez). */
+  expIdx: number;
+  eduIdx: number;
 };
 
 type Draft = { t: number; resume: ResumeData; flow: Flow; pix?: PixSession | null; fromClassic?: boolean };
@@ -49,7 +52,7 @@ const HELLO = 'Oi! Eu sou a Vel. Vou montar seu currículo com você. Como você
 const initialFlow = (): Flow => ({
   phase: 1, view: 'chat', step: 'start', open: false, list: false, edit: false, dir: 1, done: [],
   msgs: [{ role: 'asst', text: HELLO, born: Date.now() }],
-  bin: null, period: periodFromExperience(undefined), rateShown: false,
+  bin: null, period: periodFromExperience(undefined), rateShown: false, expIdx: 0, eduIdx: 0,
 });
 
 const readDraft = (): Draft | null => {
@@ -230,10 +233,16 @@ export function useVelFlow() {
     patchResume(r => ({ ...r, personalInfo: { ...r.personalInfo, [field]: value } }));
   }, [patchResume]);
 
+  /*
+   * Experiências e formações são listas, como no formulário de produção. O fluxo edita uma
+   * de cada vez (`expIdx` / `eduIdx`); as etapas mostram as outras para trocar, somar ou tirar.
+   */
   const patchExperience = useCallback((patch: Partial<Experience>) => {
+    const idx = flowRef.current.expIdx || 0;
     patchResume(r => {
-      const list = r.experiences.length ? [...r.experiences] : [emptyExperience()];
-      list[0] = { ...list[0], ...patch };
+      const list = [...r.experiences];
+      while (list.length <= idx) list.push(emptyExperience());
+      list[idx] = { ...list[idx], ...patch };
       return { ...r, experiences: list };
     });
   }, [patchResume]);
@@ -243,13 +252,50 @@ export function useVelFlow() {
     patchExperience({ startDate: toResumeDate(period.start), endDate: period.current ? 'Atual' : toResumeDate(period.end) });
   }, [patchExperience]);
 
-  const setEducation = useCallback((degree: string) => {
+  const selectExperience = useCallback((idx: number) => {
+    const exp = resumeRef.current.experiences[idx];
+    setFlow(f => ({ ...f, expIdx: idx, period: periodFromExperience(exp) }));
+  }, []);
+
+  const addExperience = useCallback(() => {
+    const r = resumeRef.current;
+    if (r.experiences.length >= MAX_PROFESSIONAL_EXPERIENCES) return;
+    const idx = r.experiences.length;
+    patchResume(x => ({ ...x, experiences: [...x.experiences, emptyExperience()] }));
+    setFlow(f => ({ ...f, expIdx: idx, period: periodFromExperience(undefined), step: 'exp', open: true, list: false, edit: true, dir: 1 }));
+  }, [patchResume]);
+
+  const removeExperience = useCallback((idx: number) => {
+    patchResume(r => ({ ...r, experiences: r.experiences.filter((_, i) => i !== idx) }));
+    const rest = resumeRef.current.experiences.filter((_, i) => i !== idx);
+    const next = Math.max(0, Math.min(idx, rest.length - 1));
+    setFlow(f => ({ ...f, expIdx: next, period: periodFromExperience(rest[next]) }));
+  }, [patchResume]);
+
+  const patchEducation = useCallback((patch: Partial<Education>) => {
+    const idx = flowRef.current.eduIdx || 0;
     patchResume(r => {
       const list = [...r.education];
-      if (list.length) list[0] = { ...list[0], degree };
-      else list.push({ id: createId(), degree, institution: '', startDate: '', endDate: '' });
+      while (list.length <= idx) list.push({ id: createId(), degree: '', institution: '', startDate: '', endDate: '' });
+      list[idx] = { ...list[idx], ...patch };
       return { ...r, education: list };
     });
+  }, [patchResume]);
+
+  const setEducation = useCallback((degree: string) => patchEducation({ degree }), [patchEducation]);
+
+  const selectEducation = useCallback((idx: number) => setFlow(f => ({ ...f, eduIdx: idx })), []);
+
+  const addEducation = useCallback(() => {
+    const idx = resumeRef.current.education.length;
+    patchResume(x => ({ ...x, education: [...x.education, { id: createId(), degree: '', institution: '', startDate: '', endDate: '' }] }));
+    setFlow(f => ({ ...f, eduIdx: idx, step: 'edu', open: true, list: false, edit: true, dir: 1 }));
+  }, [patchResume]);
+
+  const removeEducation = useCallback((idx: number) => {
+    patchResume(r => ({ ...r, education: r.education.filter((_, i) => i !== idx) }));
+    const left = resumeRef.current.education.length - 1;
+    setFlow(f => ({ ...f, eduIdx: Math.max(0, Math.min(idx, left - 1)) }));
   }, [patchResume]);
 
   const setBin = useCallback((bin: Bin) => {
@@ -292,6 +338,22 @@ export function useVelFlow() {
       if (!fromChat) user(r.personalInfo.jobTitle);
       setFlow(x => ({ ...x, done }));
       asst(`Já comecei seu currículo, ${firstName}. Toque em Etapas para editar qualquer parte, ou continue me contando por aqui.`, { action: { label: 'Ver currículo', view: 'cv' } }, () => toPhase2(done, f.bin));
+      return;
+    }
+
+    // "Já trabalhei" sempre leva às experiências — também quando a pessoa troca de "Primeiro
+    // emprego" pela lista de etapas, em que o modo edição fecharia o painel sem perguntar nada.
+    if (k === 'bin' && f.bin === 'yes') {
+      doFlash(k);
+      setFlow(x => ({ ...x, done, step: 'exp', open: true, list: false, dir: 1 }));
+      return;
+    }
+
+    // Cargo e empresa sempre seguem para o período da MESMA experiência — inclusive quando é
+    // a segunda ou terceira, em que "período" já consta como feito e o fluxo fecharia sem pedir.
+    if (k === 'exp' && f.bin !== 'no') {
+      doFlash(k);
+      setFlow(x => ({ ...x, done, step: 'period', dir: 1 }));
       return;
     }
 
@@ -661,7 +723,7 @@ export function useVelFlow() {
     const next = pending(d.flow.done, d.flow.bin)[0];
     setResume(d.resume);
     resumeRef.current = d.resume;
-    setFlow({ ...d.flow, view: d.flow.phase === 2 ? 'cv' : 'chat', step: next || 'pay', open: true, list: false, edit: false });
+    setFlow({ ...d.flow, expIdx: d.flow.expIdx || 0, eduIdx: d.flow.eduIdx || 0, view: d.flow.phase === 2 ? 'cv' : 'chat', step: next || 'pay', open: true, list: false, edit: false });
     setResumeOffer(null);
 
     // Pix aberto antes de fechar o navegador: reabre onde parou e já consulta se foi pago.
@@ -714,6 +776,7 @@ export function useVelFlow() {
     dl, download, rating, setRating, rateTags, setRateTags, rateText, setRateText, finishRate,
     first, user, asst, commit, openStep, close, runAction, pickStart, handleText,
     patchResume, setPersonal, patchExperience, setPeriod, setEducation, setBin,
+    selectExperience, addExperience, removeExperience, patchEducation, selectEducation, addEducation, removeEducation,
     hardReset, continueDraft, discardDraft, openSaved, beginIntro,
   };
 }
