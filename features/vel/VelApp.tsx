@@ -19,6 +19,10 @@ import { FORM_STEPS, type ChatMessage } from './velModel';
 const COLL = 76;
 /** Espaço que o botão principal ocupa no rodapé do painel (botão + respiro), reservado no fim do conteúdo. */
 const CTA_SPACE = 86;
+/** Quanto da faixa de blur (6rem) fica escondido atrás do painel — o resto aparece acima. */
+const BLUR_UNDER = 56;
+/** Altura do degradê com que a continuação do blur entra por baixo da faixa. */
+const BLUR_BLEND = 24;
 const BLUE = '#0056d6';
 
 const Dots = () => (
@@ -448,12 +452,21 @@ function VelScreen() {
             {/*
               Blur atrás do painel, saindo da borda de cima: borra o fundo (currículo/conversa)
               logo acima e destaca o painel. Ancorado ao topo do painel, acompanha quando ele
-              cresce, encolhe ou é arrastado; invade 28px por baixo para envolver os cantos.
-              Props do exemplo do React Bits, sem alteração.
+              cresce, encolhe ou é arrastado. Props do exemplo do React Bits, sem alteração.
+
+              A faixa de 6rem fica deslocada para baixo (BLUR_UNDER px escondidos atrás do
+              painel), então só ~40px aparecem acima dele.
             */}
-            <div aria-hidden="true" style={{ position: 'absolute', left: -12, right: -12, bottom: 'calc(100% - 28px)', height: '6rem', zIndex: 0, pointerEvents: 'none', opacity: v.intro ? 0 : 1 }}>
+            <div aria-hidden="true" style={{ position: 'absolute', left: -12, right: -12, bottom: `calc(100% - ${BLUR_UNDER}px)`, height: '6rem', zIndex: 0, pointerEvents: 'none', opacity: v.intro ? 0 : 1 }}>
               <GradualBlur target="parent" position="bottom" height="6rem" strength={2} divCount={5} curve="bezier" exponential={true} opacity={1} />
             </div>
+            {/*
+              Continuação atrás do painel inteiro: a faixa acima termina logo abaixo da borda do
+              painel, e nas laterais (margens e cantos arredondados) aparecia o corte. Esta camada
+              cobre do fim da faixa até o rodapé com a intensidade da camada mais forte do blur
+              (2rem), entrando em degradê por baixo da faixa — o efeito do topo não muda.
+            */}
+            <div aria-hidden="true" style={{ position: 'absolute', left: -12, right: -12, top: BLUR_UNDER - BLUR_BLEND, bottom: -60, zIndex: 0, pointerEvents: 'none', opacity: v.intro ? 0 : 1, backdropFilter: 'blur(2rem)', WebkitBackdropFilter: 'blur(2rem)', WebkitMaskImage: `linear-gradient(to bottom, transparent 0, #000 ${BLUR_BLEND}px)`, maskImage: `linear-gradient(to bottom, transparent 0, #000 ${BLUR_BLEND}px)` }} />
             <div style={{ position: 'relative', zIndex: 1, background: '#fff', borderRadius: 28, boxShadow: '0 0 0 1px #e6e9ee,0 10px 30px rgba(15,23,41,.10)', overflow: 'hidden', height: h, transition: drag.on ? 'none' : `height .5s ${ease}` }}>
               <div onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragEnd} style={{ height: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', touchAction: 'none', userSelect: 'none', cursor: 'grab' }}>
                 <div style={{ width: 36, height: 4, borderRadius: 2, background: drag.on ? '#aab3c2' : '#d5dae2', transition: 'background .2s' }} />
