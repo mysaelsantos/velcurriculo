@@ -2,7 +2,6 @@ import type { VercelRequest, VercelResponse } from '../../server/http/vercelType
 import type { PdfRenderRequest } from '../../types.js';
 import { validatePdfResponseSize, validateRequestBodySize, isValidPdfRenderRequest } from '../../server/http/guards.js';
 import { renderResumePdf } from '../../server/pdf/resumePdf.js';
-import { renderCanvaFiles } from '../../server/canva/canvaFiles.js';
 import { tokenDeServicoValido } from '../../server/http/protection.js';
 
 /** Largura da previa em imagem: nitida no celular e leve (a final, paga, sai em 1588 px). */
@@ -34,6 +33,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!tokenDeServicoValido(req)) {
         return res.status(401).json({ message: 'Motor Canva no servidor exige token de servico.' });
       }
+      // Carregado SOB DEMANDA: o motor Canva puxa o grafo do site (services/); se algo nele
+      // falhar ao carregar, so este caminho cai - a previa padrao do site segue no ar.
+      const { renderCanvaFiles } = await import('../../server/canva/canvaFiles.js');
       const canva = await renderCanvaFiles(body.resume, { formats: ['png'], watermark: 'PRÉVIA', widthPx: CANVA_PREVIEW_WIDTH_PX });
       const total = canva.files.reduce((sum, file) => sum + file.bytes.byteLength, 0);
       if (!validatePdfResponseSize(total)) {

@@ -1,6 +1,6 @@
-import type { Style } from '../types';
-import { A4_HEIGHT_PX, A4_WIDTH_PX } from '../shared/a4';
-import type { CanvasTextNode } from './canvaDocument';
+import type { Style } from '../types.js';
+import { A4_HEIGHT_PX, A4_WIDTH_PX } from '../shared/a4.js';
+import type { CanvasTextNode } from './canvaDocument.js';
 
 export interface DocxRenderProfile {
   pageWidthPx: number;

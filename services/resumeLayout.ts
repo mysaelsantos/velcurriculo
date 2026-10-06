@@ -1,4 +1,4 @@
-export { A4_HEIGHT_MM, A4_HEIGHT_PX, A4_WIDTH_MM, A4_WIDTH_PX } from '../shared/a4';
+export { A4_HEIGHT_MM, A4_HEIGHT_PX, A4_WIDTH_MM, A4_WIDTH_PX } from '../shared/a4.js';
 
 export const RESUME_FONT_FAMILIES = ['Poppins', 'Lato'] as const;
 

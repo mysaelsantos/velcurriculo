@@ -1,15 +1,15 @@
 import { strToU8, zipSync } from 'fflate';
-import type { ResumeData } from '../types';
-import { escapeXml } from '../shared/xmlText';
-import { hexWithoutHash } from '../shared/hexColor';
-import { resumeFileName } from '../shared/resumeFileName';
-import type { CanvasDocument, CanvasNode, CanvasTextNode } from './canvaDocument';
-import { buildCanvaResumeDocument } from './canvaPdfDownload';
+import type { ResumeData } from '../types.js';
+import { escapeXml } from '../shared/xmlText.js';
+import { hexWithoutHash } from '../shared/hexColor.js';
+import { resumeFileName } from '../shared/resumeFileName.js';
+import type { CanvasDocument, CanvasNode, CanvasTextNode } from './canvaDocument.js';
+import { buildCanvaResumeDocument } from './canvaPdfDownload.js';
 import {
   fontPartFiles,
   loadCanvaDocxFontAssets,
   type DocxFontAsset,
-} from './canvaDocxFonts';
+} from './canvaDocxFonts.js';
 import {
   fontPxToHalfPoints,
   getDocxRenderProfile,
@@ -22,7 +22,7 @@ import {
   textboxHeightPx,
   textboxNodeYOffsetPx,
   type DocxRenderProfile,
-} from './canvaDocxRenderProfile';
+} from './canvaDocxRenderProfile.js';
 
 type DocxMedia = {
   fileName: string;
@@ -389,7 +389,7 @@ export function createCanvaDocxBlob(
 }
 
 export async function exportCanvaResumeDocx(documentModel: CanvasDocument): Promise<Blob> {
-  const { exportCanvasDocument } = await import('./canvaExport');
+  const { exportCanvasDocument } = await import('./canvaExport.js');
   const [backgrounds, fontAssets] = await Promise.all([
     exportCanvasDocument(documentModel, {
       pixelRatio: 2,

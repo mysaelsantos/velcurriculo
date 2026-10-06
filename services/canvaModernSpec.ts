@@ -1,4 +1,4 @@
-import { CANVAS_TEMPLATE_SPECS } from './canvaTemplateSpecs';
+import { CANVAS_TEMPLATE_SPECS } from './canvaTemplateSpecs.js';
 
 export const MODERN_CANVAS_SPEC = CANVAS_TEMPLATE_SPECS['template-modern'];
 

@@ -1,8 +1,8 @@
-import type { ResumeData } from '../types';
-import type { CanvasDocument, CanvasLayoutDiagnostics } from './canvaDocument';
-import type { CanvaDocumentExport } from './canvaExport';
-import { A4_HEIGHT_MM, A4_WIDTH_MM, waitForResumeFonts } from './resumeLayout';
-import { resumeFileName } from '../shared/resumeFileName';
+import type { ResumeData } from '../types.js';
+import type { CanvasDocument, CanvasLayoutDiagnostics } from './canvaDocument.js';
+import type { CanvaDocumentExport } from './canvaExport.js';
+import { A4_HEIGHT_MM, A4_WIDTH_MM, waitForResumeFonts } from './resumeLayout.js';
+import { resumeFileName } from '../shared/resumeFileName.js';
 
 export type CanvaPdfDownloadResult = {
   documentModel: CanvasDocument;
@@ -23,7 +23,7 @@ export const getCanvaPdfFileName = (resume: ResumeData) => resumeFileName(resume
 
 export async function buildCanvaResumeDocument(resume: ResumeData): Promise<{ documentModel: CanvasDocument; diagnostics: CanvasLayoutDiagnostics }> {
   await waitForResumeFonts();
-  const { buildCanvasDocument, getCanvasLayoutDiagnostics, hydrateCanvasDocumentAssets } = await import('./canvaDocument');
+  const { buildCanvasDocument, getCanvasLayoutDiagnostics, hydrateCanvasDocumentAssets } = await import('./canvaDocument.js');
   const documentModel = await hydrateCanvasDocumentAssets(buildCanvasDocument(resume));
   return {
     documentModel,
@@ -32,7 +32,7 @@ export async function buildCanvaResumeDocument(resume: ResumeData): Promise<{ do
 }
 
 export async function exportCanvaResumeDocument(documentModel: CanvasDocument, mimeType: 'image/png' | 'image/jpeg' = 'image/jpeg') {
-  const { exportCanvasDocument } = await import('./canvaExport');
+  const { exportCanvasDocument } = await import('./canvaExport.js');
   return exportCanvasDocument(documentModel, {
     pixelRatio: 2,
     mimeType,

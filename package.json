@@ -44,6 +44,7 @@
     "test:admin-auth": "tsx scripts/admin-auth-tests.ts",
     "test:canva:server": "tsx scripts/canva-server-tests.ts",
     "test:canva:routes": "tsx scripts/canva-routes-tests.ts",
+    "test:server-imports": "tsx scripts/server-imports-check.ts",
     "db:apply:supabase": "tsx scripts/apply-supabase-schema.ts"
   },
   "dependencies": {

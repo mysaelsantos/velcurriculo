@@ -1,11 +1,11 @@
-import type { ResumeData } from '../types';
-import { A4_HEIGHT_PX, A4_WIDTH_PX } from '../shared/a4';
-import type { Style } from '../types';
-import { CONTACT_ICON_PATHS, type ContactIconName } from './canvaModernSpec';
-import { getCanvasTemplateSpec, type CanvasTemplateSpec } from './canvaTemplateSpecs';
-import { createCanvasQrContract, generateCanvasQrDataUrl, type CanvasQrMetrics } from './canvaQrContract';
-import { getHeaderContrastColors, getReadableAccentColor } from './themeContrast';
-import { MAX_PROFESSIONAL_EXPERIENCES } from '../shared/resumeLimits';
+import type { ResumeData } from '../types.js';
+import { A4_HEIGHT_PX, A4_WIDTH_PX } from '../shared/a4.js';
+import type { Style } from '../types.js';
+import { CONTACT_ICON_PATHS, type ContactIconName } from './canvaModernSpec.js';
+import { getCanvasTemplateSpec, type CanvasTemplateSpec } from './canvaTemplateSpecs.js';
+import { createCanvasQrContract, generateCanvasQrDataUrl, type CanvasQrMetrics } from './canvaQrContract.js';
+import { getHeaderContrastColors, getReadableAccentColor } from './themeContrast.js';
+import { MAX_PROFESSIONAL_EXPERIENCES } from '../shared/resumeLimits.js';
 
 export type CanvasNodeType = 'text' | 'rect' | 'image' | 'line' | 'qrGroup' | 'group' | 'icon';
 export type CanvasTextWeight = '400' | '500' | '600' | '700';

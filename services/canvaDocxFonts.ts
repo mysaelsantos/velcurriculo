@@ -1,5 +1,5 @@
 import { strToU8 } from 'fflate';
-import { escapeXml } from '../shared/xmlText';
+import { escapeXml } from '../shared/xmlText.js';
 
 export type DocxFontKind = 'regular' | 'bold' | 'italic' | 'boldItalic';
 

@@ -8,10 +8,10 @@ import type {
   CanvasPage,
   CanvasQrGroupNode,
   CanvasTextNode,
-} from './canvaDocument';
-import { hydrateCanvasDocumentAssets } from './canvaDocument';
-import { getCanvaQrExportMissingAssetId } from './canvaExportAssetIds';
-import { A4_HEIGHT_PX, A4_WIDTH_PX, waitForResumeFonts, waitForStablePaint } from './resumeLayout';
+} from './canvaDocument.js';
+import { hydrateCanvasDocumentAssets } from './canvaDocument.js';
+import { getCanvaQrExportMissingAssetId } from './canvaExportAssetIds.js';
+import { A4_HEIGHT_PX, A4_WIDTH_PX, waitForResumeFonts, waitForStablePaint } from './resumeLayout.js';
 
 export interface CanvaExportOptions {
   mimeType: 'image/png' | 'image/jpeg';

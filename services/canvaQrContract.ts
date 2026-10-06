@@ -1,8 +1,8 @@
 import QRCode from 'qrcode';
-import type { ResumeData } from '../types';
-import { A4_HEIGHT_PX, A4_WIDTH_PX } from '../shared/a4';
-import { getCanvasTemplateSpec } from './canvaTemplateSpecs';
-import { buildLinkedinQrUrl, buildWhatsappQrUrl, QR_ERROR_CORRECTION, QR_PIXELS_PER_MODULE, qrPngDataUrl } from '../shared/qrContract';
+import type { ResumeData } from '../types.js';
+import { A4_HEIGHT_PX, A4_WIDTH_PX } from '../shared/a4.js';
+import { getCanvasTemplateSpec } from './canvaTemplateSpecs.js';
+import { buildLinkedinQrUrl, buildWhatsappQrUrl, QR_ERROR_CORRECTION, QR_PIXELS_PER_MODULE, qrPngDataUrl } from '../shared/qrContract.js';
 
 export type CanvasQrKind = 'linkedin' | 'whatsapp';
 

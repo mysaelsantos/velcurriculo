@@ -3,7 +3,6 @@ import type { CanvaFileFormat, ResumeData } from '../../types.js';
 import { validatePdfResponseSize, validateRequestBodySize } from '../../server/http/guards.js';
 import { renderResumePdf } from '../../server/pdf/resumePdf.js';
 import { persistCanvaFiles, persistPdfRender } from '../../server/supabase/pdfStorage.js';
-import { renderCanvaFiles } from '../../server/canva/canvaFiles.js';
 import { claimRenderToken, completeRenderTokenClaim } from '../../server/supabase/renderTokens.js';
 import { findTransactionSnapshotForRender } from '../../server/supabase/transactions.js';
 
@@ -53,6 +52,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (formats) {
+      // Sob demanda: uma falha no grafo do motor Canva nao derruba o render padrao do site.
+      const { renderCanvaFiles } = await import('../../server/canva/canvaFiles.js');
       const canva = await renderCanvaFiles(resumeSnapshot, { formats });
       const files = await persistCanvaFiles(canva.files, resumeSnapshot, { template: canva.template, pageCount: canva.pageCount });
       await completeRenderTokenClaim(tokenCheck.claimId);

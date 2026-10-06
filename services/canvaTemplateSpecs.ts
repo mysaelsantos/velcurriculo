@@ -1,5 +1,5 @@
-import { A4_HEIGHT_PX, A4_WIDTH_PX } from '../shared/a4';
-import type { Style } from '../types';
+import { A4_HEIGHT_PX, A4_WIDTH_PX } from '../shared/a4.js';
+import type { Style } from '../types.js';
 
 export type CanvasTemplateName = Style['template'];
 

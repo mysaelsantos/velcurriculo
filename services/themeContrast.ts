@@ -1,4 +1,4 @@
-import { DEFAULT_THEME_COLOR, hexToRgb, normalizeHexColorOr } from '../shared/hexColor';
+import { DEFAULT_THEME_COLOR, hexToRgb, normalizeHexColorOr } from '../shared/hexColor.js';
 
 export interface HeaderContrastColors {
   isLight: boolean;
