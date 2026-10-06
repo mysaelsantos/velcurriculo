@@ -96,6 +96,20 @@ for (const perfil of PERFIS.filter((p, i, todos) => todos.findIndex(o => o.resum
   const comMarca = tinta(previa.files[0].bytes, centro).n;
   const semMarca = tinta(pngs[0].bytes, centro).n;
   conferir(comMarca - semMarca > 5_000, `${t}: previa tem marca d'agua (+${comMarca - semMarca} px no centro)`);
+  // ...e tambem no cabecalho escuro do Moderno (onde a marca escura sumia no azul)
+  if (t === 'template-modern') {
+    const cabecalho = { x: 600, y: 80, w: 700, h: 400 };
+    const a = PNG.sync.read(previa.files[0].bytes);
+    const b = PNG.sync.read(pngs[0].bytes);
+    let mudou = 0;
+    for (let j = cabecalho.y; j < cabecalho.y + cabecalho.h; j++) {
+      for (let i = cabecalho.x; i < cabecalho.x + cabecalho.w; i++) {
+        const o = (j * a.width + i) * 4;
+        if (Math.abs(a.data[o] - b.data[o]) + Math.abs(a.data[o + 1] - b.data[o + 1]) + Math.abs(a.data[o + 2] - b.data[o + 2]) > 40) mudou++;
+      }
+    }
+    conferir(mudou > 3_000, `${t}: marca d'agua visivel no cabecalho escuro (${mudou} px)`);
+  }
 
   // Word: texto editavel + um fundo por pagina + fontes embutidas
   const docx = unzipSync(new Uint8Array(pago.files.find(f => f.format === 'docx')!.bytes));

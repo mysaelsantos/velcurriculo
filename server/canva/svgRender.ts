@@ -186,7 +186,11 @@ function watermarkSvg(label: string): string {
       rows.push(`<text x="${col * 420 + (row % 2) * 210}" y="${row * 150}" font-family="Poppins" font-weight="700" font-size="44">${escapeXml(label)}</text>`);
     }
   }
-  return `<g transform="rotate(-30 ${A4_WIDTH_PX / 2} ${A4_HEIGHT_PX / 2})" fill="#1e3a8a" fill-opacity="0.12">${rows.join('')}</g>`;
+  // Duas camadas: a escura aparece no corpo branco; a clara, nos cabecalhos escuros (sem ela,
+  // a marca sumia no azul do template Moderno e o cabecalho saia praticamente limpo).
+  const rotate = `rotate(-30 ${A4_WIDTH_PX / 2} ${A4_HEIGHT_PX / 2})`;
+  return `<g transform="${rotate}" fill="#1e3a8a" fill-opacity="0.12">${rows.join('')}</g>`
+    + `<g transform="${rotate}" fill="#ffffff" fill-opacity="0.16">${rows.join('')}</g>`;
 }
 
 export type PageSvgOptions = {
