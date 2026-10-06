@@ -4,6 +4,7 @@ import { useVelFlow, type VelFlow } from './useVelFlow';
 import { StepBody, StepList, useStepMeta } from './VelSteps';
 import VelIntro, { VelLogo } from './VelIntro';
 import VelResumePreview from './VelResumePreview';
+import { ConfirmProvider } from './VelSortable';
 import { trackVisitor } from '../../services/tracker';
 import { FORM_STEPS, type ChatMessage } from './velModel';
 
@@ -15,6 +16,8 @@ import { FORM_STEPS, type ChatMessage } from './velModel';
  */
 
 const COLL = 76;
+/** Espaço que o botão principal ocupa no rodapé do painel (botão + respiro), reservado no fim do conteúdo. */
+const CTA_SPACE = 86;
 const BLUE = '#0056d6';
 
 const Dots = () => (
@@ -151,7 +154,16 @@ const scrim = (rgb: string, dir: 'top' | 'bottom'): React.CSSProperties => {
   };
 };
 
+/** Confirmações ("tem certeza?") ficam disponíveis para todas as etapas. */
 export default function VelApp() {
+  return (
+    <ConfirmProvider>
+      <VelScreen />
+    </ConfirmProvider>
+  );
+}
+
+function VelScreen() {
   const v = useVelFlow();
   const { flow } = v;
   const meta = useStepMeta(v);
@@ -189,7 +201,9 @@ export default function VelApp() {
       if (modal.offsetHeight) setModalH(modal.offsetHeight);
     });
     ro.observe(root);
-    ro.observe(modal);
+    // border-box: o espaço reservado ao botão é padding, e a caixa de conteúdo não muda quando
+    // ele aparece — sem isto a medida ficava velha e a rolagem não ligava.
+    ro.observe(modal, { box: 'border-box' });
     return () => ro.disconnect();
   }, []);
 
@@ -211,7 +225,14 @@ export default function VelApp() {
   const p2 = flow.phase === 2;
   const desktop = rootW >= 768;
   const mode = flow.list || meta.auto ? 'hidden' : meta.ok ? 'ready' : meta.sec ? 'sec' : 'hidden';
-  const cap = Math.max(240, Math.min(flow.step === 'ctpsHelp' || (flow.step === 'pay' && v.terms) ? 700 : 500, rootH - (p2 ? 150 : 100)));
+  const ctaVisible = mode !== 'hidden';
+  /*
+   * Teto do painel = a tela disponível, deixando o cabeçalho (e, na fase do currículo, o
+   * seletor Currículo/Conversa) à vista. O protótipo travava em 500px: em celular alto o
+   * painel parava de crescer com metade da tela livre, e um curso ou experiência a mais (ou o
+   * campo de e-mail do pagamento) virava rolagem em vez de o card crescer.
+   */
+  const cap = Math.max(240, rootH - (p2 ? 132 : 84));
   const full = 20 + Math.min(modalH, cap);
   const base = flow.open ? full : COLL;
   const h = drag.on ? Math.max(COLL, Math.min(full, base - drag.dy)) : base;
@@ -357,24 +378,28 @@ export default function VelApp() {
                 <div style={{ width: 36, height: 4, borderRadius: 2, background: drag.on ? '#aab3c2' : '#d5dae2', transition: 'background .2s' }} />
               </div>
               <div style={{ position: 'relative' }}>
-                <div ref={bodyRef} style={{ height: Math.max(0, h - 20), overflowY: flow.open && !drag.on && modalH > cap ? 'auto' : 'hidden', overscrollBehavior: 'contain' }}>
-                  <div ref={modalRef} style={{ padding: '2px 18px 18px', display: 'flex', flexDirection: 'column', gap: 14, opacity: Math.min(1, p * 1.4), pointerEvents: flow.open ? 'auto' : 'none', transition: drag.on ? 'none' : 'opacity .35s ease' }}>
+                {/*
+                  A rolagem fica só no conteúdo da etapa. O botão principal mora FORA dela, preso
+                  ao rodapé do painel: antes ele era `sticky` dentro da área que rola e, no fim da
+                  rolagem (e no "quique" do iOS), andava junto com o conteúdo.
+                */}
+                <div ref={bodyRef} style={{ height: Math.max(0, h - 20), overflowY: flow.open && !drag.on && modalH > cap ? 'auto' : 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch' } as React.CSSProperties}>
+                  <div ref={modalRef} style={{ padding: `2px 18px ${ctaVisible ? CTA_SPACE : 18}px`, display: 'flex', flexDirection: 'column', gap: 14, opacity: Math.min(1, p * 1.4), pointerEvents: flow.open ? 'auto' : 'none', transition: drag.on ? 'none' : `opacity .35s ease, padding-bottom .45s ${ease}` }}>
                     <div key={`${flow.list}-${flow.step}-${v.terms}`} style={{ display: 'flex', flexDirection: 'column', gap: 4, minHeight: flow.list ? 0 : 120, opacity: v.typing && !p2 ? 0.45 : 1, transition: 'opacity .25s', animation: `${flow.dir > 0 ? 'vR' : 'vL'} .45s cubic-bezier(.2,.8,.2,1) both` }}>
                       {flow.list ? <StepList v={v} /> : <StepBody v={v} meta={meta} />}
                     </div>
-                    <div style={{ position: 'sticky', bottom: 18, zIndex: 3 }}>
-                      <div aria-hidden="true" style={{ position: 'absolute', left: -18, right: -18, top: -30, bottom: -34, zIndex: -1, pointerEvents: 'none', opacity: mode === 'hidden' ? 0 : 1, transition: 'opacity .3s', ...scrim('255,255,255', 'bottom') }} />
-                      <div style={{ height: mode === 'hidden' ? 0 : 50, marginTop: mode === 'hidden' ? -14 : 0, opacity: mode === 'hidden' ? 0 : 1, overflow: 'hidden', transition: `height .45s ${ease}, margin-top .45s ${ease}, opacity .3s ease` }}>
-                        <button onClick={ctaGo} className="vel-press-sm" style={{ position: 'relative', width: '100%', height: 50, border: 'none', borderRadius: 999, background: ctaBg, cursor: 'pointer', overflow: 'hidden', transition: 'background .4s ease' }}>
-                          <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14.5, fontWeight: 500, color: '#0f1729', opacity: mode === 'ready' ? 0 : 1, transform: mode === 'ready' ? 'translateY(-16px)' : 'none', transition: `opacity .3s, transform .45s ${ease}` }}>{meta.sec || ''}</span>
-                          <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: 15, fontWeight: 500, color: '#fff', opacity: mode === 'ready' ? 1 : 0, transform: mode === 'ready' ? 'none' : 'translateY(16px)', transition: `opacity .3s, transform .45s ${ease}` }}>
-                            {ctaLabel}
-                            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7h8M7.5 3.5L11 7l-3.5 3.5" /></svg>
-                          </span>
-                        </button>
-                      </div>
-                    </div>
                   </div>
+                </div>
+
+                <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: '0 18px 18px', zIndex: 3, opacity: ctaVisible ? Math.min(1, p * 1.4) : 0, transform: ctaVisible ? 'none' : 'translateY(14px)', pointerEvents: ctaVisible && flow.open ? 'auto' : 'none', transition: drag.on ? 'none' : `opacity .3s ease, transform .45s ${ease}` }}>
+                  <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, top: -28, bottom: 0, zIndex: -1, pointerEvents: 'none', ...scrim('255,255,255', 'bottom') }} />
+                  <button onClick={ctaGo} className="vel-press-sm" style={{ position: 'relative', width: '100%', height: 50, border: 'none', borderRadius: 999, background: ctaBg, cursor: 'pointer', overflow: 'hidden', transition: 'background .4s ease' }}>
+                    <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14.5, fontWeight: 500, color: '#0f1729', opacity: mode === 'ready' ? 0 : 1, transform: mode === 'ready' ? 'translateY(-16px)' : 'none', transition: `opacity .3s, transform .45s ${ease}` }}>{meta.sec || ''}</span>
+                    <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: 15, fontWeight: 500, color: '#fff', opacity: mode === 'ready' ? 1 : 0, transform: mode === 'ready' ? 'none' : 'translateY(16px)', transition: `opacity .3s, transform .45s ${ease}` }}>
+                      {ctaLabel}
+                      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7h8M7.5 3.5L11 7l-3.5 3.5" /></svg>
+                    </span>
+                  </button>
                 </div>
 
                 {/* Barra recolhida: etapas + mensagem */}

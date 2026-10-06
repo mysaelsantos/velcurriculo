@@ -10,16 +10,16 @@ import type { Experience, Language, ResumeData, Style } from '../../types';
 
 export type StepKey =
   | 'start' | 'ai' | 'ctps' | 'ctpsHelp'
-  | 'name' | 'role' | 'bin' | 'exp' | 'period' | 'edu' | 'courses' | 'contact' | 'personal' | 'style' | 'photo' | 'langs' | 'skills' | 'summary'
+  | 'name' | 'role' | 'bin' | 'exp' | 'period' | 'edu' | 'courses' | 'contact' | 'address' | 'age' | 'marital' | 'cnh' | 'style' | 'photo' | 'langs' | 'skills' | 'summary'
   | 'pay' | 'pix' | 'download' | 'rate';
 
-export type FormStep = Extract<StepKey, 'name' | 'role' | 'bin' | 'exp' | 'period' | 'edu' | 'courses' | 'contact' | 'personal' | 'style' | 'photo' | 'langs' | 'skills' | 'summary'>;
+export type FormStep = Extract<StepKey, 'name' | 'role' | 'bin' | 'exp' | 'period' | 'edu' | 'courses' | 'contact' | 'address' | 'age' | 'marital' | 'cnh' | 'style' | 'photo' | 'langs' | 'skills' | 'summary'>;
 
-export const FORM_STEPS: FormStep[] = ['name', 'role', 'bin', 'exp', 'period', 'edu', 'courses', 'contact', 'personal', 'style', 'photo', 'langs', 'skills', 'summary'];
+export const FORM_STEPS: FormStep[] = ['name', 'role', 'bin', 'exp', 'period', 'edu', 'courses', 'contact', 'address', 'age', 'marital', 'cnh', 'style', 'photo', 'langs', 'skills', 'summary'];
 
 export const STEP_LABEL: Record<FormStep, string> = {
   name: 'Nome', role: 'Cargo', bin: 'Já trabalhou?', exp: 'Experiência', period: 'Período', edu: 'Formação', courses: 'Cursos',
-  contact: 'Contato', personal: 'Dados pessoais', style: 'Visual', photo: 'Foto', langs: 'Idiomas', skills: 'Habilidades', summary: 'Resumo',
+  contact: 'Contato', address: 'Endereço', age: 'Idade', marital: 'Estado civil', cnh: 'CNH', style: 'Visual', photo: 'Foto', langs: 'Idiomas', skills: 'Habilidades', summary: 'Resumo',
 };
 
 export type MonthYear = { m: number; y: number };
@@ -186,7 +186,10 @@ export const stepsCoveredBy = (resume: ResumeData): FormStep[] => {
   if (resume.education.some(e => e.degree.trim())) done.push('edu');
   if (resume.courses.length) done.push('courses');
   if (isEmailValid(p.email) || p.phone.replace(/\D/g, '').length >= 10) done.push('contact');
-  if (p.address.trim() || p.age.trim() || p.maritalStatus.trim() || p.cnh.trim()) done.push('personal');
+  if (p.address.trim()) done.push('address');
+  if (p.age.trim()) done.push('age');
+  if (p.maritalStatus.trim()) done.push('marital');
+  if (p.cnh.trim()) done.push('cnh');
   if (p.profilePicture) done.push('photo');
   if (resume.languages.length) done.push('langs');
   if (resume.skills.length) done.push('skills');

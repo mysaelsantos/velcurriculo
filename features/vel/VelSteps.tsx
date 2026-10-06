@@ -8,6 +8,7 @@ import {
   maskPhone, nowMonth, phoneDigits,
 } from './velModel';
 import { BASE_PRICE, PIX_TTL_MS } from './velServices';
+import { GripIcon, SortableList, moveItem, useConfirm, type DragHandleProps } from './VelSortable';
 import { MAX_PROFESSIONAL_EXPERIENCES } from '../../shared/resumeLimits';
 
 const MUTED = '#8a94a6';
@@ -81,10 +82,14 @@ export function useStepMeta(v: VelFlow): StepMeta {
     };
     case 'edu': return { ok: !!edu?.degree.trim(), ...sub(edu?.degree ? 'Instituição e ano são opcionais' : 'Escolha a sua formação'), go: commit('edu') };
     case 'courses': return { ok: resume.courses.length > 0, sec: 'Pular', ...sub(resume.courses.length ? `${resume.courses.length} adicionado(s) · instituição e ano são opcionais` : 'Toque nas sugestões ou digite o nome'), go: commit('courses') };
-    case 'personal': {
-      const any = !!(p.address.trim() || p.age.trim() || p.maritalStatus || p.cnh);
-      return { ok: any, sec: 'Pular', ...sub('Opcional · aparece no topo do currículo'), go: commit('personal') };
+    case 'address': return { ok: !!p.address.trim(), sec: 'Pular', ...sub('Cidade e bairro bastam · aparece no topo do currículo'), go: commit('address') };
+    case 'age': {
+      const n = Number(p.age);
+      const valid = !!p.age && n >= 14 && n <= 99;
+      return { ok: valid, sec: 'Pular', ...(p.age && !valid ? sub('Confira a idade', WARN) : sub('Opcional · sai como "32 anos"')), go: commit('age') };
     }
+    case 'marital': return { ok: !!p.maritalStatus, sec: 'Pular', ...sub('Opcional · toque numa opção'), go: commit('marital') };
+    case 'cnh': return { ok: !!p.cnh, sec: 'Pular', ...sub(p.cnh === 'Não possuo' ? 'Não vai aparecer no currículo' : 'Opcional · toque na categoria'), go: commit('cnh') };
     case 'contact': return { ok: emailValid || phoneValid, sec: 'Pular', ...(p.email.includes('@') && !emailValid ? sub('Confira o e-mail', ERR) : sub('E-mail ou telefone, pelo menos um')), go: commit('contact') };
     case 'style': return { ok: !v.picker, auto: v.picker, ...sub(v.picker ? 'Ajuste o tom do currículo' : 'Veja a mudança no currículo'), go: commit('style') };
     case 'photo': return { ok: !!p.profilePicture && !v.cropping, auto: v.cropping, sec: 'Pular', ...sub(v.cropping ? 'Arraste para posicionar e use o zoom' : p.profilePicture ? 'Ficou ótima' : 'Toque no círculo para enviar'), go: commit('photo') };
@@ -334,15 +339,52 @@ function StepBin({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   );
 }
 
-/** Abas das experiências/formações já cadastradas, para trocar qual está em edição. */
-function ItemTabs({ items, current, onPick }: { items: string[]; current: number; onPick: (i: number) => void }) {
-  if (items.length < 2) return null;
+/** Alça de arrastar + "x" com confirmação — o par de ações de todo card de lista. */
+function RowActions({ handle, onRemove, removeTitle, removeMessage, tone = '#fff' }: {
+  handle?: DragHandleProps; onRemove: () => void; removeTitle: string; removeMessage?: string; tone?: string;
+}) {
+  const confirm = useConfirm();
+  const btn: React.CSSProperties = { width: 30, height: 30, flex: 'none', border: 'none', borderRadius: '50%', background: tone, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0 };
   return (
-    <div style={{ display: 'flex', gap: 6, overflowX: 'auto', margin: '0 -18px', padding: '2px 18px' }}>
-      {items.map((label, i) => (
-        <button key={i} onClick={() => onPick(i)} style={{ ...chip(i === current), maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis' }}>{label || `Item ${i + 1}`}</button>
-      ))}
-    </div>
+    <span style={{ display: 'flex', gap: 6, flex: 'none' }}>
+      {handle && <button type="button" {...handle} style={{ ...btn, ...handle.style }}><GripIcon /></button>}
+      <button
+        type="button"
+        aria-label="Remover"
+        onClick={async e => { e.stopPropagation(); if (await confirm({ title: removeTitle, message: removeMessage || 'Essa informação sai do seu currículo.' })) onRemove(); }}
+        style={{ ...btn, cursor: 'pointer' }}
+      >
+        <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="#5f6b7f" strokeWidth="1.8" strokeLinecap="round"><path d="M2 2l6 6M8 2l-6 6" /></svg>
+      </button>
+    </span>
+  );
+}
+
+/**
+ * Experiências/formações já cadastradas: tocar escolhe qual editar, a alça (ou segurar o card
+ * por 1,3 s) muda a ordem — que é a ordem do currículo — e o "x" exclui com confirmação.
+ */
+function ItemList({ entries, current, onPick, onRemove, onReorder, noun }: {
+  entries: Array<{ id: string; label: string }>; current: number; onPick: (i: number) => void;
+  onRemove: (i: number) => void; onReorder: (from: number, to: number) => void; noun: string;
+}) {
+  if (entries.length < 2) return null;
+  return (
+    <SortableList
+      items={entries}
+      getKey={e => e.id}
+      onReorder={onReorder}
+      gap={6}
+      render={(entry, i, { handle }) => {
+        const on = i === current;
+        return (
+          <div onClick={() => onPick(i)} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 48, background: on ? '#f5f9ff' : '#f7f8fa', boxShadow: on ? `0 0 0 2px ${BLUE}` : 'none', borderRadius: 20, padding: '6px 6px 6px 16px', cursor: 'pointer' }}>
+            <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 500, color: on ? BLUE : '#0f1729', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.label || `${noun} ${i + 1}`}</span>
+            <RowActions handle={handle} onRemove={() => onRemove(i)} removeTitle={`Excluir ${entry.label || `${noun.toLowerCase()} ${i + 1}`}?`} />
+          </div>
+        );
+      }}
+    />
   );
 }
 
@@ -390,7 +432,7 @@ function StepExp({ v, meta, onEnter }: { v: VelFlow; meta: StepMeta; onEnter: (e
   return (
     <div style={col(12)}>
       <StepTitle title={idx === 0 ? 'Experiência mais recente' : `Experiência ${idx + 1}`} meta={meta} />
-      <ItemTabs items={list.map(e => [e.jobTitle, e.company].filter(Boolean).join(' · '))} current={idx} onPick={v.selectExperience} />
+      <ItemList noun="Experiência" entries={list.map(e => ({ id: e.id, label: [e.jobTitle, e.company].filter(Boolean).join(' · ') }))} current={idx} onPick={v.selectExperience} onRemove={v.removeExperience} onReorder={v.reorderExperiences} />
       <input className="vel-input" value={exp?.jobTitle || ''} maxLength={CHAR_LIMITS.expJobTitle} onChange={e => v.patchExperience({ jobTitle: e.target.value })} onKeyDown={onEnter} placeholder="Cargo" style={inputStyle()} />
       <input className="vel-input" value={exp?.company || ''} maxLength={CHAR_LIMITS.expCompany} onChange={e => v.patchExperience({ company: e.target.value })} onKeyDown={onEnter} placeholder="Empresa" style={inputStyle()} />
       <input className="vel-input" value={exp?.location || ''} maxLength={CHAR_LIMITS.expLocation} onChange={e => v.patchExperience({ location: e.target.value })} placeholder="Cidade (opcional)" style={inputStyle()} />
@@ -406,7 +448,6 @@ function StepExp({ v, meta, onEnter }: { v: VelFlow; meta: StepMeta; onEnter: (e
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
         {canAdd ? <button onClick={v.addExperience} style={linkBtn()}>+ Outra experiência</button> : <span />}
-        {list.length > 1 && <button onClick={() => v.removeExperience(idx)} style={linkBtn(ERR)}>Remover esta</button>}
       </div>
     </div>
   );
@@ -479,7 +520,7 @@ function StepEdu({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   return (
     <div style={col(12)}>
       <StepTitle title="Até onde você estudou?" meta={meta} />
-      <ItemTabs items={list.map(e => e.degree)} current={idx} onPick={v.selectEducation} />
+      <ItemList noun="Formação" entries={list.map(e => ({ id: e.id, label: [e.degree, e.institution].filter(Boolean).join(' · ') }))} current={idx} onPick={v.selectEducation} onRemove={v.removeEducation} onReorder={v.reorderEducation} />
       <div style={col(6)}>
         {options.map(label => {
           const on = edu?.degree === label;
@@ -497,7 +538,6 @@ function StepEdu({ v, meta }: { v: VelFlow; meta: StepMeta }) {
       )}
       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
         {edu?.degree ? <button onClick={v.addEducation} style={linkBtn()}>+ Outra formação</button> : <span />}
-        {list.length > 1 && <button onClick={() => v.removeEducation(idx)} style={linkBtn(ERR)}>Remover esta</button>}
       </div>
     </div>
   );
@@ -518,20 +558,23 @@ function StepCourses({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   return (
     <div style={col(12)}>
       <StepTitle title="Fez algum curso?" meta={meta} />
-      {courses.map(c => (
-        <div key={c.id} style={{ ...col(6), background: '#f7f8fa', borderRadius: 20, padding: '10px 10px 10px 16px', animation: 'vin .3s ease both' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <span style={{ fontSize: 14, fontWeight: 500, color: '#0f1729' }}>{c.name}</span>
-            <button aria-label="Remover" onClick={() => setCourses(list => list.filter(x => x.id !== c.id))} style={{ width: 28, height: 28, flex: 'none', border: 'none', borderRadius: '50%', background: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="#5f6b7f" strokeWidth="1.8" strokeLinecap="round"><path d="M2 2l6 6M8 2l-6 6" /></svg>
-            </button>
+      <SortableList
+        items={courses}
+        getKey={c => c.id}
+        onReorder={(from, to) => setCourses(list => moveItem(list, from, to))}
+        render={(c, _i, { handle }) => (
+          <div style={{ ...col(6), background: '#f7f8fa', borderRadius: 20, padding: '10px 10px 10px 16px', animation: 'vin .3s ease both' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <span style={{ fontSize: 14, fontWeight: 500, color: '#0f1729' }}>{c.name}</span>
+              <RowActions handle={courses.length > 1 ? handle : undefined} onRemove={() => setCourses(list => list.filter(x => x.id !== c.id))} removeTitle={`Excluir o curso ${c.name}?`} />
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input value={c.institution} maxLength={CHAR_LIMITS.courseInstitution} onChange={e => setCourses(list => list.map(x => (x.id === c.id ? { ...x, institution: e.target.value } : x)))} placeholder="Instituição" style={small} />
+              <input type="tel" inputMode="numeric" value={c.completionDate} onChange={e => setCourses(list => list.map(x => (x.id === c.id ? { ...x, completionDate: e.target.value.replace(/\D/g, '').slice(0, 4) } : x)))} placeholder="Ano" style={{ ...small, flex: '0 0 72px' }} />
+            </div>
           </div>
-          <div style={{ display: 'flex', gap: 6 }}>
-            <input value={c.institution} maxLength={CHAR_LIMITS.courseInstitution} onChange={e => setCourses(list => list.map(x => (x.id === c.id ? { ...x, institution: e.target.value } : x)))} placeholder="Instituição" style={small} />
-            <input type="tel" inputMode="numeric" value={c.completionDate} onChange={e => setCourses(list => list.map(x => (x.id === c.id ? { ...x, completionDate: e.target.value.replace(/\D/g, '').slice(0, 4) } : x)))} placeholder="Ano" style={{ ...small, flex: '0 0 72px' }} />
-          </div>
-        </div>
-      ))}
+        )}
+      />
       <div style={{ display: 'flex', gap: 8, background: '#f5f7fa', borderRadius: 999, padding: '4px 4px 4px 18px', alignItems: 'center' }}>
         <input value={name} maxLength={CHAR_LIMITS.courseName} onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') add(name); }} placeholder="Nome do curso" style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', fontSize: 14, color: '#0f1729' }} />
         <button onClick={() => add(name)} style={{ height: 38, border: 'none', borderRadius: 999, background: '#fff', color: '#0f1729', padding: '0 16px', fontSize: 13, fontWeight: 500, cursor: 'pointer' }}>Adicionar</button>
@@ -545,29 +588,49 @@ function StepCourses({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   );
 }
 
-/**
- * Dados pessoais do formulário de produção que o protótipo não tinha: cidade, idade, estado
- * civil e CNH. O motor imprime no topo do currículo ("32 anos", "CNH: B"); "Não possuo" fica
- * fora do currículo.
+/*
+ * Dados pessoais do formulário de produção, um card para cada (endereço, idade, estado civil,
+ * CNH). O motor imprime no topo do currículo ("32 anos", "CNH: B"); "Não possuo" fica fora.
  */
-function StepPersonal({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+
+function StepAddress({ v, meta, onEnter }: { v: VelFlow; meta: StepMeta; onEnter: (e: React.KeyboardEvent) => void }) {
   const p = v.resume.personalInfo;
-  const toggle = (field: 'maritalStatus' | 'cnh', value: string) => v.setPersonal(field, p[field] === value ? '' : value);
-  const label: React.CSSProperties = { fontSize: 11, fontWeight: 600, letterSpacing: '.06em', color: MUTED, padding: '0 4px' };
   return (
-    <div style={col(12)}>
-      <StepTitle title="Mais sobre você" meta={meta} />
-      <div style={{ display: 'flex', gap: 8 }}>
-        <input className="vel-input" value={p.address} maxLength={CHAR_LIMITS.address} onChange={e => v.setPersonal('address', e.target.value)} placeholder="Cidade, bairro" autoComplete="address-level2" style={inputStyle(50, { flex: 1 })} />
-        <input className="vel-input" type="tel" inputMode="numeric" value={p.age} onChange={e => v.setPersonal('age', e.target.value.replace(/\D/g, '').slice(0, 2))} placeholder="Idade" style={inputStyle(50, { flex: '0 0 92px', padding: '0 16px' })} />
+    <div style={col(14)}>
+      <StepTitle title="Onde você mora?" meta={meta} />
+      <input className="vel-input" value={p.address} maxLength={CHAR_LIMITS.address} onChange={e => v.setPersonal('address', e.target.value)} onKeyDown={onEnter} placeholder="Ex.: Centro, Nova Serrana - MG" autoComplete="address-level2" style={inputStyle(52, { padding: '0 22px', fontSize: 16 })} />
+    </div>
+  );
+}
+
+function StepAge({ v, meta, onEnter }: { v: VelFlow; meta: StepMeta; onEnter: (e: React.KeyboardEvent) => void }) {
+  const p = v.resume.personalInfo;
+  return (
+    <div style={col(14)}>
+      <StepTitle title="Qual a sua idade?" meta={meta} />
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
+        <input className="vel-input" type="tel" inputMode="numeric" value={p.age} onChange={e => v.setPersonal('age', e.target.value.replace(/\D/g, '').slice(0, 2))} onKeyDown={onEnter} placeholder="00" style={inputStyle(64, { width: 120, textAlign: 'center', fontSize: 26, fontWeight: 600, padding: 0, fontVariantNumeric: 'tabular-nums' })} />
+        <span style={{ fontSize: 16, color: '#5f6b7f' }}>anos</span>
       </div>
-      <span style={label}>ESTADO CIVIL</span>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-        {MARITAL_OPTIONS.map(o => <button key={o} onClick={() => toggle('maritalStatus', o)} style={{ ...chip(p.maritalStatus === o), height: 36 }}>{o}</button>)}
-      </div>
-      <span style={label}>CNH</span>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-        {CNH_OPTIONS.map(o => <button key={o} onClick={() => toggle('cnh', o)} style={{ ...chip(p.cnh === o), height: 36, minWidth: 44 }}>{o}</button>)}
+    </div>
+  );
+}
+
+/** Escolha única que avança sozinha, como os atalhos do protótipo; tocar de novo desmarca. */
+function ChoiceStep({ v, meta, title, field, step, options, minWidth }: {
+  v: VelFlow; meta: StepMeta; title: string; field: 'maritalStatus' | 'cnh'; step: FormStep; options: string[]; minWidth?: number;
+}) {
+  const value = v.resume.personalInfo[field];
+  const pick = (o: string) => {
+    if (value === o) { v.setPersonal(field, ''); return; }
+    v.setPersonal(field, o);
+    setTimeout(() => v.commit(step), 450);
+  };
+  return (
+    <div style={col(14)}>
+      <StepTitle title={title} meta={meta} />
+      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
+        {options.map(o => <button key={o} onClick={() => pick(o)} style={{ ...chip(value === o), height: 44, padding: '0 18px', fontSize: 14, minWidth }}>{o}</button>)}
       </div>
     </div>
   );
@@ -771,6 +834,7 @@ function StepStyle({ v, meta }: { v: VelFlow; meta: StepMeta }) {
 const CROP = 220;
 
 function StepPhoto({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+  const askConfirm = useConfirm();
   const fileRef = useRef<HTMLInputElement>(null);
   const photo = v.resume.personalInfo.profilePicture;
   const [src, setSrc] = useState<string | null>(null);
@@ -848,7 +912,7 @@ function StepPhoto({ v, meta }: { v: VelFlow; meta: StepMeta }) {
             <div style={{ display: 'flex', gap: 8, animation: 'vin .3s ease both' }}>
               <button onClick={() => fileRef.current?.click()} style={small}>Trocar foto</button>
               {src && <button onClick={() => v.setCropping(true)} style={small}>Ajustar</button>}
-              <button onClick={() => { v.setPersonal('profilePicture', ''); setSrc(null); }} style={{ ...small, color: ERR }}>Remover</button>
+              <button onClick={async () => { if (await askConfirm({ title: 'Remover a foto?', message: 'O currículo fica sem foto.', confirmLabel: 'Remover' })) { v.setPersonal('profilePicture', ''); setSrc(null); } }} style={{ ...small, color: ERR }}>Remover</button>
             </div>
           )}
         </div>
@@ -871,15 +935,13 @@ function StepLangs({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   return (
     <div style={col(14)}>
       <StepTitle title="Fala outros idiomas?" meta={meta} />
-      {langs.map(l => {
+      <SortableList items={langs} getKey={l => l.id} gap={14} onReorder={(from, to) => setLangs(list => moveItem(list, from, to))} render={(l, _i, { handle }) => {
         const idx = Math.max(0, LANG_LEVELS.indexOf(l.proficiency as typeof LANG_LEVELS[number]));
         return (
-          <div key={l.id} style={{ ...col(8), animation: 'vin .3s ease both' }}>
+          <div style={{ ...col(8), animation: 'vin .3s ease both', background: '#fff', borderRadius: 20 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 4px' }}>
               <span style={{ fontSize: 14, fontWeight: 500 }}>{l.language}</span>
-              <button aria-label="Remover" onClick={() => setLangs(list => list.filter(x => x.id !== l.id))} style={{ width: 28, height: 28, border: 'none', borderRadius: '50%', background: '#f2f4f7', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="#5f6b7f" strokeWidth="1.8" strokeLinecap="round"><path d="M2 2l6 6M8 2l-6 6" /></svg>
-              </button>
+              <RowActions tone="#f2f4f7" handle={langs.length > 1 ? handle : undefined} onRemove={() => setLangs(list => list.filter(x => x.id !== l.id))} removeTitle={`Excluir ${l.language}?`} />
             </div>
             <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: `repeat(${LANG_LEVELS.length},1fr)`, background: '#f2f4f7', borderRadius: 999, padding: 3 }}>
               <div style={{ position: 'absolute', top: 3, bottom: 3, left: 3, width: `calc(${100 / LANG_LEVELS.length}% - 1.5px)`, background: BLUE, borderRadius: 999, transform: `translateX(${idx * 100}%)`, transition: 'transform .4s cubic-bezier(.32,.72,0,1)' }} />
@@ -889,7 +951,7 @@ function StepLangs({ v, meta }: { v: VelFlow; meta: StepMeta }) {
             </div>
           </div>
         );
-      })}
+      }} />
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
         {LANG_SUGGESTIONS.filter(n => !langs.some(l => l.language === n)).map((label, i) => (
           <button key={label} onClick={() => setLangs(list => [...list, { id: createId(), language: label, proficiency: 'Básico' }])} style={{ ...chip(false), height: 36, animation: `vpop .45s ${i * 0.05}s cubic-bezier(.34,1.56,.64,1) both` }}>+ {label}</button>
@@ -905,6 +967,7 @@ function StepLangs({ v, meta }: { v: VelFlow; meta: StepMeta }) {
 
 function StepSkills({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   const skills = v.resume.skills;
+  const confirm = useConfirm();
   const [input, setInput] = useState('');
   const [aiSugs, setAiSugs] = useState<string[]>([]);
   const setSkills = (list: string[]) => v.patchResume(r => ({ ...r, skills: list }));
@@ -930,7 +993,7 @@ function StepSkills({ v, meta }: { v: VelFlow; meta: StepMeta }) {
         {skills.map(label => (
           <span key={label} style={{ height: 32, borderRadius: 999, background: BLUE, color: '#fff', fontSize: 12.5, fontWeight: 500, display: 'flex', alignItems: 'center', gap: 6, padding: '0 6px 0 12px', animation: 'vpop .4s cubic-bezier(.34,1.56,.64,1) both' }}>
             {label}
-            <button aria-label="Remover" onClick={() => setSkills(skills.filter(x => x !== label))} style={{ width: 20, height: 20, border: 'none', borderRadius: '50%', background: 'rgba(255,255,255,.2)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <button aria-label="Remover" onClick={async () => { if (await confirm({ title: `Excluir ${label}?`, message: 'Essa habilidade sai do seu currículo.' })) setSkills(skills.filter(x => x !== label)); }} style={{ width: 20, height: 20, border: 'none', borderRadius: '50%', background: 'rgba(255,255,255,.2)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <svg width="8" height="8" viewBox="0 0 10 10" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round"><path d="M2 2l6 6M8 2l-6 6" /></svg>
             </button>
           </span>
@@ -1278,7 +1341,10 @@ export function StepBody({ v, meta }: { v: VelFlow; meta: StepMeta }) {
     case 'period': return <StepPeriod v={v} meta={meta} />;
     case 'edu': return <StepEdu v={v} meta={meta} />;
     case 'courses': return <StepCourses v={v} meta={meta} />;
-    case 'personal': return <StepPersonal v={v} meta={meta} />;
+    case 'address': return <StepAddress v={v} meta={meta} onEnter={onEnter} />;
+    case 'age': return <StepAge v={v} meta={meta} onEnter={onEnter} />;
+    case 'marital': return <ChoiceStep v={v} meta={meta} title="Qual o seu estado civil?" field="maritalStatus" step="marital" options={MARITAL_OPTIONS} />;
+    case 'cnh': return <ChoiceStep v={v} meta={meta} title="Você tem CNH?" field="cnh" step="cnh" options={CNH_OPTIONS} minWidth={56} />;
     case 'contact': return <StepContact v={v} meta={meta} />;
     case 'style': return <StepStyle v={v} meta={meta} />;
     case 'photo': return <StepPhoto v={v} meta={meta} />;

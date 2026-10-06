@@ -13,6 +13,7 @@ import {
   clearPixSession, createPixPayment, versionId, downloadResume, isPixPaid, readPaidSnapshots, readPixSession, readSavedResumes,
   rememberPaidSnapshot, savePixSession, saveResumeToHistory, sendReview, validateCoupon,
 } from './velServices';
+import { moveItem } from './VelSortable';
 
 /**
  * Máquina de estados da interface Vel.
@@ -272,6 +273,24 @@ export function useVelFlow() {
     setFlow(f => ({ ...f, expIdx: next, period: periodFromExperience(rest[next]) }));
   }, [patchResume]);
 
+  /** Reordena mantendo selecionado o mesmo item que estava em edição. */
+  const remapIndex = (idx: number, from: number, to: number) => {
+    if (idx === from) return to;
+    if (from < idx && idx <= to) return idx - 1;
+    if (to <= idx && idx < from) return idx + 1;
+    return idx;
+  };
+
+  const reorderExperiences = useCallback((from: number, to: number) => {
+    patchResume(r => ({ ...r, experiences: moveItem(r.experiences, from, to) }));
+    setFlow(f => ({ ...f, expIdx: remapIndex(f.expIdx || 0, from, to) }));
+  }, [patchResume]);
+
+  const reorderEducation = useCallback((from: number, to: number) => {
+    patchResume(r => ({ ...r, education: moveItem(r.education, from, to) }));
+    setFlow(f => ({ ...f, eduIdx: remapIndex(f.eduIdx || 0, from, to) }));
+  }, [patchResume]);
+
   const patchEducation = useCallback((patch: Partial<Education>) => {
     const idx = flowRef.current.eduIdx || 0;
     patchResume(r => {
@@ -358,10 +377,14 @@ export function useVelFlow() {
     }
 
     const next = pending(done);
+    // Segue a ordem a partir da etapa atual (estado civil -> CNH) e só depois volta às que
+    // ficaram para trás; antes ia sempre para a primeira pendente da lista inteira.
+    const here = FORM_STEPS.indexOf(k);
+    const following = next.find(s => FORM_STEPS.indexOf(s) > here) || next[0];
     doFlash(k);
     if (!next.length && !isPaid && !f.edit) setFlow(x => ({ ...x, done, step: 'pay', dir: 1 }));
     else if (f.edit || !next.length) setFlow(x => ({ ...x, done, open: false, edit: false }));
-    else setFlow(x => ({ ...x, done, step: next[0], dir: 1 }));
+    else setFlow(x => ({ ...x, done, step: following, dir: 1 }));
   }, [asst, doFlash, isPaid, pending, toPhase2, user]);
 
   const runAction = useCallback((a?: ChatAction) => {
@@ -776,7 +799,7 @@ export function useVelFlow() {
     dl, download, rating, setRating, rateTags, setRateTags, rateText, setRateText, finishRate,
     first, user, asst, commit, openStep, close, runAction, pickStart, handleText,
     patchResume, setPersonal, patchExperience, setPeriod, setEducation, setBin,
-    selectExperience, addExperience, removeExperience, patchEducation, selectEducation, addEducation, removeEducation,
+    selectExperience, addExperience, removeExperience, reorderExperiences, patchEducation, selectEducation, addEducation, removeEducation, reorderEducation,
     hardReset, continueDraft, discardDraft, openSaved, beginIntro,
   };
 }
