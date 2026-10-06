@@ -1,0 +1,1119 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import QRCode from 'qrcode';
+import type { VelFlow } from './useVelFlow';
+import { improveSummary } from './useVelFlow';
+import {
+  COLOR_OPTIONS, COLOR_SUGGESTIONS, EDU_OPTIONS, LANG_LEVELS, LANG_SUGGESTIONS, MONTHS, ROLES, SKILL_SUGGESTIONS,
+  CHAR_LIMITS, STEP_LABEL, SUMMARY_EXAMPLES, TEMPLATES, TERMS, type FormStep, createId, fmtMonth, fmtName, formatBRL, isEmailValid,
+  maskPhone, nowMonth, phoneDigits,
+} from './velModel';
+import { BASE_PRICE, PIX_TTL_MS } from './velServices';
+
+const MUTED = '#8a94a6';
+const WARN = '#b45309';
+const ERR = '#b42318';
+const BLUE = '#0056d6';
+
+/* ------------------------------------------------------------------ */
+/* Regras de cada etapa: subtítulo e estado do botão principal          */
+/* ------------------------------------------------------------------ */
+
+export type StepMeta = {
+  sub: string;
+  subColor: string;
+  /** Pronto: botão azul com o rótulo principal. */
+  ok?: boolean;
+  /** Sem botão (a escolha avança sozinha). */
+  auto?: boolean;
+  /** Rótulo secundário (ex.: "Pular") quando ainda não está pronto. */
+  sec?: string;
+  label?: string;
+  busy?: boolean;
+  doneColor?: boolean;
+  go?: () => void;
+};
+
+const sub = (t: string, c = MUTED) => ({ sub: t, subColor: c });
+
+export function useStepMeta(v: VelFlow): StepMeta {
+  const { flow, resume } = v;
+  const p = resume.personalInfo;
+  const exp = resume.experiences[0];
+  const words = p.name.trim().split(' ').filter(Boolean).length;
+  const emailValid = isEmailValid(p.email);
+  const phoneValid = phoneDigits(p.phone) >= 10;
+  const per = flow.period;
+  const periodValid = per.current || per.end.y * 12 + per.end.m >= per.start.y * 12 + per.start.m;
+  const commit = (k: FormStep) => () => v.commit(k);
+
+  switch (flow.step) {
+    case 'start': return { auto: true, ...sub('Escolha uma opção') };
+    case 'ai':
+    case 'ctps': {
+      const kind = flow.step === 'ai' ? 'ai' : 'ct';
+      const file = v.importFile[kind];
+      const err = v.importErr?.kind === kind ? v.importErr.message : null;
+      return {
+        ok: !!file || !!v.importState,
+        sec: 'Voltar',
+        label: v.importState === 'busy' ? 'Analisando…' : v.importState === 'done' ? 'Dados extraídos' : kind === 'ai' ? 'Analisar arquivo' : 'Analisar PDF',
+        busy: v.importState === 'busy',
+        doneColor: v.importState === 'done',
+        ...(err ? sub(err, ERR) : sub(file ? 'Arquivo pronto para analisar' : kind === 'ai' ? 'PDF, Word ou imagem' : 'PDF da Carteira de Trabalho Digital')),
+        go: () => {
+          if (v.importState) return;
+          if (file) void v.runImport(kind);
+          else { v.setImportErr(null); v.setFlow(f => ({ ...f, step: 'start', dir: -1 })); }
+        },
+      };
+    }
+    case 'ctpsHelp': return { ok: true, label: 'Entendi', ...sub('Siga os passos no app Carteira de Trabalho Digital'), go: () => v.setFlow(f => ({ ...f, step: 'ctps', dir: -1 })) };
+    case 'name': return { ok: words >= 2, ...(words === 1 ? sub('Inclua também o sobrenome', WARN) : sub('Como vai aparecer no topo do currículo')), go: commit('name') };
+    case 'role': return { ok: !!p.jobTitle.trim(), ...sub(p.jobTitle ? `Selecionado: ${p.jobTitle}` : 'Escolha ou digite o seu'), go: commit('role') };
+    case 'bin': return { auto: true, ...sub('Escolha uma opção') };
+    case 'exp': return { ok: !!(exp?.jobTitle.trim() && exp?.company.trim()), ...sub('Cargo e empresa'), go: commit('exp') };
+    case 'period': return {
+      ok: periodValid && v.periodTab === 'start',
+      ...(per.current ? sub(`${fmtMonth(per.start)} – atual`) : v.periodTab === 'end' ? sub('Agora toque no mês em que saiu', BLUE) : sub(`${fmtMonth(per.start)} – ${fmtMonth(per.end)}`)),
+      go: commit('period'),
+    };
+    case 'edu': return { auto: true, ...sub(resume.education[0]?.degree || 'Escolha a sua formação') };
+    case 'contact': return { ok: emailValid || phoneValid, sec: 'Pular', ...(p.email.includes('@') && !emailValid ? sub('Confira o e-mail', ERR) : sub('E-mail ou telefone, pelo menos um')), go: commit('contact') };
+    case 'style': return { ok: !v.picker, auto: v.picker, ...sub(v.picker ? 'Ajuste o tom do currículo' : 'Veja a mudança no currículo'), go: commit('style') };
+    case 'photo': return { ok: !!p.profilePicture && !v.cropping, auto: v.cropping, sec: 'Pular', ...sub(v.cropping ? 'Arraste para posicionar e use o zoom' : p.profilePicture ? 'Ficou ótima' : 'Toque no círculo para enviar'), go: commit('photo') };
+    case 'langs': return { ok: resume.languages.length > 0, sec: 'Não falo outro idioma', ...sub(resume.languages.length ? resume.languages.map(l => l.language).join(', ') : 'Toque para adicionar'), go: commit('langs') };
+    case 'skills': return { ok: resume.skills.length > 0, sec: 'Pular', ...sub(resume.skills.length ? `${resume.skills.length} adicionadas` : 'Toque nas sugestões ou digite'), go: commit('skills') };
+    case 'summary': return { ok: resume.summary.trim().length >= 20, sec: 'Pular', ...(resume.summary && resume.summary.length < 20 ? sub('Escreva pelo menos 20 caracteres', WARN) : sub('Toque num exemplo ou escreva do seu jeito')), go: commit('summary') };
+    case 'pay':
+      if (v.terms) return { ok: true, label: 'Li e concordo', ...sub('Leia atentamente as condições de tratamento dos seus dados'), go: () => { v.setAgree(true); v.setTerms(false); } };
+      return { ok: v.agree && emailValid, sec: 'Continuar', ...sub('Pague uma vez e baixe em todos os formatos'), go: () => { void v.startPix(); } };
+    case 'pix': {
+      const ready = v.pixState === 'waiting' || v.pixState === 'checking';
+      if (v.pixState === 'expired' || v.pixState === 'error') {
+        return { ok: true, label: 'Gerar novo Pix', ...sub(v.pixState === 'expired' ? 'O código expirou' : 'Não foi possível gerar o Pix', ERR), go: () => { void v.startPix(); } };
+      }
+      return {
+        ok: ready, sec: 'Gerando o QR Code…', busy: v.pixState === 'checking',
+        label: v.pixState === 'checking' ? 'Confirmando pagamento…' : 'Já fiz o pagamento',
+        ...sub(ready ? 'Escaneie ou copie o código no app do seu banco' : 'Gerando o QR Code…'),
+        go: () => { if (ready && v.pixState !== 'checking') void v.checkPix(true); },
+      };
+    }
+    case 'download': return { auto: true, ...(v.isPaid && !Object.keys(v.dl).length ? sub('Pagamento confirmado · escolha o formato', '#067647') : sub('Escolha o formato')) };
+    case 'rate': return {
+      ok: v.rating > 0, sec: 'Agora não', label: 'Enviar avaliação',
+      ...sub(v.rating ? ['Ruim', 'Pode melhorar', 'Bom', 'Muito bom', 'Excelente'][v.rating - 1] : 'Toque nas estrelas', v.rating ? '#0f1729' : MUTED),
+      go: () => v.finishRate(v.rating > 0),
+    };
+    default: return { auto: true, sub: '', subColor: MUTED };
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Peças visuais comuns                                                */
+/* ------------------------------------------------------------------ */
+
+const col = (gap: number): React.CSSProperties => ({ display: 'flex', flexDirection: 'column', gap });
+const inputStyle = (h = 50, extra: React.CSSProperties = {}): React.CSSProperties => ({
+  width: '100%', boxSizing: 'border-box', height: h, border: 'none', outline: 'none', background: '#f5f7fa', borderRadius: 999, padding: '0 20px', fontSize: 15, color: '#0f1729', ...extra,
+});
+const chip = (on: boolean): React.CSSProperties => ({
+  flex: 'none', height: 34, border: 'none', borderRadius: 999, padding: '0 14px', fontSize: 12.5, fontWeight: 500,
+  background: on ? BLUE : '#f2f4f7', color: on ? '#fff' : '#3b4558', cursor: 'pointer', whiteSpace: 'nowrap',
+});
+const pill = (primary: boolean): React.CSSProperties => ({
+  height: 50, border: 'none', borderRadius: 999, background: primary ? BLUE : '#f2f4f7', color: primary ? '#fff' : '#0f1729', fontSize: 14.5, fontWeight: 500, cursor: 'pointer',
+});
+
+export function StepTitle({ title, meta }: { title: string; meta: Pick<StepMeta, 'sub' | 'subColor'> }) {
+  return (
+    <div className="vel-sticky-title" style={{ position: 'sticky', top: 0, zIndex: 3, display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'center', textAlign: 'center', paddingBottom: 4 }}>
+      <span style={{ fontSize: 17, fontWeight: 400 }}>{title}</span>
+      {meta.sub && <span style={{ fontSize: 13, color: meta.subColor }}>{meta.sub}</span>}
+    </div>
+  );
+}
+
+const Chevron = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#b4bccb" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ flex: 'none' }}><path d="M6 3.5l4.5 4.5L6 12.5" /></svg>
+);
+
+const Ico = ({ d, size = 22, sw = 1.5 }: { d: string | string[]; size?: number; sw?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke={BLUE} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">
+    {(Array.isArray(d) ? d : [d]).map(x => <path key={x} d={x} />)}
+  </svg>
+);
+
+function OptionCard({ icon, title, subtitle, onClick, right, bg = '#f7f8fa', ring = 'none', minH = 68 }: {
+  icon: React.ReactNode; title: string; subtitle: string; onClick: () => void; right?: React.ReactNode; bg?: string; ring?: string; minH?: number;
+}) {
+  return (
+    <button onClick={onClick} className="vel-hover-soft vel-press-sm" style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: minH, border: 'none', background: bg, boxShadow: ring, borderRadius: 20, padding: '10px 14px 10px 12px', cursor: 'pointer', textAlign: 'left', transition: 'background .2s, box-shadow .2s' }}>
+      <span style={{ width: 44, height: 44, flex: 'none', borderRadius: 14, background: '#eaf2ff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{icon}</span>
+      <span style={{ flex: 1, minWidth: 0, ...col(2) }}>
+        <span style={{ fontSize: 14.5, fontWeight: 500, color: '#0f1729', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</span>
+        <span style={{ fontSize: 12, lineHeight: 1.35, color: MUTED }}>{subtitle}</span>
+      </span>
+      {right ?? <Chevron />}
+    </button>
+  );
+}
+
+const ICON_SPARK = ['M6.5 2.5l1.2 3.3 3.3 1.2-3.3 1.2-1.2 3.3-1.2-3.3L2 7l3.3-1.2z', 'M12.2 10.2v3M10.7 11.7h3'];
+const ICON_DOC_PLUS = ['M9.5 2H5a1.2 1.2 0 00-1.2 1.2v9.6A1.2 1.2 0 005 14h6a1.2 1.2 0 001.2-1.2V4.7z', 'M9.5 2v2.7h2.7M8 7.5v3.5M6.25 9.25h3.5'];
+const ICON_BOOK = ['M4 2.2h7.2a1 1 0 011 1v9.6a1 1 0 01-1 1H4z', 'M4 2.2v11.6M6.5 5.5h3.8M6.5 8h3.8'];
+const ICON_CLIP = 'M12.5 7.2l-4.3 4.3a2.6 2.6 0 01-3.7-3.7l4.6-4.6a1.7 1.7 0 012.4 2.4L7.1 10.2a.9.9 0 01-1.2-1.2l3.9-3.9';
+
+/* ------------------------------------------------------------------ */
+/* Etapas                                                              */
+/* ------------------------------------------------------------------ */
+
+function StepStart({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+  return (
+    <div style={col(14)}>
+      <StepTitle title="Como quer começar?" meta={meta} />
+      <div style={col(8)}>
+        <OptionCard icon={<Ico d={ICON_SPARK} />} title="Importar com IA" subtitle="Envie um currículo em PDF, Word ou imagem" onClick={() => v.pickStart('ai')} />
+        <OptionCard icon={<Ico d={ICON_DOC_PLUS} />} title="Começar do zero" subtitle="A Vel pergunta e você responde" onClick={() => v.pickStart('zero')} />
+        <OptionCard icon={<Ico d={ICON_BOOK} />} title="Enviar carteira de trabalho" subtitle="PDF da Carteira de Trabalho Digital" onClick={() => v.pickStart('ctps')} />
+      </div>
+    </div>
+  );
+}
+
+const kb = (n: number) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1).replace('.', ',')} MB`);
+
+function StepImport({ v, meta, kind }: { v: VelFlow; meta: StepMeta; kind: 'ai' | 'ct' }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const file = v.importFile[kind];
+  const err = v.importErr?.kind === kind;
+  const card = (
+    <OptionCard
+      icon={<Ico d={ICON_CLIP} />}
+      title={file ? file.name : kind === 'ai' ? 'Selecionar arquivo' : 'Selecionar PDF'}
+      subtitle={file ? `${kb(file.size)} · toque para trocar` : kind === 'ai' ? 'PDF, Word ou imagem' : 'PDF exportado da Carteira de Trabalho Digital'}
+      onClick={() => { if (!v.importState) ref.current?.click(); }}
+      bg={file ? '#f5f9ff' : '#f7f8fa'}
+      ring={err ? '0 0 0 2px #f1a9a0' : file ? `0 0 0 2px ${BLUE}` : 'none'}
+      right={<span style={{ flex: 'none', height: 32, borderRadius: 999, background: '#fff', color: BLUE, padding: '0 12px', fontSize: 12.5, fontWeight: 500, display: 'flex', alignItems: 'center' }}>{file ? 'Trocar' : 'Escolher'}</span>}
+    />
+  );
+  return (
+    <div style={col(14)}>
+      <input
+        ref={ref}
+        type="file"
+        accept={kind === 'ai' ? '.pdf,.docx,.png,.jpg,.jpeg,.webp,image/*,application/pdf' : '.pdf,application/pdf'}
+        style={{ display: 'none' }}
+        onChange={e => { v.chooseImportFile(kind, e.target.files?.[0] || null); e.target.value = ''; }}
+      />
+      <StepTitle title={kind === 'ai' ? 'Importar com IA' : 'Enviar carteira de trabalho'} meta={meta} />
+      {kind === 'ai' ? card : (
+        <div style={col(8)}>
+          {card}
+          <OptionCard
+            minH={56}
+            icon={<Ico size={16} sw={1.8} d={['M8 2.2a5.8 5.8 0 100 11.6A5.8 5.8 0 008 2.2z', 'M6.4 6.3a1.7 1.7 0 113 .9c-.5.6-1.4.9-1.4 1.8M8 11.4h.01']} />}
+            title="Como baixar o PDF?"
+            subtitle="Veja o passo a passo no app"
+            onClick={() => v.setFlow(f => ({ ...f, step: 'ctpsHelp', dir: 1 }))}
+          />
+        </div>
+      )}
+      {kind === 'ai' && <span style={{ fontSize: 12, color: MUTED, textAlign: 'center' }}>A IA lê o arquivo e preenche seus dados. Você confere tudo depois.</span>}
+    </div>
+  );
+}
+
+const CTPS_STEPS: Array<{ d: string | string[]; t: React.ReactNode }> = [
+  { d: ['M6.1 1.8h3.8a1.6 1.6 0 011.6 1.6v9.2a1.6 1.6 0 01-1.6 1.6H6.1a1.6 1.6 0 01-1.6-1.6V3.4a1.6 1.6 0 011.6-1.6z', 'M7 12h2'], t: <>Abra o app <strong style={{ fontWeight: 600 }}>Carteira de Trabalho Digital</strong>.</> },
+  { d: 'M8 10.5V3M5.2 5.8L8 3l2.8 2.8M3 10.5v1.8a1 1 0 001 1h8a1 1 0 001-1v-1.8', t: <>Toque em <strong style={{ fontWeight: 600 }}>Enviar Carteira de Trabalho Digital</strong>.</> },
+  { d: 'M5.5 4.5h7M5.5 8h7M5.5 11.5h7M3 4.5h.01M3 8h.01M3 11.5h.01', t: 'Selecione os contratos de trabalho que deseja usar.' },
+  { d: ['M9.5 2H5a1.2 1.2 0 00-1.2 1.2v9.6A1.2 1.2 0 005 14h6a1.2 1.2 0 001.2-1.2V4.7z', 'M9.5 2v2.7h2.7M6 8h4M6 10.5h4'], t: <>Toque no ícone de <strong style={{ fontWeight: 600 }}>PDF</strong> no canto inferior direito.</> },
+  { d: 'M8 3v7.5M5.2 7.7L8 10.5l2.8-2.8M3 12.5h10', t: 'Salve o arquivo PDF no seu celular ou computador.' },
+  { d: ICON_CLIP, t: 'Anexe o arquivo salvo aqui.' },
+];
+
+function StepCtpsHelp({ meta }: { meta: StepMeta }) {
+  return (
+    <div style={col(14)}>
+      <StepTitle title="Como baixar o PDF?" meta={meta} />
+      <div style={{ ...col(0), background: '#f7f8fa', borderRadius: 20, padding: '4px 14px', margin: '0 -4px' }}>
+        {CTPS_STEPS.map((s, i) => (
+          <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 16, minHeight: 50, padding: '6px 0', borderTop: i ? '1px solid #eceff3' : 'none' }}>
+            <span style={{ flex: 'none', display: 'flex' }}><Ico d={s.d} size={16} sw={1.8} /></span>
+            <span style={{ fontSize: 13.5, lineHeight: 1.4, color: '#0f1729' }}>{s.t}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function StepName({ v, meta, onEnter }: { v: VelFlow; meta: StepMeta; onEnter: (e: React.KeyboardEvent) => void }) {
+  return (
+    <div style={col(14)}>
+      <StepTitle title="Qual é o seu nome completo?" meta={meta} />
+      <input className="vel-input" value={v.resume.personalInfo.name} maxLength={CHAR_LIMITS.name} onChange={e => v.setPersonal('name', fmtName(e.target.value))} onKeyDown={onEnter} placeholder="Ex.: maria da silva" autoComplete="name" style={inputStyle(52, { padding: '0 22px', fontSize: 16 })} />
+    </div>
+  );
+}
+
+const norm = (x: string) => x.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+function StepRole({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+  const role = v.resume.personalInfo.jobTitle;
+  const [q, setQ] = useState(role);
+  const [cat, setCat] = useState('Todos');
+  const all = useMemo(() => Object.entries(ROLES).flatMap(([c, l]) => l.map(name => ({ name, cat: c }))), []);
+  const nq = norm(q.trim());
+  const results = all.filter(r => (cat === 'Todos' || r.cat === cat) && (!nq || norm(r.name).includes(nq)));
+  const hasCustom = !!nq && !all.some(r => norm(r.name) === nq);
+  return (
+    <div style={col(12)}>
+      <StepTitle title="Qual cargo você busca?" meta={meta} />
+      <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke={MUTED} strokeWidth="1.8" strokeLinecap="round" style={{ position: 'absolute', left: 18 }}><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
+        <input className="vel-input" value={q} maxLength={CHAR_LIMITS.jobTitle} onChange={e => setQ(e.target.value)} placeholder="Buscar cargo" style={inputStyle(48, { padding: '0 20px 0 44px' })} />
+      </div>
+      <div style={{ display: 'flex', gap: 6, overflowX: 'auto', margin: '0 -18px', padding: '2px 18px', WebkitMaskImage: 'linear-gradient(90deg,transparent 0,#000 18px,#000 calc(100% - 24px),transparent)', maskImage: 'linear-gradient(90deg,transparent 0,#000 18px,#000 calc(100% - 24px),transparent)' }}>
+        {['Todos', ...Object.keys(ROLES)].map((label, i) => (
+          <button key={label} onClick={() => setCat(label)} style={{ ...chip(cat === label), height: 32, animation: `vpop .5s ${i * 0.05}s cubic-bezier(.34,1.56,.64,1) both`, transition: 'background .25s, color .25s' }}>{label}</button>
+        ))}
+      </div>
+      <div style={{ maxHeight: 168, overflowY: 'auto', margin: '0 -8px', WebkitMaskImage: 'linear-gradient(180deg,#000 calc(100% - 24px),transparent)', maskImage: 'linear-gradient(180deg,#000 calc(100% - 24px),transparent)' }}>
+        {results.map(r => {
+          const on = role === r.name;
+          return (
+            <button key={r.name} onClick={() => v.setPersonal('jobTitle', r.name)} className="vel-hover-soft" style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 44, border: 'none', background: on ? '#eff6ff' : 'transparent', borderRadius: 999, padding: '0 10px 0 16px', cursor: 'pointer', textAlign: 'left' }}>
+              <span style={{ fontSize: 14, color: on ? BLUE : '#0f1729' }}>{r.name}</span>
+              <span style={{ fontSize: 11.5, color: MUTED }}>{r.cat}</span>
+            </button>
+          );
+        })}
+        {hasCustom && (
+          <button onClick={() => v.setPersonal('jobTitle', q.trim().charAt(0).toUpperCase() + q.trim().slice(1))} className="vel-hover-soft" style={{ width: '100%', display: 'flex', alignItems: 'center', minHeight: 44, border: 'none', background: 'transparent', borderRadius: 999, padding: '0 16px', cursor: 'pointer', textAlign: 'left' }}>
+            <span style={{ fontSize: 14, color: BLUE }}>Usar “{q.trim()}”</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function StepBin({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+  const opts = [
+    { key: 'yes' as const, title: 'Já trabalhei', sub: 'Vou contar minhas experiências', d: 'M2.5 5.5h11v7h-11zM6 5.5V4h4v1.5' },
+    { key: 'no' as const, title: 'Primeiro emprego', sub: 'Destaco estudos e habilidades', d: 'M8 2.5l1.4 4.1 4.1 1.4-4.1 1.4L8 13.5l-1.4-4.1L2.5 8l4.1-1.4z' },
+  ];
+  return (
+    <div style={col(14)}>
+      <StepTitle title="Você já trabalhou antes?" meta={meta} />
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        {opts.map(o => {
+          const on = v.flow.bin === o.key;
+          return (
+            <button key={o.key} className="vel-press" onClick={() => { v.setBin(o.key); setTimeout(() => v.commit('bin'), 450); }} style={{ border: 'none', background: on ? '#f5f9ff' : '#f7f8fa', boxShadow: on ? `0 0 0 2px ${BLUE}` : 'none', borderRadius: 22, padding: '18px 14px', cursor: 'pointer', textAlign: 'left', ...col(14), minHeight: 136, transition: 'background .2s, box-shadow .2s' }}>
+              <span style={{ width: 36, height: 36, borderRadius: '50%', background: on ? '#dbeafe' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ico d={o.d} size={16} sw={1.8} /></span>
+              <span style={col(2)}>
+                <span style={{ fontSize: 14.5, fontWeight: 500, color: '#0f1729' }}>{o.title}</span>
+                <span style={{ fontSize: 12, color: '#5f6b7f', lineHeight: 1.4 }}>{o.sub}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function StepExp({ v, meta, onEnter }: { v: VelFlow; meta: StepMeta; onEnter: (e: React.KeyboardEvent) => void }) {
+  const exp = v.resume.experiences[0];
+  const others = Math.max(0, v.resume.experiences.length - 1);
+  return (
+    <div style={col(12)}>
+      <StepTitle title="Experiência mais recente" meta={meta} />
+      <input className="vel-input" value={exp?.jobTitle || ''} maxLength={CHAR_LIMITS.expJobTitle} onChange={e => v.patchExperience({ jobTitle: e.target.value })} onKeyDown={onEnter} placeholder="Cargo" style={inputStyle()} />
+      <input className="vel-input" value={exp?.company || ''} maxLength={CHAR_LIMITS.expCompany} onChange={e => v.patchExperience({ company: e.target.value })} onKeyDown={onEnter} placeholder="Empresa" style={inputStyle()} />
+      {others > 0 && <span style={{ fontSize: 12, color: MUTED, textAlign: 'center' }}>{others === 1 ? 'Mais 1 experiência importada continua no currículo.' : `Mais ${others} experiências importadas continuam no currículo.`}</span>}
+    </div>
+  );
+}
+
+function StepPeriod({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+  const per = v.flow.period;
+  const NOW = nowMonth();
+  const [viewYear, setViewYear] = useState(per.start.y);
+  const tab = v.periodTab;
+  const gridOff = tab === 'end' && per.current;
+  const a = per.start.y * 12 + per.start.m;
+  const b = per.current ? NOW.y * 12 + NOW.m : per.end.y * 12 + per.end.m;
+  const navBtn: React.CSSProperties = { width: 38, height: 38, border: 'none', borderRadius: '50%', background: '#f2f4f7', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' };
+  return (
+    <div style={col(12)}>
+      <StepTitle title="Em que período?" meta={meta} />
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <button aria-label="Ano anterior" onClick={() => setViewYear(y => y - 1)} style={navBtn}><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#0f1729" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8.5 3L4.5 7l4 4" /></svg></button>
+        <span style={{ fontSize: 16, fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>{viewYear}</span>
+        <button aria-label="Próximo ano" onClick={() => setViewYear(y => Math.min(NOW.y, y + 1))} style={{ ...navBtn, opacity: viewYear >= NOW.y ? 0.35 : 1 }}><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#0f1729" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5.5 3l4 4-4 4" /></svg></button>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', rowGap: 4, opacity: gridOff ? 0.35 : 1, pointerEvents: gridOff ? 'none' : 'auto' }}>
+        {MONTHS.map((label, mi) => {
+          const val = viewYear * 12 + mi;
+          const future = val > NOW.y * 12 + NOW.m;
+          const isA = val === a;
+          const isB = !per.current && val === b && tab === 'start';
+          const inR = (val > a && val < b) || (per.current && val === b && val > a);
+          const on = isA || isB;
+          const c = mi % 4;
+          const band = inR || (on && b > a) ? '#eff6ff' : 'transparent';
+          const bandR = isA && b > a ? '999px 0 0 999px' : isB ? '0 999px 999px 0' : c === 0 ? '999px 0 0 999px' : c === 3 ? '0 999px 999px 0' : '0';
+          const pick = () => {
+            if (future) return;
+            if (per.current || tab === 'start') {
+              const st = { m: mi, y: viewYear };
+              v.setPeriod({ ...per, start: st, end: per.end.y * 12 + per.end.m < val ? st : per.end });
+              v.setPeriodTab(per.current ? 'start' : 'end');
+              return;
+            }
+            if (val < a) { v.setPeriod({ ...per, start: { m: mi, y: viewYear } }); return; }
+            v.setPeriod({ ...per, end: { m: mi, y: viewYear } });
+            v.setPeriodTab('start');
+          };
+          return (
+            <div key={label} style={{ background: band, borderRadius: bandR, transition: 'background .25s' }}>
+              <button onClick={pick} style={{ width: '100%', height: 38, border: 'none', borderRadius: 999, fontSize: 13, fontWeight: 500, background: on ? BLUE : 'transparent', color: on ? '#fff' : future ? '#c4cad4' : inR ? BLUE : '#0f1729', cursor: future ? 'default' : 'pointer', transition: 'background .2s, color .2s' }}>{label}</button>
+            </div>
+          );
+        })}
+      </div>
+      <button onClick={() => { v.setPeriod({ ...per, current: !per.current }); v.setPeriodTab('start'); }} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, border: 'none', background: '#f7f8fa', borderRadius: 999, padding: '8px 8px 8px 18px', cursor: 'pointer', textAlign: 'left' }}>
+        <span style={{ fontSize: 13.5, color: '#0f1729' }}>Trabalho aqui atualmente</span>
+        <span style={{ width: 46, height: 28, borderRadius: 999, background: per.current ? BLUE : '#d5dae2', position: 'relative', flex: 'none', transition: 'background .25s' }}>
+          <span style={{ position: 'absolute', top: 3, left: 3, width: 22, height: 22, borderRadius: '50%', background: '#fff', transform: per.current ? 'translateX(18px)' : 'none', transition: 'transform .3s cubic-bezier(.32,.72,0,1)' }} />
+        </span>
+      </button>
+    </div>
+  );
+}
+
+function StepEdu({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+  const current = v.resume.education[0]?.degree;
+  return (
+    <div style={col(14)}>
+      <StepTitle title="Até onde você estudou?" meta={meta} />
+      <div style={col(6)}>
+        {EDU_OPTIONS.map(label => {
+          const on = current === label;
+          return <button key={label} onClick={() => { v.setEducation(label); setTimeout(() => v.commit('edu'), 450); }} style={{ height: 46, border: 'none', borderRadius: 999, padding: '0 18px', fontSize: 14, fontWeight: 500, background: on ? BLUE : '#f7f8fa', color: on ? '#fff' : '#0f1729', cursor: 'pointer', textAlign: 'left', transition: 'background .2s, color .2s' }}>{label}</button>;
+        })}
+      </div>
+    </div>
+  );
+}
+
+function PhoneField({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, height: 50, background: '#f5f7fa', borderRadius: 999, padding: '0 6px' }}>
+      <span style={{ height: 38, padding: '0 12px', borderRadius: 999, background: '#fff', fontSize: 13, fontWeight: 500, display: 'flex', alignItems: 'center' }}>+55</span>
+      <input type="tel" inputMode="tel" autoComplete="tel-national" value={value} onChange={e => onChange(maskPhone(e.target.value))} placeholder={placeholder} style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', fontSize: 15, color: '#0f1729', fontVariantNumeric: 'tabular-nums' }} />
+    </div>
+  );
+}
+
+function Toggle({ label, sub: hint, on, onChange }: { label: string; sub?: string; on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <button role="switch" aria-checked={on} onClick={() => onChange(!on)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, border: 'none', background: '#f7f8fa', borderRadius: 22, padding: '10px 8px 10px 18px', cursor: 'pointer', textAlign: 'left' }}>
+      <span style={col(1)}>
+        <span style={{ fontSize: 13.5, color: '#0f1729' }}>{label}</span>
+        {hint && <span style={{ fontSize: 11.5, color: MUTED }}>{hint}</span>}
+      </span>
+      <span style={{ width: 46, height: 28, borderRadius: 999, background: on ? BLUE : '#d5dae2', position: 'relative', flex: 'none', transition: 'background .25s' }}>
+        <span style={{ position: 'absolute', top: 3, left: 3, width: 22, height: 22, borderRadius: '50%', background: '#fff', transform: on ? 'translateX(18px)' : 'none', transition: 'transform .3s cubic-bezier(.32,.72,0,1)' }} />
+      </span>
+    </button>
+  );
+}
+
+/**
+ * Contato com as opções do formulário de produção: WhatsApp em outro número (é ele que vai
+ * no QR quando preenchido), LinkedIn e os interruptores dos QRs que o motor desenha no
+ * currículo. Ficam recolhidas para não pesar o passo principal.
+ */
+function StepContact({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+  const p = v.resume.personalInfo;
+  const style = v.resume.style;
+  const [more, setMore] = useState(Boolean(p.whatsappPhone || p.linkedin));
+  const [otherWhats, setOtherWhats] = useState(Boolean(p.whatsappPhone));
+  const setStyle = (patch: Partial<typeof style>) => v.patchResume(r => ({ ...r, style: { ...r.style, ...patch } }));
+  return (
+    <div style={col(12)}>
+      <StepTitle title="Como as empresas falam com você?" meta={meta} />
+      <input className="vel-input" type="email" inputMode="email" autoComplete="email" maxLength={CHAR_LIMITS.email} value={p.email} onChange={e => v.setPersonal('email', e.target.value.trim().toLowerCase())} placeholder="E-mail" style={inputStyle()} />
+      <PhoneField value={p.phone} onChange={x => v.setPersonal('phone', x)} placeholder="(11) 9 1234-5678" />
+      {!more ? (
+        <button onClick={() => setMore(true)} className="vel-hover-gray" style={{ alignSelf: 'center', height: 34, border: 'none', background: 'transparent', borderRadius: 999, padding: '0 14px', fontSize: 13, fontWeight: 500, color: BLUE, cursor: 'pointer' }}>
+          + WhatsApp, LinkedIn e QR Code
+        </button>
+      ) : (
+        <div style={{ ...col(10), animation: 'vin .3s ease both' }}>
+          <Toggle label="QR Code do WhatsApp no currículo" sub="Recrutador abre a conversa direto pela câmera" on={style.showQRCode} onChange={on => setStyle({ showQRCode: on })} />
+          {style.showQRCode && (
+            otherWhats ? (
+              <div style={col(4)}>
+                <PhoneField value={p.whatsappPhone || ''} onChange={x => v.setPersonal('whatsappPhone', x)} placeholder="WhatsApp (se for outro número)" />
+                <button onClick={() => { v.setPersonal('whatsappPhone', ''); setOtherWhats(false); }} style={{ alignSelf: 'flex-end', height: 26, border: 'none', background: 'transparent', fontSize: 12, color: MUTED, cursor: 'pointer' }}>Usar o mesmo telefone</button>
+              </div>
+            ) : (
+              <button onClick={() => setOtherWhats(true)} style={{ alignSelf: 'flex-start', height: 28, border: 'none', background: 'transparent', padding: '0 6px', fontSize: 12.5, color: BLUE, cursor: 'pointer' }}>Meu WhatsApp é outro número</button>
+            )
+          )}
+          <input className="vel-input" type="url" inputMode="url" maxLength={CHAR_LIMITS.linkedin} value={p.linkedin || ''} onChange={e => v.setPersonal('linkedin', e.target.value.trim())} placeholder="Link do LinkedIn (opcional)" style={inputStyle()} />
+          {(p.linkedin || '').trim() && (
+            <Toggle label="QR Code do LinkedIn no currículo" on={style.showLinkedinQr !== false} onChange={on => setStyle({ showLinkedinQr: on })} />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* --- Visual: modelo + cor (com seletor HSV do protótipo) --- */
+
+const hsvToHex = (h: number, s: number, val: number) => {
+  const f = (n: number) => { const k = (n + h / 60) % 6; return val - val * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return `#${[f(5), f(3), f(1)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('')}`;
+};
+const hexToHsv = (hex: string) => {
+  const n = parseInt((hex || '#000000').slice(1), 16);
+  const r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let h = 0;
+  if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: (h * 60 + 360) % 360, s: mx ? d / mx : 0, v: mx };
+};
+
+function StepStyle({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+  const style = v.resume.style;
+  const color = style.color.toLowerCase();
+  const setColor = (c: string) => v.patchResume(r => ({ ...r, style: { ...r.style, color: c } }));
+  const [hsv, setHsv] = useState(() => hexToHsv(color));
+  const [hexIn, setHexIn] = useState(color.toUpperCase());
+  const [prev, setPrev] = useState(color);
+  const drag = useRef<'sv' | 'hue' | null>(null);
+
+  const pickAt = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const cl = (x: number) => Math.max(0, Math.min(1, x));
+    const x = cl((e.clientX - r.left) / r.width), y = cl((e.clientY - r.top) / r.height);
+    const next = drag.current === 'hue' ? { ...hsv, h: x * 360 } : { ...hsv, s: x, v: 1 - y };
+    const hex = hsvToHex(next.h % 360, next.s, next.v);
+    setHsv(next); setHexIn(hex.toUpperCase()); setColor(hex);
+  };
+  const swatch = (hex: string, on: boolean): React.CSSProperties => ({ width: 28, height: 28, flex: 'none', borderRadius: '50%', background: hex, border: 'none', cursor: 'pointer', boxShadow: on ? `0 0 0 2px #fff, 0 0 0 4px ${hex}` : 'none', transition: 'box-shadow .2s' });
+  const hueHex = hsvToHex(hsv.h, 1, 1);
+
+  return (
+    <div style={col(16)}>
+      <StepTitle title={v.picker ? 'Escolha uma cor' : 'Escolha o visual'} meta={meta} />
+      {!v.picker ? (
+        <div style={col(16)}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gap: 10 }}>
+            {[
+              { ...TEMPLATES[1], headH: 18, headBg: style.color, pad: '0 0 6px', align: 'flex-start' },
+              { ...TEMPLATES[0], headH: 4, headBg: style.color, pad: '8px', align: 'center' },
+              { ...TEMPLATES[2], headH: 2, headBg: '#9aa3b2', pad: '10px 8px', align: 'flex-start' },
+            ].map(t => {
+              const on = style.template === t.id;
+              return (
+                <button key={t.id} onClick={() => v.patchResume(r => ({ ...r, style: { ...r.style, template: t.id } }))} style={{ border: 'none', boxShadow: on ? `0 0 0 2px ${BLUE}` : '0 0 0 1px #eceff3', background: '#fff', borderRadius: 18, padding: '7px 7px 10px', cursor: 'pointer', ...col(8), transition: 'box-shadow .2s' }}>
+                  <div style={{ height: 88, borderRadius: 12, background: '#f5f7fa', overflow: 'hidden', ...col(4), padding: t.pad }}>
+                    <div style={{ height: t.headH, background: t.headBg, borderRadius: 2, transition: 'background .25s' }} />
+                    <div style={{ height: 3, width: '70%', background: '#cfd5de', borderRadius: 2, alignSelf: t.align }} />
+                    <div style={{ height: 3, width: '90%', background: '#e1e5eb', borderRadius: 2 }} />
+                    <div style={{ height: 3, width: '80%', background: '#e1e5eb', borderRadius: 2 }} />
+                  </div>
+                  <span style={{ fontSize: 12.5, fontWeight: 500, color: on ? BLUE : '#0f1729' }}>{t.name}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14, background: '#f7f8fa', borderRadius: 999, padding: '10px 14px' }}>
+            {COLOR_OPTIONS.map(hex => <button key={hex} aria-label={hex} onClick={() => setColor(hex)} style={swatch(hex, hex === color)} />)}
+            <button
+              aria-label="Outra cor"
+              onClick={() => { setPrev(color); setHsv(hexToHsv(color)); setHexIn(color.toUpperCase()); v.setPicker(true); }}
+              style={{ ...swatch('conic-gradient(#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)', false), boxShadow: COLOR_OPTIONS.includes(color) ? 'none' : `0 0 0 2px #fff, 0 0 0 4px ${color}`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+            >
+              <span style={{ width: 16, height: 16, borderRadius: '50%', background: '#0f1729', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <svg width="8" height="8" viewBox="0 0 10 10" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round"><path d="M5 1.5v7M1.5 5h7" /></svg>
+              </span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div style={{ ...col(14), animation: 'vin .35s ease both' }}>
+          <div
+            onPointerDown={e => { drag.current = 'sv'; e.currentTarget.setPointerCapture(e.pointerId); pickAt(e); }}
+            onPointerMove={e => { if (drag.current === 'sv') pickAt(e); }}
+            onPointerUp={() => { drag.current = null; }}
+            onPointerCancel={() => { drag.current = null; }}
+            style={{ position: 'relative', height: 150, borderRadius: 16, background: hueHex, touchAction: 'none', cursor: 'crosshair' }}
+          >
+            <div style={{ position: 'absolute', inset: 0, borderRadius: 16, background: 'linear-gradient(90deg,#fff,rgba(255,255,255,0))' }} />
+            <div style={{ position: 'absolute', inset: 0, borderRadius: 16, background: 'linear-gradient(0deg,#000,rgba(0,0,0,0))' }} />
+            <div style={{ position: 'absolute', left: `${(hsv.s * 100).toFixed(2)}%`, top: `${((1 - hsv.v) * 100).toFixed(2)}%`, width: 20, height: 20, margin: '-10px 0 0 -10px', borderRadius: '50%', border: '3px solid #fff', boxSizing: 'border-box', background: color, pointerEvents: 'none' }} />
+          </div>
+          <div
+            onPointerDown={e => { drag.current = 'hue'; e.currentTarget.setPointerCapture(e.pointerId); pickAt(e); }}
+            onPointerMove={e => { if (drag.current === 'hue') pickAt(e); }}
+            onPointerUp={() => { drag.current = null; }}
+            onPointerCancel={() => { drag.current = null; }}
+            style={{ position: 'relative', height: 14, margin: '4px 0', borderRadius: 999, background: 'linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)', touchAction: 'none', cursor: 'pointer' }}
+          >
+            <div style={{ position: 'absolute', top: '50%', left: `${(hsv.h / 360 * 100).toFixed(2)}%`, width: 22, height: 22, margin: '-11px 0 0 -11px', borderRadius: '50%', border: '3px solid #fff', boxSizing: 'border-box', background: hueHex, boxShadow: '0 0 0 1px rgba(15,23,41,.12)', pointerEvents: 'none' }} />
+          </div>
+          <div style={col(8)}>
+            <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: '.06em', color: MUTED }}>SUGESTÕES</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 4 }}>
+              {COLOR_SUGGESTIONS.map(hex => <button key={hex} aria-label={hex} onClick={() => { setHsv(hexToHsv(hex)); setHexIn(hex.toUpperCase()); setColor(hex); }} style={swatch(hex, hex === color)} />)}
+            </div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, background: '#f7f8fa', borderRadius: 18, padding: '12px 14px' }}>
+            <span style={{ width: 34, height: 34, borderRadius: '50%', flex: 'none', background: color }} />
+            <div style={{ ...col(1), minWidth: 0, flex: 1 }}>
+              <span style={{ fontSize: 12, color: MUTED }}>Cor escolhida</span>
+              <input
+                value={hexIn}
+                maxLength={7}
+                onChange={e => {
+                  const t = `#${e.target.value.replace(/[^0-9a-fA-F]/g, '').slice(0, 6)}`;
+                  setHexIn(t.toUpperCase());
+                  if (t.length === 7) { setHsv(hexToHsv(t)); setColor(t.toLowerCase()); }
+                }}
+                style={{ border: 'none', outline: 'none', background: 'transparent', padding: 0, font: '500 14px ui-monospace,Menlo,monospace', color: '#0f1729', textTransform: 'uppercase', width: '100%' }}
+              />
+            </div>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <button className="vel-press-sm" onClick={() => { setColor(prev); v.setPicker(false); }} style={pill(false)}>Cancelar</button>
+            <button className="vel-press-sm" onClick={() => v.setPicker(false)} style={pill(true)}>Usar esta cor</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* --- Foto com recorte circular --- */
+
+const CROP = 220;
+
+function StepPhoto({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const photo = v.resume.personalInfo.profilePicture;
+  const [src, setSrc] = useState<string | null>(null);
+  const [nat, setNat] = useState({ w: 1, h: 1 });
+  const [zoom, setZoom] = useState(1);
+  const [off, setOff] = useState({ x: 0, y: 0 });
+  const drag = useRef<{ x: number; y: number; o: { x: number; y: number } } | null>(null);
+
+  const dims = (z = zoom) => { const k = CROP / Math.min(nat.w, nat.h) * z; return { w: Math.round(nat.w * k), h: Math.round(nat.h * k), k }; };
+  const clamp = (o: { x: number; y: number }, z = zoom) => {
+    const d = dims(z), mx = Math.max(0, (d.w - CROP) / 2), my = Math.max(0, (d.h - CROP) / 2);
+    return { x: Math.max(-mx, Math.min(mx, o.x)), y: Math.max(-my, Math.min(my, o.y)) };
+  };
+
+  const onFile = (file?: File) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        setSrc(String(reader.result)); setNat({ w: img.naturalWidth, h: img.naturalHeight }); setZoom(1); setOff({ x: 0, y: 0 }); v.setCropping(true);
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const confirm = () => {
+    if (!src) return;
+    const img = new Image();
+    img.onload = () => {
+      const d = dims(), size = CROP / d.k;
+      const sx = nat.w / 2 + (-CROP / 2 - off.x) / d.k, sy = nat.h / 2 + (-CROP / 2 - off.y) / d.k;
+      const c = document.createElement('canvas');
+      // Mesmo teto do PhotoCropModal de produção: até 512 px, JPEG 0,85.
+      const out = Math.max(1, Math.round(Math.min(512, size)));
+      c.width = c.height = out;
+      c.getContext('2d')!.drawImage(img, sx, sy, size, size, 0, 0, out, out);
+      v.setPersonal('profilePicture', c.toDataURL('image/jpeg', 0.85));
+      v.setCropping(false);
+    };
+    img.src = src;
+  };
+
+  const small: React.CSSProperties = { height: 34, border: 'none', background: '#f2f4f7', borderRadius: 999, padding: '0 14px', fontSize: 12.5, fontWeight: 500, color: '#0f1729', cursor: 'pointer' };
+  return (
+    <div style={col(14)}>
+      <StepTitle title={v.cropping ? 'Recortar foto de perfil' : 'Quer colocar uma foto?'} meta={meta} />
+      <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={e => { onFile(e.target.files?.[0]); e.target.value = ''; }} />
+      {v.cropping && src ? (
+        <>
+          <div
+            onPointerDown={e => { drag.current = { x: e.clientX, y: e.clientY, o: off }; e.currentTarget.setPointerCapture(e.pointerId); }}
+            onPointerMove={e => { if (drag.current) setOff(clamp({ x: drag.current.o.x + e.clientX - drag.current.x, y: drag.current.o.y + e.clientY - drag.current.y })); }}
+            onPointerUp={() => { drag.current = null; }}
+            onPointerCancel={() => { drag.current = null; }}
+            style={{ position: 'relative', height: 260, margin: '0 -18px', background: '#2a2f3a', overflow: 'hidden', touchAction: 'none', userSelect: 'none', cursor: 'grab', animation: 'vin .35s ease both' }}
+          >
+            <img src={src} alt="" draggable={false} style={{ position: 'absolute', left: '50%', top: '50%', width: dims().w, height: 'auto', maxWidth: 'none', transform: `translate(-50%,-50%) translate(${off.x}px,${off.y}px)`, pointerEvents: 'none' }} />
+            <div style={{ position: 'absolute', left: '50%', top: '50%', width: CROP, height: CROP, margin: `-${CROP / 2}px 0 0 -${CROP / 2}px`, borderRadius: '50%', boxShadow: '0 0 0 999px rgba(15,23,41,.55)', border: '2px solid rgba(255,255,255,.9)', boxSizing: 'border-box', pointerEvents: 'none' }} />
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '0 4px' }}>
+            <span style={{ fontSize: 13, color: '#5f6b7f' }}>Zoom</span>
+            <input type="range" min="1" max="3" step="0.01" value={zoom} onChange={e => { const z = parseFloat(e.target.value); setZoom(z); setOff(o => clamp(o, z)); }} style={{ flex: 1, accentColor: BLUE, cursor: 'pointer' }} />
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <button className="vel-press-sm" onClick={() => v.setCropping(false)} style={pill(false)}>Cancelar</button>
+            <button className="vel-press-sm" onClick={confirm} style={pill(true)}>Confirmar</button>
+          </div>
+        </>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, padding: '6px 0' }}>
+          <button onClick={() => fileRef.current?.click()} style={{ width: 120, height: 120, borderRadius: '50%', border: 'none', cursor: 'pointer', background: photo ? `url(${photo}) center/cover no-repeat` : '#f5f7fa', boxShadow: '0 0 0 4px #fff, 0 0 0 5px #eceff3', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 500, color: '#5f6b7f' }}>{photo ? '' : '+ foto'}</button>
+          {photo && (
+            <div style={{ display: 'flex', gap: 8, animation: 'vin .3s ease both' }}>
+              <button onClick={() => fileRef.current?.click()} style={small}>Trocar foto</button>
+              {src && <button onClick={() => v.setCropping(true)} style={small}>Ajustar</button>}
+              <button onClick={() => { v.setPersonal('profilePicture', ''); setSrc(null); }} style={{ ...small, color: ERR }}>Remover</button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StepLangs({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+  const langs = v.resume.languages;
+  const setLangs = (fn: (l: typeof langs) => typeof langs) => v.patchResume(r => ({ ...r, languages: fn(r.languages) }));
+  return (
+    <div style={col(14)}>
+      <StepTitle title="Fala outros idiomas?" meta={meta} />
+      {langs.map(l => {
+        const idx = Math.max(0, LANG_LEVELS.indexOf(l.proficiency as typeof LANG_LEVELS[number]));
+        return (
+          <div key={l.id} style={{ ...col(8), animation: 'vin .3s ease both' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 4px' }}>
+              <span style={{ fontSize: 14, fontWeight: 500 }}>{l.language}</span>
+              <button aria-label="Remover" onClick={() => setLangs(list => list.filter(x => x.id !== l.id))} style={{ width: 28, height: 28, border: 'none', borderRadius: '50%', background: '#f2f4f7', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="#5f6b7f" strokeWidth="1.8" strokeLinecap="round"><path d="M2 2l6 6M8 2l-6 6" /></svg>
+              </button>
+            </div>
+            <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: `repeat(${LANG_LEVELS.length},1fr)`, background: '#f2f4f7', borderRadius: 999, padding: 3 }}>
+              <div style={{ position: 'absolute', top: 3, bottom: 3, left: 3, width: `calc(${100 / LANG_LEVELS.length}% - 1.5px)`, background: BLUE, borderRadius: 999, transform: `translateX(${idx * 100}%)`, transition: 'transform .4s cubic-bezier(.32,.72,0,1)' }} />
+              {LANG_LEVELS.map((label, k) => (
+                <button key={label} onClick={() => setLangs(list => list.map(x => (x.id === l.id ? { ...x, proficiency: label } : x)))} style={{ position: 'relative', zIndex: 1, height: 36, border: 'none', background: 'transparent', borderRadius: 999, fontSize: 12, fontWeight: 500, color: idx === k ? '#fff' : '#5f6b7f', cursor: 'pointer', transition: 'color .3s' }}>{label}</button>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        {LANG_SUGGESTIONS.filter(n => !langs.some(l => l.language === n)).map((label, i) => (
+          <button key={label} onClick={() => setLangs(list => [...list, { id: createId(), language: label, proficiency: 'Básico' }])} style={{ ...chip(false), height: 36, animation: `vpop .45s ${i * 0.05}s cubic-bezier(.34,1.56,.64,1) both` }}>+ {label}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function StepSkills({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+  const skills = v.resume.skills;
+  const [input, setInput] = useState('');
+  const [aiSugs, setAiSugs] = useState<string[]>([]);
+  const setSkills = (list: string[]) => v.patchResume(r => ({ ...r, skills: list }));
+  const role = v.resume.personalInfo.jobTitle;
+
+  // Sugestões da IA para o cargo (mesma rota do app clássico); a lista fixa é o reserva.
+  useEffect(() => {
+    let alive = true;
+    if (!role.trim()) return;
+    import('../../services/aiTextService')
+      .then(({ suggestSkills }) => suggestSkills(role, v.resume.experiences.map(e => `${e.jobTitle} ${e.company}`).join('\n'), skills))
+      .then(list => { if (alive) setAiSugs(list.slice(0, 8)); })
+      .catch(() => {});
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [role]);
+
+  const sugs = [...new Set([...aiSugs, ...SKILL_SUGGESTIONS])].filter(x => !skills.includes(x)).slice(0, 8);
+  return (
+    <div style={col(14)}>
+      <StepTitle title="Suas habilidades" meta={meta} />
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', background: '#f5f7fa', borderRadius: 24, padding: 8, minHeight: 50, boxSizing: 'border-box' }}>
+        {skills.map(label => (
+          <span key={label} style={{ height: 32, borderRadius: 999, background: BLUE, color: '#fff', fontSize: 12.5, fontWeight: 500, display: 'flex', alignItems: 'center', gap: 6, padding: '0 6px 0 12px', animation: 'vpop .4s cubic-bezier(.34,1.56,.64,1) both' }}>
+            {label}
+            <button aria-label="Remover" onClick={() => setSkills(skills.filter(x => x !== label))} style={{ width: 20, height: 20, border: 'none', borderRadius: '50%', background: 'rgba(255,255,255,.2)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <svg width="8" height="8" viewBox="0 0 10 10" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round"><path d="M2 2l6 6M8 2l-6 6" /></svg>
+            </button>
+          </span>
+        ))}
+        <input
+          value={input}
+          onChange={e => setInput(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter' || e.key === ',') {
+              e.preventDefault();
+              const t = input.trim().slice(0, CHAR_LIMITS.skill);
+              if (t && !skills.includes(t)) setSkills([...skills, t]);
+              setInput('');
+            } else if (e.key === 'Backspace' && !input && skills.length) setSkills(skills.slice(0, -1));
+          }}
+          placeholder="Digite e aperte Enter"
+          style={{ flex: 1, minWidth: 120, height: 32, border: 'none', outline: 'none', background: 'transparent', fontSize: 13.5, padding: '0 8px', color: '#0f1729' }}
+        />
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        {sugs.map((label, i) => <button key={label} onClick={() => setSkills([...skills, label])} style={{ ...chip(false), animation: `vpop .45s ${i * 0.04}s cubic-bezier(.34,1.56,.64,1) both` }}>{label}</button>)}
+      </div>
+    </div>
+  );
+}
+
+function StepSummary({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+  const summary = v.resume.summary;
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [fail, setFail] = useState<string | null>(null);
+  const setSummary = (t: string) => v.patchResume(r => ({ ...r, summary: t.slice(0, CHAR_LIMITS.summary) }));
+
+  useEffect(() => {
+    const ta = ref.current;
+    if (!ta) return;
+    ta.style.height = 'auto';
+    ta.style.height = `${Math.min(ta.scrollHeight, 240)}px`;
+  }, [summary]);
+
+  const improve = async () => {
+    if (busy || !summary.trim()) return;
+    setBusy(true);
+    setFail(null);
+    try {
+      setSummary(await improveSummary(v.resume));
+    } catch {
+      setFail('Não consegui melhorar agora. Tente de novo em instantes.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div style={col(14)}>
+      <StepTitle title="Fale um pouco sobre você" meta={meta} />
+      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', columnGap: 6, rowGap: 12, padding: '6px 0 2px' }}>
+        {SUMMARY_EXAMPLES.map((x, i) => (
+          <button key={x.label} onClick={() => setSummary(x.text)} style={{ flex: '0 0 calc(33.333% - 4px)', height: 50, padding: 0, border: 'none', borderRadius: 999, background: x.color, color: '#fff', boxShadow: summary === x.text ? `0 0 0 2px #fff, 0 0 0 4px ${x.color}` : 'none', cursor: 'pointer', overflow: 'hidden', transform: `rotate(${x.r}deg)`, animation: `vbub .6s ${(i * 0.09).toFixed(2)}s cubic-bezier(.34,1.56,.64,1) both` }}>
+            <span style={{ fontSize: 13.5, whiteSpace: 'nowrap', display: 'inline-block', animation: `vlab .55s ${(i * 0.09 + 0.08).toFixed(2)}s cubic-bezier(.2,.8,.2,1) both` }}>{x.label}</span>
+          </button>
+        ))}
+      </div>
+      <div style={{ background: '#f5f7fa', borderRadius: 22, ...col(0) }}>
+        <textarea ref={ref} value={summary} onChange={e => setSummary(e.target.value)} placeholder="Ou escreva do seu jeito…" style={{ width: '100%', minHeight: 96, maxHeight: 240, overflowY: 'auto', border: 'none', outline: 'none', background: 'transparent', padding: '14px 18px 4px', fontSize: 14, lineHeight: 1.55, color: '#0f1729', resize: 'none', boxSizing: 'border-box', display: 'block', overflowWrap: 'anywhere', opacity: busy ? 0.4 : 1, transition: 'opacity .2s' }} />
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 8px 8px 18px' }}>
+          <span style={{ fontSize: 11.5, color: fail ? ERR : MUTED, fontVariantNumeric: 'tabular-nums' }}>{fail || `${summary.length}/${CHAR_LIMITS.summary}`}</span>
+          <button onClick={improve} style={{ height: 32, border: 'none', borderRadius: 999, padding: '0 12px 0 10px', fontSize: 12.5, fontWeight: 500, background: '#fff', color: BLUE, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, opacity: summary.trim() ? 1 : 0.4, transition: 'opacity .2s' }}>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke={BLUE} strokeWidth="1.8" strokeLinejoin="round"><path d="M8 2.5l1.4 4.1 4.1 1.4-4.1 1.4L8 13.5l-1.4-4.1L2.5 8l4.1-1.4z" /></svg>
+            {busy ? 'Melhorando…' : 'Melhorar com IA'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* --- Pagamento (somente Pix) --- */
+
+function StepPay({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+  const email = v.resume.personalInfo.email;
+  const needsEmail = !isEmailValid(email);
+  const perks = ['PDF, Word (.docx) e Imagem (PNG)', 'Leitura por sistemas de triagem (ATS)', 'Baixe de novo quando quiser neste aparelho'];
+  return (
+    <div style={col(10)}>
+      <StepTitle title="Seu currículo está pronto" meta={meta} />
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+          <span style={{ fontSize: 32, fontWeight: 600, letterSpacing: '-.03em', color: '#0f1729' }}>{formatBRL(v.price)}</span>
+          {v.appliedCoupon && <span style={{ fontSize: 13, color: MUTED, textDecoration: 'line-through' }}>{formatBRL(BASE_PRICE)}</span>}
+        </div>
+        <span style={{ fontSize: 12, color: MUTED }}>Pix · pagamento único · sem assinatura</span>
+      </div>
+      <div style={{ ...col(0), background: '#f7f8fa', borderRadius: 20, padding: '4px 16px' }}>
+        {perks.map(pk => (
+          <div key={pk} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 29 }}>
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke={BLUE} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 7.5l3 3 6-7" /></svg>
+            <span style={{ fontSize: 13.5, color: '#0f1729' }}>{pk}</span>
+          </div>
+        ))}
+      </div>
+      {needsEmail && (
+        <div style={col(4)}>
+          <input className="vel-input" type="email" inputMode="email" autoComplete="email" value={email} onChange={e => v.setPersonal('email', e.target.value.trim().toLowerCase())} placeholder="Seu e-mail (para o comprovante)" style={inputStyle(48, { fontSize: 14, boxShadow: v.nudge ? '0 0 0 2px #f1a9a0' : 'none' })} />
+        </div>
+      )}
+      <div style={col(6)}>
+        <div style={{ display: 'flex', gap: 8, background: '#f5f7fa', borderRadius: 999, padding: '4px 4px 4px 18px', alignItems: 'center' }}>
+          <input value={v.coupon} onChange={e => v.setCoupon(e.target.value.toUpperCase())} onKeyDown={e => { if (e.key === 'Enter') void v.applyCoupon(); }} placeholder="Cupom de desconto" style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', fontSize: 14, color: '#0f1729', textTransform: 'uppercase' }} />
+          <button onClick={() => void v.applyCoupon()} style={{ height: 38, border: 'none', borderRadius: 999, background: '#fff', color: '#0f1729', padding: '0 16px', fontSize: 13, fontWeight: 500, cursor: 'pointer' }}>{v.couponBusy ? 'Aplicando…' : 'Aplicar'}</button>
+        </div>
+        {v.couponMsg && <span style={{ fontSize: 12, color: v.couponMsg.ok ? '#067647' : ERR, paddingLeft: 18 }}>{v.couponMsg.text}</span>}
+      </div>
+      <div
+        role="checkbox"
+        tabIndex={0}
+        aria-checked={v.agree}
+        onClick={() => v.setAgree(!v.agree)}
+        onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); v.setAgree(!v.agree); } }}
+        style={{ display: 'flex', alignItems: 'center', gap: 12, boxSizing: 'border-box', background: '#f8f9fd', borderRadius: 14, padding: '11px 16px', cursor: 'pointer', boxShadow: v.nudge && !v.agree ? '0 0 0 2px #f1a9a0' : 'inset 0 0 0 1px #e6e8f2', transition: 'box-shadow .25s' }}
+      >
+        <span style={{ width: 20, height: 20, flex: 'none', borderRadius: 5, boxSizing: 'border-box', background: v.agree ? '#4f46e5' : '#fff', border: `1.5px solid ${v.agree ? '#4f46e5' : '#9aa3b5'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'background .2s, border-color .2s' }}>
+          <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: v.agree ? 1 : 0, transform: `scale(${v.agree ? 1 : 0.5})`, transition: 'opacity .15s, transform .25s cubic-bezier(.34,1.56,.64,1)' }}><path d="M2.5 7.5l3 3 6-7" /></svg>
+        </span>
+        <span style={{ ...col(0), fontSize: 14, lineHeight: 1.4, color: '#3b4558' }}>
+          <span>Li e concordo com os</span>
+          <span role="link" onClick={e => { e.stopPropagation(); v.setTerms(true); }} style={{ fontWeight: 600, color: '#4f46e5', cursor: 'pointer', alignSelf: 'flex-start' }}>Termos e Condições de Uso.</span>
+        </span>
+      </div>
+      <span style={{ fontSize: 11.5, color: MUTED, textAlign: 'center' }}>Aprovação na hora pelo Pix</span>
+    </div>
+  );
+}
+
+function StepTerms({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+  return (
+    <div style={col(14)}>
+      <StepTitle title="Termos e Condições de Uso" meta={meta} />
+      <div style={{ ...col(18), padding: '2px 2px 4px' }}>
+        {TERMS.map(t => (
+          <div key={t.t} style={col(6)}>
+            <span style={{ fontSize: 14, fontWeight: 600, color: '#0f1729' }}>{t.t}</span>
+            {(t.ps || []).map(p => <span key={p} style={{ fontSize: 13, lineHeight: 1.55, color: '#3b4558' }}>{p}</span>)}
+            {(t.lis || []).map(li => (
+              <div key={li} style={{ display: 'flex', gap: 10, alignItems: 'baseline' }}>
+                <span style={{ width: 4, height: 4, flex: 'none', borderRadius: '50%', background: MUTED, transform: 'translateY(-2px)' }} />
+                <span style={{ fontSize: 13, lineHeight: 1.55, color: '#3b4558' }}>{li}</span>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+      <button className="vel-hover-gray" onClick={() => v.setTerms(false)} style={{ height: 40, border: 'none', background: 'transparent', borderRadius: 999, fontSize: 14, fontWeight: 500, color: '#5f6b7f', cursor: 'pointer' }}>Voltar</button>
+    </div>
+  );
+}
+
+function StepPix({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+  const [qr, setQr] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [left, setLeft] = useState(0);
+  const code = v.pix?.copyPasteCode || '';
+  const ready = !!v.pix && (v.pixState === 'waiting' || v.pixState === 'checking');
+
+  useEffect(() => {
+    let alive = true;
+    setQr(null);
+    // Correção de erro "H" (30%), como no PixModal de produção: é ela que deixa o QR
+    // continuar legível com a logo do Pix cobrindo o centro. Se a geração local falhar, cai
+    // na imagem que o Mercado Pago devolve.
+    if (code) {
+      QRCode.toDataURL(code, { errorCorrectionLevel: 'H', margin: 0, width: 300, color: { dark: '#000000', light: '#ffffff' } })
+        .then(url => { if (alive) setQr(url); })
+        .catch(() => { if (alive) setQr(v.pix?.qrCodeUrl || null); });
+    }
+    return () => { alive = false; };
+  }, [code]);
+
+  useEffect(() => {
+    if (!v.pix) return;
+    const tick = () => setLeft(Math.max(0, Math.round((v.pix!.createdAt + PIX_TTL_MS - Date.now()) / 1000)));
+    tick();
+    const t = window.setInterval(tick, 1000);
+    return () => clearInterval(t);
+  }, [v.pix]);
+
+  const copy = async () => {
+    if (!code) return;
+    try { await navigator.clipboard.writeText(code); } catch { /* sem permissão: o código continua visível */ }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  const failed = v.pixState === 'error' || v.pixState === 'expired';
+  return (
+    <div style={col(10)}>
+      <StepTitle title="Pague com Pix" meta={meta} />
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+        <div style={{ width: 164, height: 164, borderRadius: 20, background: '#fff', boxShadow: '0 0 0 1px #e6e9ee, 0 10px 28px rgba(15,23,41,.07)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          {ready && qr ? (
+            <div style={{ position: 'relative', width: 138, height: 138, animation: 'vin .5s ease both' }}>
+              <img src={qr} alt="QR Code Pix" width={138} height={138} style={{ display: 'block', width: 138, height: 138, imageRendering: 'pixelated' }} />
+              {/* Mesma logo e proporção (1/3 do lado) do PixModal de produção. */}
+              <img src="/vel-qr-pix.png" alt="" aria-hidden="true" style={{ position: 'absolute', left: '50%', top: '50%', width: 46, height: 46, transform: 'translate(-50%,-50%)', objectFit: 'contain' }} />
+            </div>
+          ) : failed ? (
+            <span style={{ fontSize: 13, color: ERR, textAlign: 'center', padding: 12 }}>{v.pixState === 'expired' ? 'Código expirado' : 'Pix indisponível'}</span>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
+              <span style={{ width: 28, height: 28, borderRadius: '50%', boxSizing: 'border-box', border: '3px solid #e6e9ee', borderTopColor: BLUE, animation: 'vspin .8s linear infinite' }} />
+              <span style={{ fontSize: 13, color: MUTED }}>Gerando QR Code…</span>
+            </div>
+          )}
+        </div>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: '#f7f8fa', borderRadius: 999, padding: '5px 5px 5px 18px', opacity: ready ? 1 : 0.45, transition: 'opacity .3s' }}>
+        <span style={{ flex: 1, minWidth: 0, font: '500 12px ui-monospace,Menlo,monospace', color: '#5f6b7f', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{code || '••••••••••••••••••••••••••'}</span>
+        <button onClick={copy} disabled={!ready} style={{ height: 38, flex: 'none', border: 'none', borderRadius: 999, background: '#fff', color: BLUE, padding: '0 16px', fontSize: 13, fontWeight: 500, cursor: 'pointer' }}>{copied ? 'Copiado' : 'Copiar'}</button>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: 12.5, color: v.pixNote && !ready ? ERR : MUTED, minHeight: 16, textAlign: 'center' }}>
+        {ready && <span style={{ width: 7, height: 7, borderRadius: '50%', background: BLUE, animation: 'vdot 1.1s infinite ease-in-out', flex: 'none' }} />}
+        {ready
+          ? left > 0
+            ? `Aguardando pagamento · ${formatBRL(v.pix!.amount)} · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
+            : 'Tempo esgotado · verificando se o pagamento chegou…'
+          : v.pixNote || ''}
+      </div>
+      {ready && v.pixNote && <span style={{ fontSize: 12, color: WARN, textAlign: 'center' }}>{v.pixNote}</span>}
+      <button className="vel-hover-gray" onClick={() => v.setFlow(f => ({ ...f, step: 'pay', dir: -1 }))} style={{ height: 32, border: 'none', background: 'transparent', borderRadius: 999, fontSize: 14, fontWeight: 500, color: '#5f6b7f', cursor: 'pointer' }}>Voltar</button>
+    </div>
+  );
+}
+
+function StepDownload({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+  const opts = [
+    { f: 'pdf' as const, ext: 'PDF', title: 'PDF', sub: 'Para enviar a empresas e sites de vagas', ink: '#e03c3c', fold: '#f29a9a' },
+    { f: 'docx' as const, ext: 'DOC', title: 'Word (.docx)', sub: 'Para editar depois no computador', ink: '#2b6fd6', fold: '#9cbdf0' },
+    { f: 'png' as const, ext: 'PNG', title: 'Imagem (PNG)', sub: 'Para mandar no WhatsApp e redes', ink: '#1f9d5c', fold: '#8fd3ae' },
+  ];
+  return (
+    <div style={col(14)}>
+      <StepTitle title="Baixar currículo" meta={meta} />
+      <div style={col(8)}>
+        {opts.map(o => {
+          const st = v.dl[o.f];
+          return (
+            <button key={o.f} onClick={() => void v.download(o.f)} className="vel-hover-soft vel-press-sm" style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 64, border: 'none', background: st === 'done' ? '#f5f9ff' : '#f7f8fa', boxShadow: st === 'busy' ? `0 0 0 2px ${BLUE}` : 'none', borderRadius: 20, padding: '10px 12px', cursor: 'pointer', textAlign: 'left', transition: 'background .2s, box-shadow .2s' }}>
+              <span style={{ width: 44, height: 44, flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <span style={{ position: 'relative', width: 34, height: 42, display: 'block' }}>
+                  <span style={{ position: 'absolute', inset: 0, background: o.ink, borderRadius: 6, clipPath: 'polygon(0 0,66% 0,100% 28%,100% 100%,0 100%)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', paddingBottom: 8, boxSizing: 'border-box', fontSize: 9.5, fontWeight: 700, letterSpacing: '.02em', color: '#fff' }}>{o.ext}</span>
+                  <span style={{ position: 'absolute', top: 0, right: 0, width: '34%', height: '28%', background: o.fold, borderRadius: '0 0 0 4px' }} />
+                </span>
+              </span>
+              <span style={{ flex: 1, minWidth: 0, ...col(2) }}>
+                <span style={{ fontSize: 14.5, fontWeight: 500, color: '#0f1729' }}>{o.title}</span>
+                <span style={{ fontSize: 12, color: MUTED }}>{o.sub}</span>
+              </span>
+              <span style={{ flex: 'none', height: 32, borderRadius: 999, background: st === 'done' ? '#e7f6ee' : st === 'busy' ? '#eff6ff' : '#fff', color: st === 'done' ? '#067647' : BLUE, padding: '0 12px', fontSize: 12.5, fontWeight: 500, display: 'flex', alignItems: 'center', gap: 6, transition: 'background .25s, color .25s' }}>
+                {st === 'busy' ? 'Gerando…' : st === 'done' ? '✓ Baixado' : 'Baixar'}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <span style={{ fontSize: 12, color: MUTED, textAlign: 'center' }}>Baixe de novo quando quiser pelo menu, em Meus currículos.</span>
+    </div>
+  );
+}
+
+function StepRate({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+  const good = v.rating >= 4;
+  const tags = good ? ['Rápido', 'Fácil de usar', 'Ficou bonito', 'Sugestões úteis', 'Preço justo'] : ['Demorou', 'Confuso', 'Faltou opção', 'Visual', 'Preço'];
+  return (
+    <div style={col(16)}>
+      <StepTitle title="Como foi criar seu currículo?" meta={meta} />
+      <div style={{ display: 'flex', justifyContent: 'center', gap: 6 }}>
+        {[1, 2, 3, 4, 5].map(n => (
+          <button key={n} aria-label={`${n} estrela${n > 1 ? 's' : ''}`} onClick={() => { if ((n >= 4) !== good) v.setRateTags([]); v.setRating(n); }} style={{ width: 48, height: 48, border: 'none', background: 'transparent', borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', transform: n <= v.rating ? 'scale(1.08)' : 'none', transition: 'transform .35s cubic-bezier(.34,1.56,.64,1)' }}>
+            <svg width="34" height="34" viewBox="0 0 16 16"><path d="M8 1.2l2 4.3 4.6.5-3.4 3.2.9 4.6L8 11.5l-4.1 2.3.9-4.6L1.4 6l4.6-.5z" fill={n <= v.rating ? '#f5a524' : '#e3e7ed'} strokeLinejoin="round" style={{ transition: 'fill .25s' }} /></svg>
+          </button>
+        ))}
+      </div>
+      {v.rating > 0 && (
+        <div style={{ ...col(12), animation: 'vin .35s ease both' }}>
+          <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: '.06em', color: MUTED, textAlign: 'center' }}>{good ? 'O QUE VOCÊ MAIS GOSTOU?' : 'O QUE PODEMOS MELHORAR?'}</span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 6 }}>
+            {tags.map((label, i) => {
+              const on = v.rateTags.includes(label);
+              return <button key={label} onClick={() => v.setRateTags(on ? v.rateTags.filter(x => x !== label) : [...v.rateTags, label])} style={{ ...chip(on), height: 36, transition: 'background .2s, color .2s', animation: `vpop .45s ${i * 0.04}s cubic-bezier(.34,1.56,.64,1) both` }}>{label}</button>;
+            })}
+          </div>
+          <textarea value={v.rateText} onChange={e => v.setRateText(e.target.value.slice(0, 400))} placeholder="Quer contar mais? (opcional)" style={{ width: '100%', minHeight: 72, border: 'none', outline: 'none', background: '#f5f7fa', borderRadius: 22, padding: '14px 18px', fontSize: 14, lineHeight: 1.5, color: '#0f1729', resize: 'none', boxSizing: 'border-box' }} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* --- Lista de etapas --- */
+
+export function StepList({ v }: { v: VelFlow }) {
+  const { order, flow } = v;
+  const doneN = order.filter(k => flow.done.includes(k)).length;
+  const next = order.find(k => !flow.done.includes(k));
+  const allDone = !next;
+  return (
+    <div style={{ ...col(12), animation: 'vin .35s ease both' }}>
+      <StepTitle title="Etapas do currículo" meta={sub(`${doneN} de ${order.length} feitas`)} />
+      <div style={{ ...col(2), margin: '0 -6px' }}>
+        {order.map((k, i) => {
+          const d = flow.done.includes(k), cur = k === next;
+          return (
+            <button key={k} onClick={() => v.openStep(k, d)} className="vel-hover-soft" style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 46, border: 'none', background: cur ? '#f5f9ff' : 'transparent', borderRadius: 999, padding: '0 14px 0 10px', cursor: 'pointer', textAlign: 'left', transition: 'background .2s' }}>
+              <span style={{ width: 26, height: 26, borderRadius: '50%', flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', background: d ? BLUE : '#fff', boxShadow: d ? 'none' : cur ? `0 0 0 2px ${BLUE}` : '0 0 0 1.5px #d5dae2', fontSize: 11, fontWeight: 600, color: d ? '#fff' : cur ? BLUE : MUTED }}>{d ? '✓' : i + 1}</span>
+              <span style={{ flex: 1, fontSize: 14, color: '#0f1729' }}>{STEP_LABEL[k]}</span>
+              <span style={{ fontSize: 12, color: cur ? BLUE : MUTED }}>{d ? 'Editar' : cur ? 'Próxima' : 'Pendente'}</span>
+            </button>
+          );
+        })}
+      </div>
+      {allDone && (
+        <button className="vel-press-sm" onClick={() => v.setFlow(f => ({ ...f, list: false, edit: false, step: v.isPaid ? 'download' : 'pay', dir: 1 }))} style={{ ...pill(true), fontSize: 15 }}>
+          {v.isPaid ? 'Baixar currículo' : `Baixar currículo · ${formatBRL(v.price)}`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/* --- Seleção da etapa atual --- */
+
+export function StepBody({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+  const onEnter = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && meta.ok && !v.typing) meta.go?.();
+  };
+  switch (v.flow.step) {
+    case 'start': return <StepStart v={v} meta={meta} />;
+    case 'ai': return <StepImport v={v} meta={meta} kind="ai" />;
+    case 'ctps': return <StepImport v={v} meta={meta} kind="ct" />;
+    case 'ctpsHelp': return <StepCtpsHelp meta={meta} />;
+    case 'name': return <StepName v={v} meta={meta} onEnter={onEnter} />;
+    case 'role': return <StepRole v={v} meta={meta} />;
+    case 'bin': return <StepBin v={v} meta={meta} />;
+    case 'exp': return <StepExp v={v} meta={meta} onEnter={onEnter} />;
+    case 'period': return <StepPeriod v={v} meta={meta} />;
+    case 'edu': return <StepEdu v={v} meta={meta} />;
+    case 'contact': return <StepContact v={v} meta={meta} />;
+    case 'style': return <StepStyle v={v} meta={meta} />;
+    case 'photo': return <StepPhoto v={v} meta={meta} />;
+    case 'langs': return <StepLangs v={v} meta={meta} />;
+    case 'skills': return <StepSkills v={v} meta={meta} />;
+    case 'summary': return <StepSummary v={v} meta={meta} />;
+    case 'pay': return v.terms ? <StepTerms v={v} meta={meta} /> : <StepPay v={v} meta={meta} />;
+    case 'pix': return <StepPix v={v} meta={meta} />;
+    case 'download': return <StepDownload v={v} meta={meta} />;
+    case 'rate': return <StepRate v={v} meta={meta} />;
+    default: return null;
+  }
+}

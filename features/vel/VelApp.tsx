@@ -1,0 +1,404 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import './vel.css';
+import { useVelFlow, type VelFlow } from './useVelFlow';
+import { StepBody, StepList, useStepMeta } from './VelSteps';
+import VelIntro, { VelLogo } from './VelIntro';
+import VelResumePreview from './VelResumePreview';
+import { trackVisitor } from '../../services/tracker';
+import type { ChatMessage } from './velModel';
+
+/**
+ * Interface Vel — fluxo "Híbrido" do Claude Design ligado ao app real.
+ *
+ * Conversa com a Vel + folhas de etapa num painel inferior arrastável + prévia de produção do
+ * currículo (motor Canva, sem alterações).
+ */
+
+const COLL = 76;
+const BLUE = '#0056d6';
+
+const Dots = () => (
+  <span style={{ display: 'flex', gap: 4, alignItems: 'center', padding: '4px 0' }}>
+    {[0, 1, 2].map(i => <span key={i} style={{ width: 6, height: 6, borderRadius: '50%', background: BLUE, animation: `vdot 1.1s ${i * 0.15}s infinite ease-in-out` }} />)}
+  </span>
+);
+
+function AsstText({ m }: { m: ChatMessage }) {
+  const words = (m.text || '').trim().split(/\s+/);
+  const live = !!m.born && Date.now() - m.born < 2500;
+  const step = words.length > 1 ? Math.min(0.055, 1 / (words.length - 1)) : 0;
+  return (
+    <div style={{ fontSize: 15, lineHeight: 1.6, color: '#0f1729' }}>
+      {words.map((t, i) => (
+        <span key={i} style={{ display: 'inline-block', paddingRight: '.27em', animation: live ? `vword .6s cubic-bezier(.23,1,.32,1) ${(i * step).toFixed(3)}s both` : 'none' }}>{t}</span>
+      ))}
+    </div>
+  );
+}
+
+const EditIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke={BLUE} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 11.5V13h1.5l7-7L10 4.5l-7 7zM9 5.5L10.5 7" /></svg>
+);
+
+const PLACEHOLDERS_P1_NAME = ['Responda aqui', 'Pergunte algo', 'Digite seu nome'];
+const PLACEHOLDERS_P1 = ['Escolha uma opção abaixo', 'Pergunte algo'];
+const PLACEHOLDERS_P2 = ['Peça um ajuste', 'Mude a cor', 'Melhore meu resumo', 'Sugira habilidades', 'Arraste para cima'];
+
+function useRotatingPlaceholder(list: string[]) {
+  const [tick, setTick] = useState({ c: 0, out: false });
+  useEffect(() => {
+    const t = window.setInterval(() => {
+      const n = Date.now();
+      const c = Math.floor(n / 6000), out = n % 6000 >= 5000;
+      setTick(prev => (prev.c === c && prev.out === out ? prev : { c, out }));
+    }, 200);
+    return () => clearInterval(t);
+  }, []);
+  return { text: list[tick.c % list.length], visible: !tick.out };
+}
+
+function Drawer({ v, open, onClose }: { v: VelFlow; open: boolean; onClose: () => void }) {
+  const [q, setQ] = useState('');
+  const items = useMemo(() => {
+    const list = [...v.history].reverse();
+    const nq = q.trim().toLowerCase();
+    return nq ? list.filter(r => `${r.personalInfo.name} ${r.personalInfo.jobTitle}`.toLowerCase().includes(nq)) : list;
+  }, [q, v.history]);
+  const name = v.resume.personalInfo.name;
+  const fmtDate = (iso: string) => {
+    const d = new Date(iso);
+    const days = Math.floor((Date.now() - d.getTime()) / 86400000);
+    if (days < 1) return 'Hoje';
+    if (days < 2) return 'Ontem';
+    return d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' }).replace('.', '');
+  };
+  return (
+    <>
+      <div onClick={onClose} style={{ position: 'absolute', inset: 0, background: 'rgba(15,23,41,.18)', backdropFilter: open ? 'blur(8px)' : 'none', WebkitBackdropFilter: open ? 'blur(8px)' : 'none', zIndex: 20, opacity: open ? 1 : 0, pointerEvents: open ? 'auto' : 'none', transition: 'opacity .35s ease' }} />
+      <nav aria-label="Menu" style={{ position: 'absolute', top: 12, bottom: 12, left: 12, width: 'calc(84% - 12px)', maxWidth: 308, background: '#fff', borderRadius: 28, boxShadow: '0 12px 40px -8px rgba(15,23,41,.22),0 0 0 .5px rgba(15,23,41,.05)', zIndex: 21, display: 'flex', flexDirection: 'column', padding: '18px 14px 20px', boxSizing: 'border-box', transform: open ? 'none' : 'translateX(calc(-100% - 24px))', opacity: open ? 1 : 0, transition: 'transform .42s cubic-bezier(.32,.72,0,1), opacity .3s ease' }}>
+        <div style={{ display: 'flex', alignItems: 'center', padding: '0 10px', height: 44 }}><VelLogo /></div>
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar" style={{ background: '#f2f4f7', borderRadius: 999, height: 40, padding: '0 16px', fontSize: 14, color: '#0f1729', marginTop: 12, border: 'none', outline: 'none' }} />
+        <button onClick={() => { onClose(); v.hardReset(); }} className="vel-hover-gray" style={{ marginTop: 12, display: 'flex', alignItems: 'center', gap: 10, height: 44, border: 'none', background: 'transparent', borderRadius: 999, padding: '0 14px', fontSize: 14, fontWeight: 500, color: '#0f1729', cursor: 'pointer', textAlign: 'left' }}>
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke={BLUE} strokeWidth="1.8" strokeLinecap="round"><path d="M9 3.5v11M3.5 9h11" /></svg>
+          Novo currículo
+        </button>
+        <div style={{ fontSize: 11, fontWeight: 600, color: '#8a94a6', padding: '18px 10px 6px', letterSpacing: '.05em' }}>MEUS CURRÍCULOS</div>
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+          {items.length === 0 && <div style={{ padding: '9px 10px', fontSize: 13, color: '#8a94a6' }}>{q ? 'Nada encontrado.' : 'Os currículos que você baixar aparecem aqui.'}</div>}
+          {items.map(r => (
+            <button key={r.savedAt} onClick={() => { onClose(); v.openSaved(r); }} className="vel-hover-gray" style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 1, padding: '9px 10px', borderRadius: 12, cursor: 'pointer', border: 'none', background: 'transparent', textAlign: 'left' }}>
+              <span style={{ fontSize: 14, color: '#0f1729' }}>Currículo · {r.personalInfo.jobTitle || r.personalInfo.name || 'Sem título'}</span>
+              <span style={{ fontSize: 11, color: '#8a94a6' }}>{fmtDate(r.savedAt)}</span>
+            </button>
+          ))}
+        </div>
+        <button onClick={() => { window.location.hash = '/perfil'; window.location.reload(); }} className="vel-hover-gray" style={{ marginTop: 'auto', display: 'flex', alignItems: 'center', gap: 10, padding: 10, borderTop: '1px solid #f0f2f5', border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', borderRadius: 12 }}>
+          <span style={{ width: 34, height: 34, borderRadius: '50%', background: '#dbeafe', color: BLUE, fontWeight: 600, fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{(name || 'V')[0].toUpperCase()}</span>
+          <span style={{ display: 'flex', flexDirection: 'column' }}>
+            <span style={{ fontSize: 14, fontWeight: 500, color: '#0f1729' }}>{name || 'Visitante'}</span>
+            <span style={{ fontSize: 11, color: '#8a94a6' }}>Conta e pagamentos</span>
+          </span>
+        </button>
+      </nav>
+    </>
+  );
+}
+
+function ResumeDialog({ v }: { v: VelFlow }) {
+  const d = v.resumeOffer;
+  if (!d) return null;
+  const order = ['name', 'role', 'bin', 'exp', 'period', 'edu', 'contact', 'style', 'photo', 'langs', 'skills', 'summary'].filter(k => !(d.flow.bin === 'no' && (k === 'exp' || k === 'period')));
+  const doneN = order.filter(k => d.flow.done.includes(k as never)).length;
+  const ago = Math.max(0, Date.now() - d.t);
+  const when = d.fromClassic ? 'do editor anterior' : ago < 60e3 ? 'salvo agora' : ago < 3600e3 ? `salvo há ${Math.round(ago / 60e3)} min` : ago < 86400e3 ? `salvo há ${Math.round(ago / 3600e3)} h` : `salvo há ${Math.round(ago / 86400e3)} dia(s)`;
+  const firstName = d.resume.personalInfo.name.split(' ')[0];
+  return (
+    <div style={{ position: 'absolute', inset: 0, zIndex: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, boxSizing: 'border-box', background: 'rgba(15,23,41,.28)', backdropFilter: 'blur(8px) saturate(140%)', WebkitBackdropFilter: 'blur(8px) saturate(140%)', animation: 'vin .3s ease both' }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="vel-resume-t" style={{ width: '100%', maxWidth: 360, background: '#fff', borderRadius: 28, boxShadow: '0 20px 50px rgba(15,23,41,.22)', padding: '28px 22px 14px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, textAlign: 'center', animation: 'vpop .45s cubic-bezier(.34,1.56,.64,1) both' }}>
+        <div style={{ width: 64, height: 64, borderRadius: '50%', background: '#eff6ff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke={BLUE} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 7.5V12l3 2" /></svg>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <span id="vel-resume-t" style={{ fontSize: 20, fontWeight: 600, letterSpacing: '-.01em', color: '#0f1729' }}>Continuar de onde parou?</span>
+          <span style={{ fontSize: 14, lineHeight: 1.55, color: '#5f6b7f' }}>{firstName ? `${firstName}, encontrei` : 'Encontrei'} um currículo em produção! Vamos continuar de onde parou ou começamos um novo?</span>
+        </div>
+        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6, background: '#f7f8fa', borderRadius: 18, padding: '12px 14px', boxSizing: 'border-box', textAlign: 'left' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12.5 }}>
+            <span style={{ color: '#0f1729', fontWeight: 500 }}>{doneN} de {order.length} etapas feitas</span>
+            <span style={{ color: '#8a94a6' }}>{when}</span>
+          </div>
+          <div style={{ height: 6, borderRadius: 3, background: '#e3e7ed', overflow: 'hidden' }}>
+            <div style={{ height: '100%', width: `${order.length ? Math.round(doneN / order.length * 100) : 0}%`, background: BLUE, borderRadius: 3 }} />
+          </div>
+        </div>
+        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 2, marginTop: 4 }}>
+          <button onClick={v.continueDraft} className="vel-hover-primary vel-press-sm" style={{ height: 52, border: 'none', borderRadius: 999, background: BLUE, color: '#fff', fontSize: 15.5, fontWeight: 500, cursor: 'pointer' }}>Continuar editando</button>
+          <button onClick={v.discardDraft} className="vel-hover-gray" style={{ height: 46, border: 'none', borderRadius: 999, background: 'transparent', color: '#5f6b7f', fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>Começar do zero</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const scrim = (rgb: string, dir: 'top' | 'bottom'): React.CSSProperties => {
+  const g = dir === 'top' ? '180deg' : '0deg';
+  const m = dir === 'top' ? 'to bottom' : 'to top';
+  return {
+    background: `linear-gradient(${g},rgba(${rgb},.92) 0%,rgba(${rgb},.68) 44%,rgba(${rgb},.22) 72%,rgba(${rgb},0) 100%)`,
+    backdropFilter: 'blur(2px) saturate(1.02)', WebkitBackdropFilter: 'blur(2px) saturate(1.02)',
+    WebkitMaskImage: `linear-gradient(${m},#000 0%,rgba(0,0,0,.92) 52%,rgba(0,0,0,.34) 82%,transparent 100%)`,
+    maskImage: `linear-gradient(${m},#000 0%,rgba(0,0,0,.92) 52%,rgba(0,0,0,.34) 82%,transparent 100%)`,
+  };
+};
+
+export default function VelApp() {
+  const v = useVelFlow();
+  const { flow } = v;
+  const meta = useStepMeta(v);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const chatRef = useRef<HTMLDivElement>(null);
+  const cvRef = useRef<HTMLDivElement>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [drawer, setDrawer] = useState(false);
+  const [rootH, setRootH] = useState(760);
+  const [rootW, setRootW] = useState(390);
+  const [modalH, setModalH] = useState(340);
+  const [drag, setDrag] = useState<{ on: boolean; dy: number }>({ on: false, dy: 0 });
+  const dragRef = useRef<{ y0: number; moved: boolean }>({ y0: 0, moved: false });
+  const [input, setInput] = useState('');
+
+  useEffect(() => { void trackVisitor(); }, []);
+
+  // Barra de status do celular (meta theme-color) acompanha o fundo da tela, como o App
+  // clássico faz com o próprio cromo — branco na conversa, cinza claro na fase do currículo.
+  const chromeColor = v.flow.phase === 2 ? '#eef0f4' : '#ffffff';
+  useEffect(() => {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta && meta.getAttribute('content') !== chromeColor) meta.setAttribute('content', chromeColor);
+    document.body.style.setProperty('background-color', chromeColor);
+    document.documentElement.style.setProperty('background-color', chromeColor);
+  }, [chromeColor]);
+
+  useEffect(() => {
+    const root = rootRef.current, modal = modalRef.current;
+    if (!root || !modal || !window.ResizeObserver) return;
+    const ro = new ResizeObserver(() => {
+      setRootH(root.offsetHeight || 760);
+      setRootW(root.offsetWidth || 390);
+      if (modal.offsetHeight) setModalH(modal.offsetHeight);
+    });
+    ro.observe(root);
+    ro.observe(modal);
+    return () => ro.disconnect();
+  }, []);
+
+  // Volta ao topo da folha a cada troca de etapa.
+  useEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0; }, [flow.step, flow.list, flow.open, v.terms]);
+
+  // Conversa sempre rola para a última mensagem.
+  useEffect(() => {
+    if (flow.view !== 'chat') return;
+    const go = () => chatRef.current?.scrollTo({ top: chatRef.current.scrollHeight, behavior: 'smooth' });
+    go();
+    const t = setTimeout(go, 520);
+    return () => clearTimeout(t);
+  }, [flow.view, flow.msgs.length, v.typing, flow.open, modalH]);
+
+  // Entrar na etapa Período sempre começa pelo mês de início.
+  useEffect(() => { if (flow.step === 'period') v.setPeriodTab('start'); }, [flow.step]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const p2 = flow.phase === 2;
+  const desktop = rootW >= 768;
+  const mode = flow.list || meta.auto ? 'hidden' : meta.ok ? 'ready' : meta.sec ? 'sec' : 'hidden';
+  const cap = Math.max(240, Math.min(flow.step === 'ctpsHelp' || (flow.step === 'pay' && v.terms) ? 700 : 500, rootH - (p2 ? 150 : 100)));
+  const full = 20 + Math.min(modalH, cap);
+  const base = flow.open ? full : COLL;
+  const h = drag.on ? Math.max(COLL, Math.min(full, base - drag.dy)) : base;
+  const p = full > COLL ? (h - COLL) / (full - COLL) : 0;
+  const ease = 'cubic-bezier(.32,.72,0,1)';
+  const padT = p2 ? 140 : 90;
+  const padB = h + 24;
+  const rgb = p2 ? '238,240,244' : '255,255,255';
+  const doneN = v.order.filter(k => flow.done.includes(k)).length;
+  const ph = useRotatingPlaceholder(p2 ? PLACEHOLDERS_P2 : flow.step === 'name' ? PLACEHOLDERS_P1_NAME : PLACEHOLDERS_P1);
+  const showToast = !!v.toast && flow.view === 'cv' && !flow.open;
+  const blocked = v.typing || (flow.step === 'pix' && v.pixState === 'checking');
+
+  const send = () => {
+    const t = input.trim();
+    if (!t || v.typing) return;
+    setInput('');
+    void v.handleText(t);
+  };
+
+  const onDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    dragRef.current = { y0: e.clientY, moved: false };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    if (!flow.open) v.setFlow(f => ({ ...f, list: false, edit: false, step: v.pending()[0] || f.step }));
+    setDrag({ on: true, dy: 0 });
+  };
+  const onDragMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!drag.on) return;
+    const dy = e.clientY - dragRef.current.y0;
+    if (Math.abs(dy) > 4) dragRef.current.moved = true;
+    setDrag({ on: true, dy });
+  };
+  const onDragEnd = () => {
+    if (!drag.on) return;
+    let open = flow.open;
+    if (!dragRef.current.moved) open = !open;
+    else if (!flow.open && drag.dy < -36) open = true;
+    else if (flow.open && drag.dy > 60) open = false;
+    setDrag({ on: false, dy: 0 });
+    if (open && !flow.open && !v.pending().length) {
+      v.setFlow(f => ({ ...f, open: true, list: false, edit: false, step: v.isPaid ? 'download' : f.step === 'rate' || f.step === 'download' ? f.step : 'pay' }));
+      return;
+    }
+    v.setFlow(f => ({ ...f, open, ...(open ? {} : { list: false, edit: false }) }));
+  };
+
+  const ctaBg = meta.doneColor ? '#067647' : meta.busy ? '#5b8de0' : mode === 'ready' ? BLUE : '#f2f4f7';
+  const ctaGo = () => { if (blocked) return; if (mode === 'ready' || mode === 'sec') meta.go?.(); };
+  const ctaLabel = meta.label || (flow.edit ? 'Salvar' : 'Continuar');
+
+  return (
+    <div className="vel-root" ref={rootRef} style={{ position: 'fixed', inset: 0, display: 'flex', flexDirection: 'column', background: p2 ? '#eef0f4' : '#fff', overflow: 'hidden', transition: 'background .5s ease' }}>
+
+      {/* Cabeçalho */}
+      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 8, pointerEvents: 'none', paddingTop: 'env(safe-area-inset-top)' }}>
+        <div style={{ height: 54, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 10px' }}>
+          <button aria-label="Menu" onClick={() => setDrawer(true)} className="vel-hover-ghost" style={{ pointerEvents: 'auto', width: 44, height: 44, border: 'none', background: 'transparent', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#0f1729" strokeWidth="1.8" strokeLinecap="round"><path d="M3.5 7h13M3.5 13h8" /></svg>
+          </button>
+          <VelLogo style={{ visibility: v.intro ? 'hidden' : 'visible' }} />
+          <button
+            aria-label="Novo currículo"
+            onClick={() => { if (!flow.done.length || window.confirm('Começar um currículo novo? O atual será descartado.')) v.hardReset(); }}
+            className="vel-hover-ghost"
+            style={{ pointerEvents: 'auto', width: 44, height: 44, border: 'none', background: 'transparent', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+          >
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#0f1729" strokeWidth="1.8" strokeLinecap="round"><path d="M10 4v12M4 10h12" /></svg>
+          </button>
+        </div>
+        {p2 && (
+          <div style={{ display: 'flex', justifyContent: 'center', padding: '0 0 10px', animation: 'vin .4s ease both' }}>
+            <div style={{ pointerEvents: 'auto', position: 'relative', display: 'grid', gridTemplateColumns: '1fr 1fr', width: 248, background: '#fff', borderRadius: 999, padding: 3 }}>
+              <div style={{ position: 'absolute', top: 3, bottom: 3, left: 3, width: 'calc(50% - 3px)', background: BLUE, borderRadius: 999, transform: flow.view === 'cv' ? 'translateX(0)' : 'translateX(100%)', transition: `transform .4s ${ease}` }} />
+              <button onClick={() => v.setFlow(f => ({ ...f, view: 'cv' }))} style={{ position: 'relative', zIndex: 1, height: 36, border: 'none', background: 'transparent', borderRadius: 999, fontSize: 13, fontWeight: 500, color: flow.view === 'cv' ? '#fff' : '#5f6b7f', cursor: 'pointer', transition: 'color .3s' }}>Currículo</button>
+              <button onClick={() => { v.setFlow(f => ({ ...f, view: 'chat' })); v.setUnread(0); v.setToast(null); }} style={{ position: 'relative', zIndex: 1, height: 36, border: 'none', background: 'transparent', borderRadius: 999, fontSize: 13, fontWeight: 500, color: flow.view === 'chat' ? '#fff' : '#5f6b7f', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, transition: 'color .3s' }}>
+                Conversa
+                <span style={{ minWidth: 18, height: 18, padding: '0 5px', boxSizing: 'border-box', borderRadius: 999, background: flow.view === 'chat' ? 'rgba(255,255,255,.22)' : v.unread ? BLUE : 'rgba(15,23,41,.08)', color: flow.view === 'chat' || v.unread ? '#fff' : '#5f6b7f', fontSize: 10.5, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{v.unread || flow.msgs.length}</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {v.intro && <VelIntro leaving={v.intro === 'leaving'} onBegin={v.beginIntro} rootRef={rootRef} />}
+      <ResumeDialog v={v} />
+      <Drawer v={v} open={drawer} onClose={() => setDrawer(false)} />
+
+      <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
+        {/* Conversa */}
+        {flow.view === 'chat' && (
+          <div ref={chatRef} style={{ position: 'absolute', inset: 0, overflowY: 'auto' }}>
+            <div style={{ maxWidth: 720, margin: '0 auto', boxSizing: 'border-box', padding: `${padT}px 20px ${padB}px`, display: 'flex', flexDirection: 'column', gap: 18 }}>
+              {(v.intro ? [] : flow.msgs).map((m, i) => (
+                <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: 10, animation: 'vin .32s cubic-bezier(.2,.8,.2,1) both' }}>
+                  {m.role === 'user'
+                    ? <div style={{ alignSelf: 'flex-end', maxWidth: '78%', background: p2 ? '#fff' : '#f2f4f7', borderRadius: 22, padding: '10px 16px', fontSize: 15, lineHeight: 1.45 }}>{m.text}</div>
+                    : <AsstText m={m} />}
+                  {m.action && (
+                    <button onClick={() => v.runAction(m.action)} className="vel-hover-blue vel-press" style={{ alignSelf: 'flex-start', height: 40, border: 'none', borderRadius: 999, background: '#eff6ff', color: BLUE, padding: '0 16px 0 12px', fontSize: 13.5, fontWeight: 500, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, transition: 'background .15s' }}>
+                      <EditIcon />{m.action.label}
+                    </button>
+                  )}
+                </div>
+              ))}
+              {v.typing && <div style={{ padding: '6px 0', animation: 'vin .3s ease both' }}><Dots /></div>}
+            </div>
+          </div>
+        )}
+
+        {/* Currículo: prévia de produção */}
+        {flow.view === 'cv' && (
+          <div ref={cvRef} style={{ position: 'absolute', inset: 0, overflowY: 'auto' }}>
+            <div style={{ padding: `${padT}px ${desktop ? 64 : 16}px ${padB}px`, animation: 'vcvin .6s cubic-bezier(.2,.8,.2,1) both' }}>
+              <VelResumePreview resume={v.resume} isPaid={v.isPaid} showFillHints={v.pending().length > 0} />
+              <div style={{ textAlign: 'center', fontSize: 11.5, color: '#8a94a6', padding: '12px 0 0' }}>
+                Toque no botão de etapas, à esquerda do campo de mensagem, para editar qualquer parte
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, top: -16, height: p2 ? 152 : 102, zIndex: 4, pointerEvents: 'none', ...scrim(rgb, 'top') }} />
+        <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, bottom: -16, height: Math.round(h * 0.5 + 80), zIndex: 5, pointerEvents: 'none', ...scrim(rgb, 'bottom'), transition: drag.on ? 'none' : `height .5s ${ease}` }} />
+
+        {/* Painel inferior */}
+        <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 7, display: 'flex', justifyContent: 'center', padding: '0 12px calc(10px + env(safe-area-inset-bottom))', pointerEvents: 'none', visibility: v.intro ? 'hidden' : 'visible' }}>
+          <div style={{ position: 'relative', width: '100%', maxWidth: desktop ? 520 : 460, pointerEvents: 'auto' }}>
+            {showToast && (
+              <div style={{ position: 'absolute', left: 0, right: 0, bottom: 'calc(100% + 12px)', display: 'flex', justifyContent: 'center' }}>
+                <div onClick={() => { v.setFlow(f => ({ ...f, view: 'chat' })); v.setUnread(0); v.setToast(null); }} style={{ maxWidth: '100%', boxSizing: 'border-box', background: '#fff', borderRadius: 20, boxShadow: '0 0 0 1px #e6e9ee,0 10px 30px rgba(15,23,41,.12)', padding: '10px 10px 10px 14px', display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', animation: 'vin .35s cubic-bezier(.2,.8,.2,1) both' }}>
+                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: BLUE, flex: 'none' }} />
+                  {v.toast?.typing && <Dots />}
+                  {v.toast?.text && <span style={{ fontSize: 13, lineHeight: 1.4, color: '#0f1729' }}>{v.toast.text}</span>}
+                  {v.toast?.action && (
+                    <button onClick={e => { e.stopPropagation(); v.runAction(v.toast?.action); }} className="vel-hover-blue" style={{ flex: 'none', height: 34, border: 'none', borderRadius: 999, background: '#eff6ff', color: BLUE, padding: '0 12px', fontSize: 12.5, fontWeight: 500, cursor: 'pointer', whiteSpace: 'nowrap' }}>{v.toast.action.label}</button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div style={{ background: '#fff', borderRadius: 28, boxShadow: '0 0 0 1px #e6e9ee,0 10px 30px rgba(15,23,41,.10)', overflow: 'hidden', height: h, transition: drag.on ? 'none' : `height .5s ${ease}` }}>
+              <div onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragEnd} style={{ height: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', touchAction: 'none', userSelect: 'none', cursor: 'grab' }}>
+                <div style={{ width: 36, height: 4, borderRadius: 2, background: drag.on ? '#aab3c2' : '#d5dae2', transition: 'background .2s' }} />
+              </div>
+              <div style={{ position: 'relative' }}>
+                <div ref={bodyRef} style={{ height: Math.max(0, h - 20), overflowY: flow.open && !drag.on && modalH > cap ? 'auto' : 'hidden', overscrollBehavior: 'contain' }}>
+                  <div ref={modalRef} style={{ padding: '2px 18px 18px', display: 'flex', flexDirection: 'column', gap: 14, opacity: Math.min(1, p * 1.4), pointerEvents: flow.open ? 'auto' : 'none', transition: drag.on ? 'none' : 'opacity .35s ease' }}>
+                    <div key={`${flow.list}-${flow.step}-${v.terms}`} style={{ display: 'flex', flexDirection: 'column', gap: 4, minHeight: flow.list ? 0 : 120, opacity: v.typing && !p2 ? 0.45 : 1, transition: 'opacity .25s', animation: `${flow.dir > 0 ? 'vR' : 'vL'} .45s cubic-bezier(.2,.8,.2,1) both` }}>
+                      {flow.list ? <StepList v={v} /> : <StepBody v={v} meta={meta} />}
+                    </div>
+                    <div style={{ position: 'sticky', bottom: 18, zIndex: 3 }}>
+                      <div aria-hidden="true" style={{ position: 'absolute', left: -18, right: -18, top: -30, bottom: -34, zIndex: -1, pointerEvents: 'none', opacity: mode === 'hidden' ? 0 : 1, transition: 'opacity .3s', ...scrim('255,255,255', 'bottom') }} />
+                      <div style={{ height: mode === 'hidden' ? 0 : 50, marginTop: mode === 'hidden' ? -14 : 0, opacity: mode === 'hidden' ? 0 : 1, overflow: 'hidden', transition: `height .45s ${ease}, margin-top .45s ${ease}, opacity .3s ease` }}>
+                        <button onClick={ctaGo} className="vel-press-sm" style={{ position: 'relative', width: '100%', height: 50, border: 'none', borderRadius: 999, background: ctaBg, cursor: 'pointer', overflow: 'hidden', transition: 'background .4s ease' }}>
+                          <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14.5, fontWeight: 500, color: '#0f1729', opacity: mode === 'ready' ? 0 : 1, transform: mode === 'ready' ? 'translateY(-16px)' : 'none', transition: `opacity .3s, transform .45s ${ease}` }}>{meta.sec || ''}</span>
+                          <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: 15, fontWeight: 500, color: '#fff', opacity: mode === 'ready' ? 1 : 0, transform: mode === 'ready' ? 'none' : 'translateY(16px)', transition: `opacity .3s, transform .45s ${ease}` }}>
+                            {ctaLabel}
+                            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7h8M7.5 3.5L11 7l-3.5 3.5" /></svg>
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Barra recolhida: etapas + mensagem */}
+                <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 56, boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: 6, padding: '0 6px 6px', opacity: Math.max(0, 1 - p * 2.5), pointerEvents: flow.open ? 'none' : 'auto', transition: drag.on ? 'none' : 'opacity .35s ease' }}>
+                  <button aria-label="Etapas" onClick={() => v.setFlow(f => ({ ...f, open: true, list: true, edit: false }))} className="vel-hover-gray" style={{ position: 'relative', width: 40, height: 40, flex: 'none', border: 'none', background: 'transparent', borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <svg width="36" height="36" viewBox="0 0 36 36" style={{ position: 'absolute', inset: 2, transform: 'rotate(-90deg)' }}>
+                      <circle cx="18" cy="18" r="16" fill="none" stroke="#e6e9ee" strokeWidth="2.5" />
+                      <circle cx="18" cy="18" r="16" fill="none" stroke={BLUE} strokeWidth="2.5" strokeLinecap="round" strokeDasharray="100.53" strokeDashoffset={(100.53 * (1 - doneN / v.order.length)).toFixed(2)} style={{ transition: `stroke-dashoffset .9s ${ease}` }} />
+                    </svg>
+                    <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="#0f1729" strokeWidth="2" strokeLinecap="round" style={{ position: 'relative' }}><path d="M3.5 7h13M3.5 13h8" /></svg>
+                  </button>
+                  <div style={{ position: 'relative', flex: 1, minWidth: 0, display: 'flex' }}>
+                    <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') send(); }} aria-label={ph.text} style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', fontSize: 16, padding: '10px 2px', background: 'transparent', color: '#0f1729', position: 'relative', zIndex: 1 }} />
+                    <span aria-hidden="true" style={{ position: 'absolute', left: 2, right: 0, top: '50%', fontSize: 15, color: '#8a94a6', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', pointerEvents: 'none', opacity: input ? 0 : ph.visible ? 1 : 0, transform: `translateY(-50%) translateY(${ph.visible ? 0 : -6}px)`, transition: 'opacity 1s ease, transform 1s cubic-bezier(.4,0,.2,1)' }}>{ph.text}</span>
+                  </div>
+                  <button aria-label="Enviar" onClick={send} className="vel-press" style={{ width: 40, height: 40, flex: 'none', border: 'none', background: input.trim() ? BLUE : '#c9d0da', borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'background .2s' }}>
+                    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 14V4M4.5 8.5L9 4l4.5 4.5" /></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,141 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { FileText } from 'lucide-react';
+import type { ResumeData } from '../../types';
+import type { CanvasDocument } from '../../services/canvaDocument';
+import { buildCanvaResumeDocument } from '../../services/canvaPdfDownload';
+import { getHeaderContrastColors } from '../../services/themeContrast';
+import useSwipeNavigation from '../../hooks/useSwipeNavigation';
+import ErrorBoundary from '../../components/ErrorBoundary';
+
+const CanvaEnginePreview = React.lazy(() => import('../../components/CanvaEnginePreview'));
+
+/**
+ * Prévia do currículo da interface Vel.
+ *
+ * É o mesmo bloco de produção do `App.tsx` (motor Canva, paginação, arraste entre páginas e
+ * escudo contra captura antes do pagamento), reproduzido aqui sem tocar no motor nem nos
+ * componentes de prévia. As classes `preview-*` e `pagination-*` são as do `index.html`.
+ */
+export default function VelResumePreview({ resume, isPaid, showFillHints }: { resume: ResumeData; isPaid: boolean; showFillHints: boolean }) {
+  const [canvaDocument, setCanvaDocument] = useState<CanvasDocument | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [shield, setShield] = useState(false);
+  const shieldTimer = useRef<number | null>(null);
+  const longPress = useRef<{ timer: number | null; x: number; y: number }>({ timer: null, x: 0, y: 0 });
+
+  // Mesmo ciclo do App: reconstrói o documento 80 ms depois da última edição.
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setIsLoading(true);
+      try {
+        const result = await buildCanvaResumeDocument(resume);
+        if (cancelled) return;
+        setCanvaDocument(result.documentModel);
+        setPreviewError(null);
+        setCurrentPage(previous => Math.min(Math.max(1, previous), Math.max(1, result.documentModel.pages.length)));
+      } catch (error) {
+        console.error('[Vel] Falha ao montar documento:', error);
+        if (!cancelled) setPreviewError('Não foi possível atualizar o preview agora. Continue preenchendo; vamos tentar novamente automaticamente.');
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    }, 80);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [resume]);
+
+  const pageCount = canvaDocument?.pages.length || 1;
+  const { handlers: swipeHandlers, swipeStyle } = useSwipeNavigation(pageCount, currentPage, setCurrentPage);
+  const color = resume.style?.color || '#002e9e';
+  const paginationTextColor = useMemo(() => getHeaderContrastColors(color).primary, [color]);
+  const isTemplateTransitioning = isLoading && Boolean(canvaDocument) && canvaDocument?.theme.template !== (resume.style?.template || 'template-modern');
+
+  const pulseShield = () => {
+    if (isPaid) return;
+    setShield(true);
+    if (shieldTimer.current) clearTimeout(shieldTimer.current);
+    shieldTimer.current = window.setTimeout(() => setShield(false), 1400);
+  };
+
+  const clearLongPress = () => {
+    if (longPress.current.timer) clearTimeout(longPress.current.timer);
+    longPress.current.timer = null;
+  };
+
+  return (
+    <div className="preview-pagination-container w-full lg:w-auto">
+      <div id="resume-preview" className="preview-wrapper w-full">
+        <div
+          className="vel-page-frame w-full h-full"
+          style={{ position: 'relative', touchAction: 'pan-y', userSelect: 'none', ...swipeStyle }}
+          onTouchStart={event => {
+            swipeHandlers.onTouchStart(event);
+            const touch = event.touches[0];
+            clearLongPress();
+            if (!touch || isPaid) return;
+            longPress.current = { x: touch.clientX, y: touch.clientY, timer: window.setTimeout(pulseShield, 550) };
+          }}
+          onTouchMove={event => {
+            swipeHandlers.onTouchMove(event);
+            const touch = event.touches[0];
+            if (touch && Math.hypot(touch.clientX - longPress.current.x, touch.clientY - longPress.current.y) > 10) clearLongPress();
+          }}
+          onTouchEnd={() => {
+            swipeHandlers.onTouchEnd();
+            clearLongPress();
+          }}
+          onMouseDown={swipeHandlers.onMouseDown}
+          onMouseMove={swipeHandlers.onMouseMove}
+          onMouseUp={swipeHandlers.onMouseUp}
+          onMouseLeave={swipeHandlers.onMouseLeave}
+          onContextMenu={event => {
+            if (isPaid) return;
+            event.preventDefault();
+            pulseShield();
+          }}
+        >
+          {shield && (
+            <div className="absolute inset-0 z-[120] flex flex-col items-center justify-center bg-white/95 p-6 text-center text-slate-700 backdrop-blur-sm">
+              <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-blue-50 text-blue-700">
+                <FileText className="h-6 w-6" />
+              </div>
+              <p className="text-sm font-bold">Versão limpa disponível</p>
+              <p className="mt-1 max-w-[240px] text-xs leading-relaxed text-slate-500">Baixe o PDF e o Word em alta qualidade para guardar sem cortes.</p>
+            </div>
+          )}
+          <ErrorBoundary>
+            <React.Suspense fallback={<div className="flex min-h-[420px] items-center justify-center text-sm text-gray-500">Carregando preview Canva...</div>}>
+              <div className={`transition-all duration-300 ease-out ${isTemplateTransitioning ? 'opacity-0 scale-[0.985]' : 'opacity-100 scale-100'}`}>
+                <CanvaEnginePreview documentModel={canvaDocument} currentPage={currentPage} showFillHints={showFillHints} />
+              </div>
+            </React.Suspense>
+          </ErrorBoundary>
+        </div>
+      </div>
+      {previewError && (
+        <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs leading-relaxed text-red-700 shadow-sm" role="status" aria-live="polite">
+          {canvaDocument ? 'O preview anterior foi mantido enquanto tentamos atualizar de novo.' : previewError}
+        </div>
+      )}
+      {pageCount > 1 && (
+        <div className="pagination-controls">
+          {Array.from({ length: pageCount }).map((_, index) => (
+            <button
+              key={index}
+              onClick={() => setCurrentPage(index + 1)}
+              className={`pagination-btn ${currentPage === index + 1 ? 'active' : ''}`}
+              style={currentPage === index + 1 ? { backgroundColor: color, borderColor: color, color: paginationTextColor } : undefined}
+            >
+              {index + 1}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

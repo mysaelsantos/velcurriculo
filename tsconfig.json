@@ -33,6 +33,8 @@
     "vite-env.d.ts",
     "components/**/*.tsx",
     "services/**/*.ts",
+    "features/**/*.ts",
+    "features/**/*.tsx",
     "vite.config.ts"
   ],
   "exclude": [
