@@ -476,7 +476,14 @@ function VelScreen() {
           </div>
         )}
 
-        <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, top: -16, height: p2 ? 152 : 102, zIndex: 4, pointerEvents: 'none', ...scrim(rgb, 'top') }} />
+        {/*
+          Cabeçalho com o mesmo GradualBlur do painel (mesmas props), ancorado no topo: borra o
+          conteúdo que rola por baixo do logo e do seletor. Substitui o degradê opaco anterior.
+          A altura cobre a área do cabeçalho: com o seletor Currículo/Conversa (fase 2) ou só o logo.
+        */}
+        <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, top: 0, height: p2 ? 140 : 96, zIndex: 4, pointerEvents: 'none' }}>
+          <GradualBlur target="parent" position="top" height={p2 ? '140px' : '6rem'} strength={2} divCount={5} curve="bezier" exponential={true} opacity={1} />
+        </div>
         <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, bottom: -16, height: Math.round(h * 0.5 + 80), zIndex: 5, pointerEvents: 'none', ...scrim(rgb, 'bottom'), transition: drag.on ? 'none' : `height .5s ${ease}` }} />
 
         {/* Painel inferior */}
