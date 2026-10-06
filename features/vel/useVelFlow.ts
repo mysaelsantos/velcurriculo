@@ -43,6 +43,8 @@ export type Flow = {
   /** Experiência e formação em edição (as etapas editam uma de cada vez). */
   expIdx: number;
   eduIdx: number;
+  /** Etapa para onde voltar ao confirmar (ex.: o período aberto pelo card da experiência). */
+  returnStep?: StepKey;
 };
 
 type Draft = { t: number; resume: ResumeData; flow: Flow; pix?: PixSession | null; fromClassic?: boolean };
@@ -266,10 +268,26 @@ export function useVelFlow() {
     setFlow(f => ({ ...f, expIdx: idx, period: periodFromExperience(undefined), step: 'exp', open: true, list: false, edit: true, dir: 1 }));
   }, [patchResume]);
 
+  /**
+   * Edita uma experiência pelo id. Os cards usam isto, e não o índice em `expIdx`: depois de
+   * excluir ou reordenar, o índice podia apontar para outro item e a edição do card aberto ia
+   * parar na experiência errada (sobrescrevendo dados).
+   */
+  const updateExperience = useCallback((id: string, patch: Partial<Experience>) => {
+    patchResume(r => ({ ...r, experiences: r.experiences.map(e => (e.id === id ? { ...e, ...patch } : e)) }));
+  }, [patchResume]);
+
+  /** Índice selecionado depois de tirar `removed` da lista: segue o mesmo item quando ele fica. */
+  const indexAfterRemoval = (current: number, removed: number, newLength: number) => {
+    if (newLength <= 0) return 0;
+    if (removed < current) return current - 1;
+    return Math.min(current, newLength - 1);
+  };
+
   const removeExperience = useCallback((idx: number) => {
     patchResume(r => ({ ...r, experiences: r.experiences.filter((_, i) => i !== idx) }));
     const rest = resumeRef.current.experiences.filter((_, i) => i !== idx);
-    const next = Math.max(0, Math.min(idx, rest.length - 1));
+    const next = indexAfterRemoval(flowRef.current.expIdx || 0, idx, rest.length);
     setFlow(f => ({ ...f, expIdx: next, period: periodFromExperience(rest[next]) }));
   }, [patchResume]);
 
@@ -314,7 +332,7 @@ export function useVelFlow() {
   const removeEducation = useCallback((idx: number) => {
     patchResume(r => ({ ...r, education: r.education.filter((_, i) => i !== idx) }));
     const left = resumeRef.current.education.length - 1;
-    setFlow(f => ({ ...f, eduIdx: Math.max(0, Math.min(idx, left - 1)) }));
+    setFlow(f => ({ ...f, eduIdx: indexAfterRemoval(f.eduIdx || 0, idx, left) }));
   }, [patchResume]);
 
   const setBin = useCallback((bin: Bin) => {
@@ -327,7 +345,7 @@ export function useVelFlow() {
   /* ---------------- navegação entre etapas ---------------- */
 
   const openStep = useCallback((step: StepKey, edit = false) => {
-    setFlow(f => ({ ...f, step, open: true, list: false, edit, dir: 1 }));
+    setFlow(f => ({ ...f, step, open: true, list: false, edit, dir: 1, returnStep: undefined }));
   }, []);
 
   const close = useCallback(() => setFlow(f => ({ ...f, open: false, list: false, edit: false })), []);
@@ -368,9 +386,18 @@ export function useVelFlow() {
       return;
     }
 
-    // Cargo e empresa sempre seguem para o período da MESMA experiência — inclusive quando é
-    // a segunda ou terceira, em que "período" já consta como feito e o fluxo fecharia sem pedir.
-    if (k === 'exp' && f.bin !== 'no') {
+    // Período aberto pelo "Alterar" de um card: volta para a lista de experiências.
+    if (f.returnStep) {
+      doFlash(k);
+      setFlow(x => ({ ...x, done, step: x.returnStep!, returnStep: undefined, dir: -1 }));
+      return;
+    }
+
+    // Cargo e empresa seguem para o período da MESMA experiência quando ela ainda não tem —
+    // inclusive a segunda ou terceira, em que "período" já consta como feito e o fluxo
+    // fecharia sem pedir. Se já tem período, não obriga a passar por ele de novo.
+    const currentExp = r.experiences[f.expIdx || 0];
+    if (k === 'exp' && f.bin !== 'no' && currentExp && !currentExp.startDate.trim()) {
       doFlash(k);
       setFlow(x => ({ ...x, done, step: 'period', dir: 1 }));
       return;
@@ -396,7 +423,7 @@ export function useVelFlow() {
       return;
     }
     if (a.step) {
-      setFlow(f => ({ ...f, step: a.step!, open: true, list: false, edit: !!a.edit || f.done.includes(a.step as FormStep), dir: 1 }));
+      setFlow(f => ({ ...f, returnStep: undefined, step: a.step!, open: true, list: false, edit: !!a.edit || f.done.includes(a.step as FormStep), dir: 1 }));
       setToast(null);
     }
   }, []);
@@ -799,7 +826,7 @@ export function useVelFlow() {
     dl, download, rating, setRating, rateTags, setRateTags, rateText, setRateText, finishRate,
     first, user, asst, commit, openStep, close, runAction, pickStart, handleText,
     patchResume, setPersonal, patchExperience, setPeriod, setEducation, setBin,
-    selectExperience, addExperience, removeExperience, reorderExperiences, patchEducation, selectEducation, addEducation, removeEducation, reorderEducation,
+    selectExperience, addExperience, removeExperience, reorderExperiences, updateExperience, patchEducation, selectEducation, addEducation, removeEducation, reorderEducation,
     hardReset, continueDraft, discardDraft, openSaved, beginIntro,
   };
 }

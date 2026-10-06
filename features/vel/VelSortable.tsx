@@ -61,11 +61,29 @@ const MOVE_TOLERANCE = 8;
 
 export type DragHandleProps = {
   onPointerDown: (e: React.PointerEvent) => void;
+  onKeyDown: (e: React.KeyboardEvent) => void;
   style: React.CSSProperties;
   'aria-label': string;
 };
 
-type Drag = { from: number; to: number; startY: number; dy: number; tops: number[]; heights: number[]; gap: number; pointerId: number };
+/** Toque longo não começa em campo de texto: no iOS, segurar ali é posicionar o cursor. */
+const isEditable = (target: EventTarget | null) => {
+  const el = target as HTMLElement | null;
+  return !!el?.closest?.('input, textarea, select, [contenteditable="true"], button');
+};
+
+/** Primeiro ancestral que rola (o corpo do painel), para a rolagem automática nas bordas. */
+const scrollParentOf = (el: HTMLElement | null): HTMLElement | null => {
+  for (let node = el?.parentElement; node; node = node.parentElement) {
+    const oy = getComputedStyle(node).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && node.scrollHeight > node.clientHeight) return node;
+  }
+  return null;
+};
+const EDGE = 48;
+const EDGE_SPEED = 10;
+
+type Drag = { from: number; to: number; startY: number; lastY: number; dy: number; tops: number[]; heights: number[]; gap: number; pointerId: number; scroller: HTMLElement | null; startScroll: number };
 
 /**
  * Lista vertical que se reordena arrastando:
@@ -89,13 +107,27 @@ export function SortableList<T>({ items, getKey, onReorder, gap = 8, render }: {
   const press = useRef<{ timer: number | null; x: number; y: number; index: number; pointerId: number }>({ timer: null, x: 0, y: 0, index: -1, pointerId: -1 });
   dragRef.current = drag;
 
+  /** Depois de um arrasto (ou toque longo), o navegador ainda dispara um clique ao soltar. */
+  const swallowClick = useRef(false);
+
   const begin = useCallback((index: number, clientY: number, pointerId: number) => {
     const rows = rowRefs.current.slice(0, items.length);
     const tops = rows.map(r => r?.offsetTop ?? 0);
     const heights = rows.map(r => r?.offsetHeight ?? 0);
+    const scroller = scrollParentOf(containerRef.current);
     try { navigator.vibrate?.(12); } catch { /* sem vibração */ }
-    setDrag({ from: index, to: index, startY: clientY, dy: 0, tops, heights, gap, pointerId });
+    swallowClick.current = true;
+    setDrag({ from: index, to: index, startY: clientY, lastY: clientY, dy: 0, tops, heights, gap, pointerId, scroller, startScroll: scroller?.scrollTop ?? 0 });
   }, [gap, items.length]);
+
+  const compute = (d: Drag, clientY: number): Drag => {
+    // A rolagem do painel durante o arrasto também desloca o card.
+    const dy = clientY - d.startY + ((d.scroller?.scrollTop ?? 0) - d.startScroll);
+    const center = d.tops[d.from] + d.heights[d.from] / 2 + dy;
+    let to = 0;
+    for (let i = 0; i < d.tops.length; i++) if (center > d.tops[i] + d.heights[i] / 2) to = i;
+    return { ...d, dy, to, lastY: clientY };
+  };
 
   const cancelPress = () => {
     if (press.current.timer) clearTimeout(press.current.timer);
@@ -117,23 +149,38 @@ export function SortableList<T>({ items, getKey, onReorder, gap = 8, render }: {
     const onMove = (e: PointerEvent) => {
       const d = dragRef.current;
       if (!d || e.pointerId !== d.pointerId) return;
-      const dy = e.clientY - d.startY;
-      const center = d.tops[d.from] + d.heights[d.from] / 2 + dy;
-      let to = 0;
-      for (let i = 0; i < d.tops.length; i++) if (center > d.tops[i] + d.heights[i] / 2) to = i;
-      if (center < d.tops[0] + d.heights[0] / 2) to = 0;
-      setDrag({ ...d, dy, to });
+      setDrag(compute(d, e.clientY));
     };
+    // Perto da borda do painel, rola sozinho para dar para levar o card até lá.
+    let frame = 0;
+    const tick = () => {
+      const d = dragRef.current;
+      const sc = d?.scroller;
+      if (d && sc) {
+        const r = sc.getBoundingClientRect();
+        const step = d.lastY < r.top + EDGE ? -EDGE_SPEED : d.lastY > r.bottom - EDGE ? EDGE_SPEED : 0;
+        if (step) {
+          const before = sc.scrollTop;
+          sc.scrollTop = before + step;
+          if (sc.scrollTop !== before) setDrag(compute(d, d.lastY));
+        }
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
     const onUp = (e: PointerEvent) => {
       const d = dragRef.current;
       if (!d || e.pointerId !== d.pointerId) return;
       setDrag(null);
       if (d.to !== d.from) onReorder(d.from, d.to);
+      // O clique de soltar chega logo em seguida; se não chegar (soltou fora), não fica armado.
+      window.setTimeout(() => { swallowClick.current = false; }, 400);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
     return () => {
+      cancelAnimationFrame(frame);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
@@ -163,14 +210,26 @@ export function SortableList<T>({ items, getKey, onReorder, gap = 8, render }: {
             cancelPress();
             begin(i, e.clientY, e.pointerId);
           },
+          // Teclado: setas sobem/descem o item.
+          onKeyDown: e => {
+            if (e.key === 'ArrowUp' && i > 0) { e.preventDefault(); onReorder(i, i - 1); }
+            if (e.key === 'ArrowDown' && i < items.length - 1) { e.preventDefault(); onReorder(i, i + 1); }
+          },
           style: { touchAction: 'none', cursor: dragging ? 'grabbing' : 'grab' },
         };
         return (
           <div
             key={getKey(item)}
             ref={el => { rowRefs.current[i] = el; }}
+            onClickCapture={e => {
+              if (!swallowClick.current) return;
+              swallowClick.current = false;
+              e.preventDefault();
+              e.stopPropagation();
+            }}
             onPointerDown={e => {
-              if (items.length < 2 || drag) return;
+              swallowClick.current = false;
+              if (items.length < 2 || drag || isEditable(e.target)) return;
               press.current = { timer: null, x: e.clientX, y: e.clientY, index: i, pointerId: e.pointerId };
               const startY = e.clientY;
               press.current.timer = window.setTimeout(() => {

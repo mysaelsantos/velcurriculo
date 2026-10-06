@@ -315,6 +315,7 @@ function StepRole({ v, meta }: { v: VelFlow; meta: StepMeta }) {
 }
 
 function StepBin({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+  const advance = useAutoAdvance();
   const opts = [
     { key: 'yes' as const, title: 'Já trabalhei', sub: 'Vou contar minhas experiências', d: 'M2.5 5.5h11v7h-11zM6 5.5V4h4v1.5' },
     { key: 'no' as const, title: 'Primeiro emprego', sub: 'Destaco estudos e habilidades', d: 'M8 2.5l1.4 4.1 4.1 1.4-4.1 1.4L8 13.5l-1.4-4.1L2.5 8l4.1-1.4z' },
@@ -326,7 +327,7 @@ function StepBin({ v, meta }: { v: VelFlow; meta: StepMeta }) {
         {opts.map(o => {
           const on = v.flow.bin === o.key;
           return (
-            <button key={o.key} className="vel-press" onClick={() => { v.setBin(o.key); setTimeout(() => v.commit('bin'), 450); }} style={{ border: 'none', background: on ? '#f5f9ff' : '#f7f8fa', boxShadow: on ? `0 0 0 2px ${BLUE}` : 'none', borderRadius: 22, padding: '18px 14px', cursor: 'pointer', textAlign: 'left', ...col(14), minHeight: 136, transition: 'background .2s, box-shadow .2s' }}>
+            <button key={o.key} className="vel-press" onClick={() => { v.setBin(o.key); advance.schedule(() => v.commit('bin')); }} style={{ border: 'none', background: on ? '#f5f9ff' : '#f7f8fa', boxShadow: on ? `0 0 0 2px ${BLUE}` : 'none', borderRadius: 22, padding: '18px 14px', cursor: 'pointer', textAlign: 'left', ...col(14), minHeight: 136, transition: 'background .2s, box-shadow .2s' }}>
               <span style={{ width: 36, height: 36, borderRadius: '50%', background: on ? '#dbeafe' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ico d={o.d} size={16} sw={1.8} /></span>
               <span style={col(2)}>
                 <span style={{ fontSize: 14.5, fontWeight: 500, color: '#0f1729' }}>{o.title}</span>
@@ -379,7 +380,7 @@ function ItemList({ entries, current, onPick, onRemove, onReorder, noun }: {
       render={(entry, i, { handle }) => {
         const on = i === current;
         return (
-          <div onClick={() => onPick(i)} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 48, background: on ? '#f5f9ff' : '#f7f8fa', boxShadow: on ? `0 0 0 2px ${BLUE}` : 'none', borderRadius: 20, padding: '6px 6px 6px 16px', cursor: 'pointer' }}>
+          <div onClick={() => onPick(i)} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 48, background: on ? '#f5f9ff' : '#f7f8fa', boxShadow: on ? `0 0 0 2px ${BLUE}` : 'none', borderRadius: 20, padding: '6px 6px 6px 16px', cursor: 'pointer', userSelect: 'none', WebkitUserSelect: 'none' }}>
             <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 500, color: on ? BLUE : '#0f1729', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.label || `${noun} ${i + 1}`}</span>
             <RowActions handle={handle} onRemove={() => onRemove(i)} removeTitle={`Excluir ${entry.label || `${noun.toLowerCase()} ${i + 1}`}?`} />
           </div>
@@ -401,7 +402,7 @@ function ExpandableCard({ title, subtitle, expanded, onToggle, handle, onRemove,
 }) {
   return (
     <div style={{ background: expanded ? '#fff' : '#f7f8fa', borderRadius: 20, boxShadow: expanded ? `0 0 0 2px ${BLUE}` : 'none', transition: 'background .2s, box-shadow .2s' }}>
-      <div role="button" tabIndex={0} aria-expanded={expanded} onClick={onToggle} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(); } }} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 56, padding: '8px 8px 8px 16px', cursor: 'pointer' }}>
+      <div role="button" tabIndex={0} aria-expanded={expanded} onClick={onToggle} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(); } }} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 56, padding: '8px 8px 8px 16px', cursor: 'pointer', userSelect: 'none', WebkitUserSelect: 'none' }}>
         <span style={{ flex: 1, minWidth: 0, ...col(2) }}>
           <span style={{ fontSize: 14.5, fontWeight: 500, color: '#0f1729', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</span>
           <span style={{ fontSize: 12, color: MUTED, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{subtitle}</span>
@@ -450,7 +451,7 @@ function ExperienceFields({ v, exp, onEnter, onPeriod }: { v: VelFlow; exp: Expe
       const text = exp.description.trim()
         ? await enhanceText({ task: 'experience_description', text: exp.description, context })
         : await enhanceText({ task: 'generate_experience_description', text: '', context });
-      v.patchExperience({ description: text.slice(0, CHAR_LIMITS.expDescription) });
+      v.updateExperience(exp.id, { description: text.slice(0, CHAR_LIMITS.expDescription) });
     } catch {
       setFail('Não consegui escrever agora. Tente de novo em instantes.');
     } finally {
@@ -460,15 +461,15 @@ function ExperienceFields({ v, exp, onEnter, onPeriod }: { v: VelFlow; exp: Expe
 
   return (
     <>
-      <input className="vel-input" value={exp.jobTitle} maxLength={CHAR_LIMITS.expJobTitle} onChange={e => v.patchExperience({ jobTitle: e.target.value })} onKeyDown={onEnter} placeholder="Cargo" style={inputStyle(48)} />
-      <input className="vel-input" value={exp.company} maxLength={CHAR_LIMITS.expCompany} onChange={e => v.patchExperience({ company: e.target.value })} onKeyDown={onEnter} placeholder="Empresa" style={inputStyle(48)} />
-      <input className="vel-input" value={exp.location} maxLength={CHAR_LIMITS.expLocation} onChange={e => v.patchExperience({ location: e.target.value })} placeholder="Cidade (opcional)" style={inputStyle(48)} />
+      <input className="vel-input" value={exp.jobTitle} maxLength={CHAR_LIMITS.expJobTitle} onChange={e => v.updateExperience(exp.id, { jobTitle: e.target.value })} onKeyDown={onEnter} placeholder="Cargo" style={inputStyle(48)} />
+      <input className="vel-input" value={exp.company} maxLength={CHAR_LIMITS.expCompany} onChange={e => v.updateExperience(exp.id, { company: e.target.value })} onKeyDown={onEnter} placeholder="Empresa" style={inputStyle(48)} />
+      <input className="vel-input" value={exp.location} maxLength={CHAR_LIMITS.expLocation} onChange={e => v.updateExperience(exp.id, { location: e.target.value })} placeholder="Cidade (opcional)" style={inputStyle(48)} />
       <button onClick={onPeriod} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, height: 48, border: 'none', borderRadius: 999, background: '#f5f7fa', padding: '0 8px 0 20px', cursor: 'pointer', textAlign: 'left' }}>
         <span style={{ fontSize: 14, color: exp.startDate ? '#0f1729' : MUTED }}>{periodText(exp) || 'Período'}</span>
         <span style={{ height: 34, borderRadius: 999, background: '#fff', color: BLUE, padding: '0 12px', fontSize: 12.5, fontWeight: 500, display: 'flex', alignItems: 'center' }}>{exp.startDate ? 'Alterar' : 'Escolher'}</span>
       </button>
       <div style={{ background: '#f5f7fa', borderRadius: 22, ...col(0) }}>
-        <textarea ref={descRef} value={exp.description} maxLength={CHAR_LIMITS.expDescription} onChange={e => v.patchExperience({ description: e.target.value })} placeholder="O que você fazia lá? (opcional)" style={{ width: '100%', minHeight: 72, maxHeight: 200, border: 'none', outline: 'none', background: 'transparent', padding: '14px 18px 4px', fontSize: 14, lineHeight: 1.5, color: '#0f1729', resize: 'none', boxSizing: 'border-box', display: 'block', opacity: busy ? 0.4 : 1 }} />
+        <textarea ref={descRef} value={exp.description} maxLength={CHAR_LIMITS.expDescription} onChange={e => v.updateExperience(exp.id, { description: e.target.value })} placeholder="O que você fazia lá? (opcional)" style={{ width: '100%', minHeight: 72, maxHeight: 200, border: 'none', outline: 'none', background: 'transparent', padding: '14px 18px 4px', fontSize: 14, lineHeight: 1.5, color: '#0f1729', resize: 'none', boxSizing: 'border-box', display: 'block', opacity: busy ? 0.4 : 1 }} />
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 8px 8px 18px' }}>
           <span style={{ fontSize: 11.5, color: fail ? ERR : MUTED }}>{fail || `${exp.description.length}/${CHAR_LIMITS.expDescription}`}</span>
           <button onClick={writeWithAi} style={{ height: 32, border: 'none', borderRadius: 999, padding: '0 12px 0 10px', fontSize: 12.5, fontWeight: 500, background: '#fff', color: BLUE, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, opacity: hasContext ? 1 : 0.4 }}>
@@ -515,7 +516,7 @@ function StepExp({ v, meta, onEnter }: { v: VelFlow; meta: StepMeta; onEnter: (e
             onRemove={() => v.removeExperience(i)}
             removeTitle={`Excluir ${[exp.jobTitle, exp.company].filter(Boolean).join(' · ') || 'esta experiência'}?`}
           >
-            <ExperienceFields v={v} exp={exp} onEnter={onEnter} onPeriod={() => { v.selectExperience(i); v.setFlow(f => ({ ...f, step: 'period', dir: 1 })); }} />
+            <ExperienceFields v={v} exp={exp} onEnter={onEnter} onPeriod={() => { v.selectExperience(i); v.setFlow(f => ({ ...f, step: 'period', returnStep: 'exp', dir: 1 })); }} />
           </ExpandableCard>
         )}
       />
@@ -692,15 +693,29 @@ function StepAge({ v, meta, onEnter }: { v: VelFlow; meta: StepMeta; onEnter: (e
   );
 }
 
+/**
+ * Avanço automático depois de uma escolha. Um agendamento por vez (dois toques rápidos não
+ * avançam duas etapas) e cancelado se a etapa sai da tela antes — senão o avanço atrasado
+ * tirava a pessoa da etapa para onde ela tinha acabado de ir.
+ */
+function useAutoAdvance() {
+  const timer = useRef<number | null>(null);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  const cancel = () => { if (timer.current) clearTimeout(timer.current); timer.current = null; };
+  const schedule = (fn: () => void, ms = 450) => { cancel(); timer.current = window.setTimeout(() => { timer.current = null; fn(); }, ms); };
+  return { schedule, cancel };
+}
+
 /** Escolha única que avança sozinha, como os atalhos do protótipo; tocar de novo desmarca. */
 function ChoiceStep({ v, meta, title, field, step, options, minWidth }: {
   v: VelFlow; meta: StepMeta; title: string; field: 'maritalStatus' | 'cnh'; step: FormStep; options: string[]; minWidth?: number;
 }) {
   const value = v.resume.personalInfo[field];
+  const advance = useAutoAdvance();
   const pick = (o: string) => {
-    if (value === o) { v.setPersonal(field, ''); return; }
+    if (value === o) { advance.cancel(); v.setPersonal(field, ''); return; }
     v.setPersonal(field, o);
-    setTimeout(() => v.commit(step), 450);
+    advance.schedule(() => v.commit(step));
   };
   return (
     <div style={col(14)}>
