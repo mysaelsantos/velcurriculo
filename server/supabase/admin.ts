@@ -8,6 +8,17 @@ export interface AdminSession {
   role: 'owner' | 'admin' | 'viewer';
 }
 
+/**
+ * Escapa os curingas do LIKE/ILIKE (`\`, `%`, `_`) para comparar o texto literal.
+ *
+ * Usado na busca de admin por e-mail: ILIKE com o e-mail cru deixava `d_no@x` casar com o
+ * admin `dono@x` e `%@x` casar com qualquer admin do dominio (escalada de privilegio,
+ * achada em 06/10/2026). Coberto por scripts/admin-auth-tests.ts.
+ */
+export function escapeLikePattern(value: string) {
+  return value.replace(/[\\%_]/g, char => `\\${char}`);
+}
+
 function allowedBootstrapEmails() {
   return String(process.env.ADMIN_EMAILS || '')
     .split(',')
@@ -38,7 +49,7 @@ export async function verifySupabaseAdmin(token: string): Promise<AdminSession |
   const { data: adminByEmail, error: emailError } = await supabase
     .from('admin_users')
     .select('role,is_active')
-    .ilike('email', email)
+    .ilike('email', escapeLikePattern(email))
     .limit(1)
     .maybeSingle();
 
@@ -52,7 +63,7 @@ export async function verifySupabaseAdmin(token: string): Promise<AdminSession |
   const { data: existing } = await supabase
     .from('admin_users')
     .select('id')
-    .ilike('email', email)
+    .ilike('email', escapeLikePattern(email))
     .maybeSingle();
 
   const write = existing?.id

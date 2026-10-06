@@ -41,6 +41,7 @@
     "test:canva:overlap": "tsx scripts/canva-overlap-triage.ts",
     "test:canva:fuzz": "tsx scripts/canva-layout-fuzz.ts",
     "test:security": "tsx scripts/security-smoke.ts",
+    "test:admin-auth": "tsx scripts/admin-auth-tests.ts",
     "db:apply:supabase": "tsx scripts/apply-supabase-schema.ts"
   },
   "dependencies": {
