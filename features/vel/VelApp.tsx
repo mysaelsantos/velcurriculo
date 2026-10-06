@@ -334,6 +334,8 @@ function VelScreen() {
   const ease = 'cubic-bezier(.32,.72,0,1)';
   const padT = p2 ? 140 : 90;
   const padB = h + 24;
+  /** Altura do blur do cabeçalho: até logo abaixo do seletor (fase 2) ou do logo. */
+  const headerBlurH = p2 ? 100 : 64;
   const rgb = p2 ? '238,240,244' : '255,255,255';
   const doneN = v.order.filter(k => flow.done.includes(k)).length;
   const ph = useRotatingPlaceholder(p2 ? PLACEHOLDERS_P2 : flow.step === 'name' ? PLACEHOLDERS_P1_NAME : PLACEHOLDERS_P1);
@@ -479,10 +481,10 @@ function VelScreen() {
         {/*
           Cabeçalho com o mesmo GradualBlur do painel (mesmas props), ancorado no topo: borra o
           conteúdo que rola por baixo do logo e do seletor. Substitui o degradê opaco anterior.
-          A altura cobre a área do cabeçalho: com o seletor Currículo/Conversa (fase 2) ou só o logo.
+          A altura termina logo abaixo do seletor Currículo/Conversa (fase 2) ou do logo.
         */}
-        <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, top: 0, height: p2 ? 140 : 96, zIndex: 4, pointerEvents: 'none' }}>
-          <GradualBlur target="parent" position="top" height={p2 ? '140px' : '6rem'} strength={2} divCount={5} curve="bezier" exponential={true} opacity={1} />
+        <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, top: 0, height: headerBlurH, zIndex: 4, pointerEvents: 'none' }}>
+          <GradualBlur target="parent" position="top" height={`${headerBlurH}px`} strength={2} divCount={5} curve="bezier" exponential={true} opacity={1} />
         </div>
         <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, bottom: -16, height: Math.round(h * 0.5 + 80), zIndex: 5, pointerEvents: 'none', ...scrim(rgb, 'bottom'), transition: drag.on ? 'none' : `height .5s ${ease}` }} />
 
