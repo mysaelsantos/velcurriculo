@@ -163,6 +163,55 @@ export default function VelApp() {
   );
 }
 
+/**
+ * Área realmente visível da tela (acima do teclado no celular).
+ *
+ * No iOS — e no Chrome do Android desde a versão 108 — abrir o teclado NÃO diminui a área de
+ * layout: só a área visível encolhe, e o navegador rola a página para mostrar o campo. Com a
+ * Vel em `position: fixed; inset: 0`, tudo era empurrado para cima e o painel continuava do
+ * tamanho antigo, parte atrás do teclado. A Vel passa a ocupar exatamente esta caixa.
+ */
+function useVisibleViewport() {
+  const read = () => {
+    const vv = window.visualViewport;
+    return { top: vv?.offsetTop ?? 0, height: vv?.height ?? window.innerHeight };
+  };
+  const [box, setBox] = useState(read);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    let frame = 0;
+    const update = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setBox(prev => {
+        const next = read();
+        return Math.abs(next.top - prev.top) < 1 && Math.abs(next.height - prev.height) < 1 ? prev : next;
+      }));
+    };
+    vv?.addEventListener('resize', update);
+    vv?.addEventListener('scroll', update);
+    window.addEventListener('resize', update);
+    window.addEventListener('orientationchange', update);
+    return () => {
+      cancelAnimationFrame(frame);
+      vv?.removeEventListener('resize', update);
+      vv?.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+      window.removeEventListener('orientationchange', update);
+    };
+  }, []);
+  return box;
+}
+
+/** Trava a rolagem da página enquanto a Vel está aberta: ela é uma tela só, sem página atrás. */
+function useLockPageScroll() {
+  useEffect(() => {
+    const els = [document.documentElement, document.body];
+    const saved = els.map(el => [el.style.overflow, el.style.overscrollBehavior] as const);
+    els.forEach(el => { el.style.overflow = 'hidden'; el.style.overscrollBehavior = 'none'; });
+    return () => els.forEach((el, i) => { el.style.overflow = saved[i][0]; el.style.overscrollBehavior = saved[i][1]; });
+  }, []);
+}
+
 function VelScreen() {
   const v = useVelFlow();
   const { flow } = v;
@@ -181,6 +230,28 @@ function VelScreen() {
   const [input, setInput] = useState('');
 
   useEffect(() => { void trackVisitor(); }, []);
+
+  const viewport = useVisibleViewport();
+  // Teclado aberto: a área visível fica bem menor que a janela. Sem a barra de gestos à vista,
+  // o respiro do safe-area viraria um vão entre o painel e o teclado.
+  const keyboardOpen = viewport.height < window.innerHeight - 120;
+  useLockPageScroll();
+
+  // Ao focar um campo do painel, espera o teclado terminar de abrir (a área visível encolhe
+  // e o painel junto) e traz o campo para dentro da parte visível da rolagem do painel.
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    let timer = 0;
+    const onFocus = (e: FocusEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (!el?.matches?.('input, textarea, select')) return;
+      clearTimeout(timer);
+      timer = window.setTimeout(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 350);
+    };
+    body.addEventListener('focusin', onFocus);
+    return () => { clearTimeout(timer); body.removeEventListener('focusin', onFocus); };
+  }, []);
 
   // Barra de status do celular (meta theme-color) acompanha o fundo da tela, como o App
   // clássico faz com o próprio cromo — branco na conversa, cinza claro na fase do currículo.
@@ -284,7 +355,7 @@ function VelScreen() {
   const ctaLabel = meta.label || (flow.edit ? 'Salvar' : 'Continuar');
 
   return (
-    <div className="vel-root" ref={rootRef} style={{ position: 'fixed', inset: 0, display: 'flex', flexDirection: 'column', background: p2 ? '#eef0f4' : '#fff', overflow: 'hidden', transition: 'background .5s ease' }}>
+    <div className="vel-root" ref={rootRef} style={{ position: 'fixed', left: 0, right: 0, top: viewport.top, height: viewport.height, display: 'flex', flexDirection: 'column', background: p2 ? '#eef0f4' : '#fff', overflow: 'hidden', transition: 'background .5s ease' }}>
 
       {/* Cabeçalho */}
       <div style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 8, pointerEvents: 'none', paddingTop: 'env(safe-area-inset-top)' }}>
@@ -358,7 +429,7 @@ function VelScreen() {
         <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, bottom: -16, height: Math.round(h * 0.5 + 80), zIndex: 5, pointerEvents: 'none', ...scrim(rgb, 'bottom'), transition: drag.on ? 'none' : `height .5s ${ease}` }} />
 
         {/* Painel inferior */}
-        <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 7, display: 'flex', justifyContent: 'center', padding: '0 12px calc(10px + env(safe-area-inset-bottom))', pointerEvents: 'none', visibility: v.intro ? 'hidden' : 'visible' }}>
+        <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 7, display: 'flex', justifyContent: 'center', padding: keyboardOpen ? '0 12px 8px' : '0 12px calc(10px + env(safe-area-inset-bottom))', pointerEvents: 'none', visibility: v.intro ? 'hidden' : 'visible' }}>
           <div style={{ position: 'relative', width: '100%', maxWidth: desktop ? 520 : 460, pointerEvents: 'auto' }}>
             {showToast && (
               <div style={{ position: 'absolute', left: 0, right: 0, bottom: 'calc(100% + 12px)', display: 'flex', justifyContent: 'center' }}>
