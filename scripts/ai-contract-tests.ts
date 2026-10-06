@@ -9,6 +9,7 @@ import {
   parseSuggestedSkills,
 } from '../services/aiSuggestionUtils.js';
 import { MAX_PROFESSIONAL_EXPERIENCES } from '../shared/resumeLimits.js';
+import { ANALYZE_CLIENT_MAX_PAYLOAD_BYTES, ANALYZE_SERVER_MAX_BODY_BYTES } from '../shared/analyzeLimits.js';
 import { analyzeResumeEvidence } from '../server/ai/validation.js';
 import type { AiSuggestion } from '../services/aiTextService.js';
 import type { ResumeData } from '../types.js';
@@ -227,6 +228,37 @@ test('modo invalido nao cai silenciosamente em full_resume', async () => {
 test('mime invalido e rejeitado', async () => {
   const res = await call(analyzeHandler, { payload: 'abc', mimeType: 'application/x-msdownload', mode: 'full_resume' });
   ok(res.statusCode === 415, 'mime invalido deve retornar 415');
+});
+
+/**
+ * O servidor precisa aceitar tudo o que o navegador deixa enviar.
+ *
+ * Antes o cliente aprovava ate 4,1 MiB e o servidor recusava acima de 4.000.000 bytes: PDF
+ * escaneado de ~3 MB voltava 413 depois do envio. O mime invalido faz o pedido parar logo
+ * apos a checagem de tamanho, sem chamar IA.
+ */
+const bodyWithBytes = (bytes: number) => {
+  const base = { payload: '', mimeType: 'application/x-msdownload', mode: 'full_resume' };
+  const overhead = Buffer.byteLength(JSON.stringify(base), 'utf8');
+  return { ...base, payload: 'A'.repeat(bytes - overhead) };
+};
+
+test('teto do servidor fica acima do teto do navegador', async () => {
+  ok(ANALYZE_SERVER_MAX_BODY_BYTES >= ANALYZE_CLIENT_MAX_PAYLOAD_BYTES, 'servidor recusaria envio que o cliente aprova');
+  ok(ANALYZE_SERVER_MAX_BODY_BYTES < 4.5 * 1000 * 1000, 'teto do servidor deve ficar abaixo do corte da Vercel');
+});
+
+test('corpo no teto do navegador nao recebe 413', async () => {
+  const body = bodyWithBytes(ANALYZE_CLIENT_MAX_PAYLOAD_BYTES);
+  ok(Buffer.byteLength(JSON.stringify(body), 'utf8') === ANALYZE_CLIENT_MAX_PAYLOAD_BYTES, 'corpo de teste com tamanho errado');
+  const res = await call(analyzeHandler, body);
+  ok(res.statusCode !== 413, `corpo aprovado pelo cliente recebeu ${res.statusCode}`);
+});
+
+test('corpo acima do teto do servidor recebe 413 com mensagem', async () => {
+  const res = await call(analyzeHandler, bodyWithBytes(ANALYZE_SERVER_MAX_BODY_BYTES + 1));
+  ok(res.statusCode === 413, `esperado 413, veio ${res.statusCode}`);
+  ok(typeof (res.body as { message?: unknown })?.message === 'string', '413 deve trazer mensagem legivel');
 });
 
 test('OCR vazio retorna erro especifico e acionavel', async () => {

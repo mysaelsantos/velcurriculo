@@ -5,6 +5,7 @@ import pdfWorkerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import mammoth from 'mammoth';
 import { enhanceText, suggestSkills, type EnhanceTextRequest } from './aiTextService';
 import { MAX_PROFESSIONAL_EXPERIENCES } from '../shared/resumeLimits';
+import { ANALYZE_CLIENT_MAX_PAYLOAD_BYTES } from '../shared/analyzeLimits';
 import { stripInvalidXmlChars } from '../shared/xmlText';
 import {
   DOCX_MIME_TYPE,
@@ -27,7 +28,8 @@ export type AnalyzePayload = {
 
 type WorkExperienceImport = Omit<Experience, 'id' | 'description'> & { description?: string };
 const MAX_VERCEL_FUNCTION_PAYLOAD_BYTES = 4.5 * 1024 * 1024;
-const SAFE_FUNCTION_PAYLOAD_BYTES = 4.1 * 1024 * 1024;
+// Mesmo teto que o servidor aceita: ver `shared/analyzeLimits.ts`.
+const SAFE_FUNCTION_PAYLOAD_BYTES = ANALYZE_CLIENT_MAX_PAYLOAD_BYTES;
 const SAFE_IMAGE_BASE64_BYTES = Math.floor(SAFE_FUNCTION_PAYLOAD_BYTES * 0.88);
 const MAX_TEXT_PDF_PAGES = 12;
 const MAX_EXTRACTED_TEXT_CHARS = 60000;

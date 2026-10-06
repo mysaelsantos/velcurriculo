@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '../server/http/vercelTypes.js';
 import { dentroDoLimite, ipDaRequisicao, tokenDeServicoValido } from '../server/http/protection.js';
+import { ANALYZE_SERVER_MAX_BODY_BYTES } from '../shared/analyzeLimits.js';
 import { cleanPrompt, generateTextWithAI, generateVisionWithGemini, isProviderFailure } from '../server/ai/client.js';
 import { buildExtractionMessages, OCR_VISUAL_PROMPT, type AnalyzeResumeMode } from '../server/ai/prompts.js';
 import {
@@ -23,8 +24,17 @@ const TEXT_MIME_TYPE = 'text/plain';
  */
 const LIMITE_POR_HORA = Number.parseInt(process.env.ANALYZE_RATE_LIMIT_PER_HOUR ?? '20', 10);
 
-/** Teto de corpo. A Vercel ja corta em ~4,5 MB; aqui a mensagem e clara. */
-const MAX_BODY_BYTES = Number.parseInt(process.env.ANALYZE_MAX_BODY_BYTES ?? '4000000', 10);
+/**
+ * Teto de corpo, em bytes. A Vercel ja corta em ~4,5 MB; aqui a mensagem e clara.
+ *
+ * O padrao vem de `shared/analyzeLimits.ts`, ao lado do teto do navegador: o servidor
+ * precisa aceitar tudo o que o cliente deixa enviar. Valor invalido na variavel cai no
+ * padrao — antes, `NaN` desligava o teto em silencio.
+ */
+const MAX_BODY_BYTES = (() => {
+  const configurado = Number.parseInt(process.env.ANALYZE_MAX_BODY_BYTES ?? '', 10);
+  return Number.isFinite(configurado) && configurado > 0 ? configurado : ANALYZE_SERVER_MAX_BODY_BYTES;
+})();
 
 const SUPPORTED_VISION_MIME_TYPES = new Set([
   'application/pdf',
@@ -378,6 +388,16 @@ const transcribeVisibleTextWithGemini = async (payload: unknown, mimeType: strin
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ message: 'Method Not Allowed' });
 
+  // Teto de corpo com mensagem clara: a Vercel corta em ~4,5 MB e o usuario
+  // receberia um erro de plataforma sem explicacao. Vem ANTES do limite por hora: um
+  // envio recusado por tamanho nao gasta IA e nao deve consumir a cota da pessoa.
+  // Mede em bytes, como o navegador mede antes de enviar.
+  if (Buffer.byteLength(JSON.stringify(req.body ?? {}), 'utf8') > MAX_BODY_BYTES) {
+    return res.status(413).json({
+      message: 'Arquivo muito grande. Envie um PDF menor ou uma foto do curriculo.',
+    });
+  }
+
   /**
    * Protecao do endpoint publico.
    *
@@ -398,14 +418,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         message: 'Muitas solicitacoes em pouco tempo. Tente novamente em alguns minutos.',
       });
     }
-  }
-
-  // Teto de corpo com mensagem clara: a Vercel corta em ~4,5 MB e o usuario
-  // receberia um erro de plataforma sem explicacao.
-  if (JSON.stringify(req.body ?? {}).length > MAX_BODY_BYTES) {
-    return res.status(413).json({
-      message: 'Arquivo muito grande. Envie um PDF menor ou uma foto do curriculo.',
-    });
   }
 
   try {
