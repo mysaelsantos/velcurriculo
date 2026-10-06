@@ -333,7 +333,8 @@ function VelScreen() {
   const p = full > coll ? (h - coll) / (full - coll) : 0;
   const ease = 'cubic-bezier(.32,.72,0,1)';
   const padT = p2 ? 140 : 90;
-  const padB = h + 24;
+  // O blur do painel sobe (6rem - BLUR_UNDER) acima do topo: a última mensagem para acima dele, com folga.
+  const padB = h + (96 - BLUR_UNDER) + 20;
   /** Altura do blur do cabeçalho: até logo abaixo do seletor (fase 2) ou do logo. */
   const headerBlurH = p2 ? 100 : 64;
   const rgb = p2 ? '238,240,244' : '255,255,255';
