@@ -5,7 +5,14 @@ import { createPortal } from 'react-dom';
 /* Confirmação de exclusão                                             */
 /* ------------------------------------------------------------------ */
 
-type ConfirmOptions = { title: string; message?: string; confirmLabel?: string };
+type ConfirmOptions = {
+  title: string;
+  message?: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  /** Icone no topo do card (ex.: "currículo novo"). Sem ele, o card de exclusão de sempre. */
+  icon?: React.ReactNode;
+};
 type ConfirmFn = (options: ConfirmOptions) => Promise<boolean>;
 
 const ConfirmContext = createContext<ConfirmFn>(async () => true);
@@ -38,11 +45,12 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
       {state && createPortal(
         <div className="vel-root" style={{ position: 'fixed', inset: 0, zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, boxSizing: 'border-box', background: 'rgba(15,23,41,.28)', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)', animation: 'vin .2s ease both' }} onClick={() => close(false)}>
           <div role="alertdialog" aria-modal="true" aria-labelledby="vel-confirm-t" onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 320, background: '#fff', borderRadius: 26, boxShadow: '0 20px 50px rgba(15,23,41,.22)', padding: '24px 20px 14px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 8, textAlign: 'center', animation: 'vpop .35s cubic-bezier(.34,1.56,.64,1) both' }}>
+            {state.icon && <div style={{ width: 60, height: 60, borderRadius: '50%', background: '#eff6ff', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 4px' }}>{state.icon}</div>}
             <span id="vel-confirm-t" style={{ fontSize: 17, fontWeight: 600, color: '#0f1729' }}>{state.title}</span>
             {state.message && <span style={{ fontSize: 13.5, lineHeight: 1.5, color: '#5f6b7f' }}>{state.message}</span>}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 10 }}>
               <button autoFocus onClick={() => close(true)} className="vel-press-sm" style={{ height: 48, border: 'none', borderRadius: 999, background: '#b42318', color: '#fff', fontSize: 15, fontWeight: 500, cursor: 'pointer' }}>{state.confirmLabel || 'Excluir'}</button>
-              <button onClick={() => close(false)} className="vel-hover-gray" style={{ height: 44, border: 'none', borderRadius: 999, background: 'transparent', color: '#5f6b7f', fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>Cancelar</button>
+              <button onClick={() => close(false)} className="vel-hover-gray" style={{ height: 44, border: 'none', borderRadius: 999, background: 'transparent', color: '#5f6b7f', fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>{state.cancelLabel || 'Cancelar'}</button>
             </div>
           </div>
         </div>,

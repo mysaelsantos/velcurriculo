@@ -4,7 +4,7 @@ import { useVelFlow, type VelFlow } from './useVelFlow';
 import { StepBody, StepList, useStepMeta } from './VelSteps';
 import VelIntro, { VelLogo } from './VelIntro';
 import VelResumePreview from './VelResumePreview';
-import { ConfirmProvider } from './VelSortable';
+import { ConfirmProvider, useConfirm } from './VelSortable';
 import GradualBlur from './GradualBlur';
 import { trackVisitor } from '../../services/tracker';
 import { FORM_STEPS, type ChatAction, type ChatMessage } from './velModel';
@@ -163,7 +163,6 @@ function WhatsappWelcome({ v }: { v: VelFlow }) {
         <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 2, marginTop: 2 }}>
           <button onClick={v.continueDraft} className="vel-hover-primary vel-press-sm" style={{ height: 52, border: 'none', borderRadius: 999, background: BLUE, color: '#fff', fontSize: 15.5, fontWeight: 500, cursor: 'pointer' }}>{falta > 0 ? 'Continuar editando' : 'Revisar e baixar'}</button>
           <button onClick={v.viewDraft} className="vel-hover-gray" style={{ height: 46, border: 'none', borderRadius: 999, background: 'transparent', color: BLUE, fontSize: 14.5, fontWeight: 500, cursor: 'pointer' }}>Só quero ver o currículo</button>
-          <button onClick={v.discardDraft} className="vel-hover-gray" style={{ height: 38, border: 'none', borderRadius: 999, background: 'transparent', color: '#8a94a6', fontSize: 12.5, fontWeight: 500, cursor: 'pointer' }}>Começar outro do zero</button>
         </div>
       </div>
     </div>
@@ -280,6 +279,23 @@ function useLockPageScroll() {
 
 function VelScreen() {
   const v = useVelFlow();
+  const confirm = useConfirm();
+
+  /** Botao "+": currículo novo, com o card de confirmacao da Vel (antes, a caixa nativa do navegador). */
+  const novoCurriculo = async () => {
+    if (!v.flow.done.length) return v.hardReset();
+    const nome = v.resume.personalInfo.name.trim();
+    const ok = await confirm({
+      icon: <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke={BLUE} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M12 11v6M9 14h6" /></svg>,
+      title: 'Começar um currículo novo?',
+      message: nome
+        ? `O currículo de ${nome.split(' ')[0]} que está aberto será apagado deste aparelho. Os que você já baixou continuam em Meus currículos.`
+        : 'O currículo que está aberto será apagado deste aparelho. Os que você já baixou continuam em Meus currículos.',
+      confirmLabel: 'Começar um novo',
+      cancelLabel: 'Continuar neste',
+    });
+    if (ok) v.hardReset();
+  };
   const { flow } = v;
   const meta = useStepMeta(v);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -489,7 +505,7 @@ function VelScreen() {
           <VelLogo style={{ visibility: v.intro ? 'hidden' : 'visible' }} />
           <button
             aria-label="Novo currículo"
-            onClick={() => { if (!flow.done.length || window.confirm('Começar um currículo novo? O atual será descartado.')) v.hardReset(); }}
+            onClick={() => { void novoCurriculo(); }}
             className="vel-hover-ghost"
             style={{ pointerEvents: 'auto', width: 44, height: 44, border: 'none', background: 'transparent', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
           >
