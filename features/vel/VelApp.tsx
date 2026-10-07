@@ -125,7 +125,7 @@ function ResumeDialog({ v }: { v: VelFlow }) {
   const order = FORM_STEPS.filter(k => !(d.flow.bin === 'no' && (k === 'exp' || k === 'period')));
   const doneN = order.filter(k => d.flow.done.includes(k)).length;
   const ago = Math.max(0, Date.now() - d.t);
-  const when = d.fromClassic ? 'do editor anterior' : ago < 60e3 ? 'salvo agora' : ago < 3600e3 ? `salvo há ${Math.round(ago / 60e3)} min` : ago < 86400e3 ? `salvo há ${Math.round(ago / 3600e3)} h` : `salvo há ${Math.round(ago / 86400e3)} dia(s)`;
+  const when = d.fromWhatsapp ? 'do WhatsApp' : d.fromClassic ? 'do editor anterior' : ago < 60e3 ? 'salvo agora' : ago < 3600e3 ? `salvo há ${Math.round(ago / 60e3)} min` : ago < 86400e3 ? `salvo há ${Math.round(ago / 3600e3)} h` : `salvo há ${Math.round(ago / 86400e3)} dia(s)`;
   const firstName = d.resume.personalInfo.name.split(' ')[0];
   return (
     <div style={{ position: 'absolute', inset: 0, zIndex: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, boxSizing: 'border-box', background: 'rgba(15,23,41,.28)', backdropFilter: 'blur(8px) saturate(140%)', WebkitBackdropFilter: 'blur(8px) saturate(140%)', animation: 'vin .3s ease both' }}>
@@ -135,7 +135,9 @@ function ResumeDialog({ v }: { v: VelFlow }) {
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <span id="vel-resume-t" style={{ fontSize: 20, fontWeight: 600, letterSpacing: '-.01em', color: '#0f1729' }}>Continuar de onde parou?</span>
-          <span style={{ fontSize: 14, lineHeight: 1.55, color: '#5f6b7f' }}>{firstName ? `${firstName}, encontrei` : 'Encontrei'} um currículo em produção! Vamos continuar de onde parou ou começamos um novo?</span>
+          <span style={{ fontSize: 14, lineHeight: 1.55, color: '#5f6b7f' }}>{d.fromWhatsapp
+            ? `${firstName ? `${firstName}, trouxe` : 'Trouxe'} o currículo que você começou no WhatsApp. Vamos continuar daqui?`
+            : `${firstName ? `${firstName}, encontrei` : 'Encontrei'} um currículo em produção! Vamos continuar de onde parou ou começamos um novo?`}</span>
         </div>
         <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6, background: '#f7f8fa', borderRadius: 18, padding: '12px 14px', boxSizing: 'border-box', textAlign: 'left' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12.5 }}>

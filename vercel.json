@@ -94,6 +94,10 @@
       "destination": "/api/profile?route=admin-portal-settings"
     },
     {
+      "source": "/api/continuar",
+      "destination": "/api/profile?route=whatsapp-continuar"
+    },
+    {
       "source": "/api/coupons/validate",
       "destination": "/api/profile?route=coupons-validate"
     },

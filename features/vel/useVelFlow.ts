@@ -49,7 +49,7 @@ export type Flow = {
   returnStep?: StepKey;
 };
 
-type Draft = { t: number; resume: ResumeData; flow: Flow; pix?: PixSession | null; fromClassic?: boolean };
+type Draft = { t: number; resume: ResumeData; flow: Flow; pix?: PixSession | null; fromClassic?: boolean; fromWhatsapp?: boolean };
 
 const DRAFT_KEY = 'vel:draft:v1';
 const HELLO = 'Oi! Eu sou a Vel. Vou montar seu currículo com você. Como você quer começar?';
@@ -90,6 +90,23 @@ const readClassicDraft = (): Draft | null => {
   } catch {
     return null;
   }
+};
+
+/**
+ * Curriculo vindo do WhatsApp ("continuar pelo site"): o bot manda `?continuar=CODIGO` e aqui
+ * o codigo vira um rascunho da Vel, com as etapas ja cobertas (mesmo caminho do editor classico).
+ */
+const draftFromWhatsapp = (data: Partial<ResumeData>): Draft | null => {
+  if (!data?.personalInfo) return null;
+  const base = emptyResume();
+  const resume: ResumeData = { ...base, ...data, personalInfo: { ...base.personalInfo, ...data.personalInfo }, style: { ...base.style, ...data.style } } as ResumeData;
+  const done = stepsCoveredBy(resume);
+  return {
+    t: Date.now(),
+    fromWhatsapp: true,
+    resume,
+    flow: { ...initialFlow(), phase: done.length ? 2 : 1, view: done.length ? 'cv' : 'chat', done, bin: resume.experiences.length ? 'yes' : null, period: periodFromExperience(resume.experiences[0]) },
+  };
 };
 
 const errorText = (error: unknown, fallback: string) => {
@@ -177,6 +194,25 @@ export function useVelFlow() {
     if (draft) {
       setResumeOffer(draft);
       setIntro(null);
+    }
+
+    // Link do WhatsApp (?continuar=CODIGO): o que o cliente preencheu la vence o rascunho local,
+    // porque ele clicou no link de proposito. O codigo sai da URL na hora (nao fica no historico).
+    const codigo = new URLSearchParams(window.location.search).get('continuar');
+    if (codigo) {
+      window.history.replaceState(null, '', window.location.pathname);
+      fetch(`/api/continuar?codigo=${encodeURIComponent(codigo)}`)
+        .then(async (resposta) => {
+          const corpo = await resposta.json().catch(() => ({}));
+          const doWhatsapp = resposta.ok ? draftFromWhatsapp(corpo.resume) : null;
+          if (doWhatsapp) {
+            setResumeOffer(doWhatsapp);
+            setIntro(null);
+          } else {
+            setToast({ text: 'Esse link do WhatsApp venceu. Peça um novo por lá, ou comece por aqui.' });
+          }
+        })
+        .catch(() => undefined);
     }
 
     // Cupom de link de parceiro (#/?cupom=CODIGO ou ?cupom=CODIGO), como em produção:

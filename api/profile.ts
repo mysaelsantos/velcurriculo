@@ -34,6 +34,7 @@ import {
   setupProfilePin,
   togglePortalSavedJob
 } from '../server/supabase/profiles.js';
+import { curriculoDoWhatsapp } from '../server/supabase/whatsappLinks.js';
 
 function routeName(req: VercelRequest) {
   return String(req.query.route || '').trim();
@@ -118,6 +119,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const site = await getPublicResumeSite(String(req.query.slug || ''));
       if (!site) return res.status(404).json({ message: 'Site nao encontrado.' });
       return res.status(200).json({ site });
+    }
+
+    if (route === 'whatsapp-continuar') {
+      // Link "continuar pelo site" mandado pelo bot do WhatsApp (?continuar=CODIGO).
+      // Resposta igual para codigo invalido, vencido ou inexistente: nao da pista a quem chuta.
+      if (req.method !== 'GET') return res.status(405).json({ message: 'Metodo nao permitido.' });
+      const resume = await curriculoDoWhatsapp(req.query.codigo);
+      if (!resume) return res.status(404).json({ message: 'Link expirado ou invalido.' });
+      return res.status(200).json({ resume });
     }
 
     if (route === 'public-site-pdf') {
