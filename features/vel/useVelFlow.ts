@@ -212,6 +212,11 @@ export function useVelFlow() {
           const corpo = await resposta.json().catch(() => ({}));
           const doWhatsapp = resposta.ok ? draftFromWhatsapp(corpo.resume, corpo.etapas) : null;
           if (doWhatsapp) {
+            // O curriculo ja aparece ATRAS do card de boas-vindas (pedido do dono, 07/10/2026):
+            // o cliente que saiu do WhatsApp ve o que montou antes de escolher o que fazer.
+            setResume(doWhatsapp.resume);
+            resumeRef.current = doWhatsapp.resume;
+            setFlow({ ...doWhatsapp.flow, view: 'cv', phase: 2, open: false, list: false, edit: false });
             setResumeOffer(doWhatsapp);
             setIntro(null);
           } else {
@@ -911,6 +916,12 @@ export function useVelFlow() {
     }
   }, [checkPix, later, pending, resumeOffer]);
 
+  /** Card do WhatsApp, "Só quero ver o currículo": aplica o rascunho e deixa o currículo na tela. */
+  const viewDraft = useCallback(() => {
+    continueDraft();
+    setFlow(f => ({ ...f, view: 'cv', open: false }));
+  }, [continueDraft]);
+
   const discardDraft = useCallback(() => {
     setResumeOffer(null);
     hardReset();
@@ -948,7 +959,7 @@ export function useVelFlow() {
     first, user, asst, commit, openStep, close, runAction, pickStart, handleText,
     patchResume, setPersonal, patchExperience, setPeriod, setEducation, setBin,
     selectExperience, addExperience, removeExperience, reorderExperiences, updateExperience, patchEducation, selectEducation, addEducation, removeEducation, reorderEducation,
-    hardReset, continueDraft, discardDraft, openSaved, beginIntro,
+    hardReset, continueDraft, viewDraft, discardDraft, openSaved, beginIntro,
   };
 }
 

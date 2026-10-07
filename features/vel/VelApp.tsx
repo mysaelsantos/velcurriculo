@@ -119,9 +119,61 @@ function Drawer({ v, open, onClose }: { v: VelFlow; open: boolean; onClose: () =
   );
 }
 
+/**
+ * Boas-vindas de quem veio do WhatsApp ("continuar pelo site"). O curriculo dele ja esta na tela,
+ * ATRAS do card (sem desfoque), para ele ver o que montou antes de escolher o que fazer.
+ */
+function WhatsappWelcome({ v }: { v: VelFlow }) {
+  const d = v.resumeOffer;
+  if (!d) return null;
+  const order = FORM_STEPS.filter(k => !(d.flow.bin === 'no' && (k === 'exp' || k === 'period')));
+  const doneN = order.filter(k => d.flow.done.includes(k)).length;
+  const pct = order.length ? Math.round(doneN / order.length * 100) : 0;
+  const name = d.resume.personalInfo.name.trim();
+  const firstName = name.split(' ')[0];
+  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]?.toUpperCase()).join('') || 'V';
+  const photo = d.resume.personalInfo.profilePicture;
+  const falta = order.length - doneN;
+  return (
+    <div style={{ position: 'absolute', inset: 0, zIndex: 40, display: 'flex', alignItems: 'flex-end', justifyContent: 'center', padding: '24px 16px calc(16px + env(safe-area-inset-bottom))', boxSizing: 'border-box', background: 'linear-gradient(180deg, rgba(15,23,41,0) 0%, rgba(15,23,41,.06) 40%, rgba(15,23,41,.32) 100%)', animation: 'vin .3s ease both' }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="vel-wa-t" style={{ width: '100%', maxWidth: 400, background: '#fff', borderRadius: 28, boxShadow: '0 -4px 40px rgba(15,23,41,.18), 0 0 0 1px rgba(15,23,41,.04)', padding: '24px 22px 12px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, textAlign: 'center', animation: 'vpop .5s cubic-bezier(.34,1.56,.64,1) both' }}>
+        <div style={{ position: 'relative' }}>
+          {photo
+            ? <img src={photo} alt="" style={{ width: 68, height: 68, borderRadius: '50%', objectFit: 'cover', boxShadow: '0 0 0 3px #fff, 0 0 0 4px #e3e7ed' }} />
+            : <div style={{ width: 68, height: 68, borderRadius: '50%', background: '#eff6ff', color: BLUE, fontSize: 24, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{initials}</div>}
+          <span title="Veio do WhatsApp" style={{ position: 'absolute', right: -2, bottom: -2, width: 26, height: 26, borderRadius: '50%', background: '#25D366', boxShadow: '0 0 0 3px #fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.3 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7-2.8-1.1-4.6-4-4.7-4.2-.1-.2-1.1-1.5-1.1-2.9s.7-2.1 1-2.4c.3-.3.6-.3.8-.3h.6c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .5l-.3.5-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.3 2.4 1.5.3.1.5.1.6-.1l.9-1c.2-.3.4-.2.6-.1l2 1c.3.1.4.2.5.3.1.2.1.7-.1 1.3z" /></svg>
+          </span>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <span id="vel-wa-t" style={{ fontSize: 21, fontWeight: 600, letterSpacing: '-.01em', color: '#0f1729' }}>{firstName ? `Oi, ${firstName}! 👋` : 'Oi! 👋'}</span>
+          <span style={{ fontSize: 14, lineHeight: 1.55, color: '#5f6b7f' }}>
+            Que bom te ver por aqui. Este é o currículo que você montou no WhatsApp. {falta > 0 ? 'Continue de onde parou, com a prévia ao vivo.' : 'Está tudo preenchido: confira e ajuste o que quiser.'}
+          </span>
+        </div>
+        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6, background: '#f7f8fa', borderRadius: 18, padding: '12px 14px', boxSizing: 'border-box', textAlign: 'left' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12.5 }}>
+            <span style={{ color: '#0f1729', fontWeight: 500 }}>{doneN} de {order.length} etapas feitas</span>
+            <span style={{ color: '#1a9e52', fontWeight: 500 }}>via WhatsApp</span>
+          </div>
+          <div style={{ height: 6, borderRadius: 3, background: '#e3e7ed', overflow: 'hidden' }}>
+            <div style={{ height: '100%', width: `${pct}%`, background: BLUE, borderRadius: 3, transition: 'width .6s ease' }} />
+          </div>
+        </div>
+        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 2, marginTop: 2 }}>
+          <button onClick={v.continueDraft} className="vel-hover-primary vel-press-sm" style={{ height: 52, border: 'none', borderRadius: 999, background: BLUE, color: '#fff', fontSize: 15.5, fontWeight: 500, cursor: 'pointer' }}>{falta > 0 ? 'Continuar editando' : 'Revisar e baixar'}</button>
+          <button onClick={v.viewDraft} className="vel-hover-gray" style={{ height: 46, border: 'none', borderRadius: 999, background: 'transparent', color: BLUE, fontSize: 14.5, fontWeight: 500, cursor: 'pointer' }}>Só quero ver o currículo</button>
+          <button onClick={v.discardDraft} className="vel-hover-gray" style={{ height: 38, border: 'none', borderRadius: 999, background: 'transparent', color: '#8a94a6', fontSize: 12.5, fontWeight: 500, cursor: 'pointer' }}>Começar outro do zero</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ResumeDialog({ v }: { v: VelFlow }) {
   const d = v.resumeOffer;
   if (!d) return null;
+  if (d.fromWhatsapp) return <WhatsappWelcome v={v} />;
   const order = FORM_STEPS.filter(k => !(d.flow.bin === 'no' && (k === 'exp' || k === 'period')));
   const doneN = order.filter(k => d.flow.done.includes(k)).length;
   const ago = Math.max(0, Date.now() - d.t);
