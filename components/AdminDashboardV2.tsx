@@ -44,6 +44,7 @@ import {
   YAxis
 } from 'recharts';
 import { hasSupabaseBrowserConfig, supabaseBrowser } from '../services/supabaseClient';
+import { WhatsAppPanel } from './admin/WhatsAppPanel';
 
 type AdminSession = {
   email: string;
@@ -180,7 +181,7 @@ type SiteItem = {
   updatedAt: string;
 };
 
-type AdminTab = 'overview' | 'leads' | 'pdfs' | 'transactions' | 'reviews' | 'bugs' | 'coupons' | 'sites' | 'activity';
+type AdminTab = 'overview' | 'leads' | 'pdfs' | 'transactions' | 'reviews' | 'bugs' | 'coupons' | 'sites' | 'activity' | 'whatsapp';
 
 const CACHE_KEY = '@velcurriculo:admin-dashboard-v3';
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -338,7 +339,8 @@ const tabs: Array<{ key: AdminTab; label: string; short: string; icon: React.Ele
   { key: 'bugs', label: 'Bugs', short: 'Bugs', icon: Bug },
   { key: 'coupons', label: 'Cupons', short: 'Cupons', icon: TicketPercent },
   { key: 'sites', label: 'Sites currículo', short: 'Sites', icon: Globe2 },
-  { key: 'activity', label: 'Atividade', short: 'Feed', icon: Bell }
+  { key: 'activity', label: 'Atividade', short: 'Feed', icon: Bell },
+  { key: 'whatsapp', label: 'WhatsApp do bot', short: 'WhatsApp', icon: Smartphone }
 ];
 
 const mobileTabs: AdminTab[] = ['overview', 'leads', 'pdfs', 'reviews', 'bugs'];
@@ -816,6 +818,7 @@ const AdminDashboardV2: React.FC = () => {
               <SitesTable items={sites} />
             </DataSection>
           )}
+          {tab === 'whatsapp' && <WhatsAppPanel authHeader={authHeader} />}
           {tab === 'activity' && <ActivityPanel items={activity.length ? activity : (summary?.recentActivity || [])} />}
         </section>
       </main>
