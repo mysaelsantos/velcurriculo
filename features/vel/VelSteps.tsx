@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
+import VoiceInput from './VoiceInput';
 import type { Experience } from '../../types';
 import type { VelFlow } from './useVelFlow';
 import { improveSummary } from './useVelFlow';
@@ -525,7 +526,10 @@ function ExperienceFields({ v, exp, onEnter, onPeriod }: { v: VelFlow; exp: Expe
       <div style={{ background: '#f5f7fa', borderRadius: 22, ...col(0) }}>
         <textarea ref={descRef} value={exp.description} maxLength={CHAR_LIMITS.expDescription} onChange={e => v.updateExperience(exp.id, { description: e.target.value })} placeholder="O que você fazia lá? (opcional)" style={{ width: '100%', minHeight: 72, maxHeight: 200, border: 'none', outline: 'none', background: 'transparent', padding: '14px 18px 4px', fontSize: 14, lineHeight: 1.5, color: '#0f1729', resize: 'none', boxSizing: 'border-box', display: 'block', opacity: busy ? 0.4 : 1 }} />
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 8px 8px 18px' }}>
-          <span style={{ fontSize: 11.5, color: fail ? ERR : MUTED }}>{fail || `${exp.description.length}/${CHAR_LIMITS.expDescription}`}</span>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <VoiceInput size={32} label="Ditar a descrição" value={exp.description} maxLength={CHAR_LIMITS.expDescription} textareaRef={descRef} onChange={text => v.updateExperience(exp.id, { description: text })} />
+            <span style={{ fontSize: 11.5, color: fail ? ERR : MUTED }}>{fail || `${exp.description.length}/${CHAR_LIMITS.expDescription}`}</span>
+          </span>
           <button onClick={writeWithAi} style={{ height: 32, border: 'none', borderRadius: 999, padding: '0 12px 0 10px', fontSize: 12.5, fontWeight: 500, background: '#fff', color: BLUE, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, opacity: hasContext ? 1 : 0.4 }}>
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke={BLUE} strokeWidth="1.8" strokeLinejoin="round"><path d="M8 2.5l1.4 4.1 4.1 1.4-4.1 1.4L8 13.5l-1.4-4.1L2.5 8l4.1-1.4z" /></svg>
             {busy ? 'Escrevendo…' : exp.description.trim() ? 'Melhorar com IA' : 'Escrever com IA'}
@@ -1486,7 +1490,10 @@ function StepSummary({ v, meta }: { v: VelFlow; meta: StepMeta }) {
       <div style={{ background: '#f5f7fa', borderRadius: 22, ...col(0) }}>
         <textarea ref={ref} value={summary} onChange={e => setSummary(e.target.value)} placeholder="Ou escreva do seu jeito…" style={{ width: '100%', minHeight: 96, maxHeight: 240, overflowY: 'auto', border: 'none', outline: 'none', background: 'transparent', padding: '14px 18px 4px', fontSize: 14, lineHeight: 1.55, color: '#0f1729', resize: 'none', boxSizing: 'border-box', display: 'block', overflowWrap: 'anywhere', opacity: busy ? 0.4 : 1, transition: 'opacity .2s' }} />
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 8px 8px 18px' }}>
-          <span style={{ fontSize: 11.5, color: fail ? ERR : MUTED, fontVariantNumeric: 'tabular-nums' }}>{fail || `${summary.length}/${CHAR_LIMITS.summary}`}</span>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <VoiceInput size={32} label="Ditar o resumo" value={summary} maxLength={CHAR_LIMITS.summary} textareaRef={ref} onChange={setSummary} />
+            <span style={{ fontSize: 11.5, color: fail ? ERR : MUTED, fontVariantNumeric: 'tabular-nums' }}>{fail || `${summary.length}/${CHAR_LIMITS.summary}`}</span>
+          </span>
           <button onClick={improve} style={{ height: 32, border: 'none', borderRadius: 999, padding: '0 12px 0 10px', fontSize: 12.5, fontWeight: 500, background: '#fff', color: BLUE, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, opacity: summary.trim() ? 1 : 0.4, transition: 'opacity .2s' }}>
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke={BLUE} strokeWidth="1.8" strokeLinejoin="round"><path d="M8 2.5l1.4 4.1 4.1 1.4-4.1 1.4L8 13.5l-1.4-4.1L2.5 8l4.1-1.4z" /></svg>
             {busy ? 'Melhorando…' : 'Melhorar com IA'}

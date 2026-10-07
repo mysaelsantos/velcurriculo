@@ -1,0 +1,274 @@
+import { Segmenter, type SegmenterEvent } from '../../shared/voiceSegmenter';
+import { cleanTranscript, holdPartial } from '../../shared/voiceText';
+import { startCapture, type CaptureHandle } from './capture';
+import { RemoteBackend } from './remoteBackend';
+import {
+  VoiceError,
+  type DictationCallbacks,
+  type DictationMode,
+  type DictationState,
+  type TranscriptionBackend,
+} from './types';
+
+/**
+ * Uma sessão de ditado: microfone → segmentador de fala → transcrição (local ou servidor) → texto.
+ *
+ * Quem decide ONDE o texto vai (a barra da Vel, um campo do formulário) é o chamador; a sessão só
+ * entrega `phrases` (frases fechadas, em ordem) e `tentative` (cauda instável do modo local).
+ */
+export type SessionOptions = {
+  mode: DictationMode;
+  callbacks: DictationCallbacks;
+  language?: string;
+  /** Troca os backends (testes). O padrão importa o local sob demanda e usa o RemoteBackend. */
+  createBackend?: (mode: DictationMode) => Promise<TranscriptionBackend>;
+  startCapture?: typeof startCapture;
+  /** Quanto esperar as últimas frases ao parar (ms). */
+  settleTimeoutMs?: number;
+};
+
+type Slot = { text: string; done: boolean };
+
+const defaultBackend = async (mode: DictationMode, language?: string): Promise<TranscriptionBackend> => {
+  if (mode === 'local') {
+    const { LocalBackend } = await import('./localBackend');
+    return new LocalBackend({ language: language === 'pt' || !language ? 'portuguese' : language });
+  }
+  return new RemoteBackend({ language: language === 'portuguese' || !language ? 'pt' : language });
+};
+
+export class DictationSession {
+  private mode: DictationMode;
+  private readonly cb: DictationCallbacks;
+  private backend: TranscriptionBackend | null = null;
+  private capture: CaptureHandle | null = null;
+  private readonly segmenter = new Segmenter();
+  private slots: Slot[] = [];
+  private tentative = '';
+  private ready = false;
+  private stopping = false;
+  private stopped: Promise<void> | null = null;
+  private inflight = new Set<Promise<void>>();
+  private switching: Promise<void> | null = null;
+  private partialToken = 0;
+  private partialBusy = false;
+  private lastPartialSeconds = 0;
+  private partialTimer: ReturnType<typeof setInterval> | null = null;
+
+  constructor(private readonly options: SessionOptions) {
+    this.mode = options.mode;
+    this.cb = options.callbacks;
+  }
+
+  get currentMode() {
+    return this.mode;
+  }
+
+  private state(state: DictationState) {
+    this.cb.onState(state);
+  }
+
+  private emit() {
+    this.cb.onText({
+      phrases: this.slots.map((slot) => slot.text).filter(Boolean),
+      tentative: this.tentative,
+      pending: this.slots.filter((slot) => !slot.done).length,
+    });
+  }
+
+  private makeBackend(mode: DictationMode) {
+    return (this.options.createBackend ?? ((m) => defaultBackend(m, this.options.language)))(mode);
+  }
+
+  async start(): Promise<void> {
+    this.state('preparing');
+    try {
+      const capture = await (this.options.startCapture ?? startCapture)((chunk) => this.onChunk(chunk));
+      this.capture = capture;
+    } catch (error) {
+      this.fail(error);
+      return;
+    }
+    if (this.stopping) return this.cleanup(); // a pessoa desistiu enquanto o microfone abria: fecha-o já
+
+    try {
+      this.backend = await this.makeBackend(this.mode);
+      if (this.stopping) return this.cleanup();
+      // O total só é conhecido arquivo a arquivo, então a porcentagem crua cai quando um arquivo
+      // grande começa; a que a pessoa vê nunca anda para trás.
+      let best = 0;
+      await this.backend.prepare((loaded, total) => {
+        if (total <= 0) return;
+        best = Math.max(best, Math.min(100, Math.round((100 * loaded) / total)));
+        this.cb.onProgress(best);
+      });
+    } catch (error) {
+      if (this.stopping) return this.cleanup();
+      if (this.mode === 'local') {
+        // Modelo local não carregou (rede, memória, GPU): segue pelo servidor em vez de travar.
+        try {
+          await this.switchToServer('Não consegui carregar a voz local; usando o servidor.');
+        } catch (fallbackError) {
+          this.fail(fallbackError);
+          return;
+        }
+      } else {
+        this.fail(error);
+        return;
+      }
+    }
+    this.cb.onProgress(null);
+    if (this.stopping) return this.cleanup();
+
+    this.ready = true;
+    this.state('listening');
+    this.partialTimer = setInterval(() => this.maybeRequestPartial(), 350);
+  }
+
+  /** Idempotente: duas frases falhando ao mesmo tempo trocam de backend uma única vez. */
+  private switchToServer(notice: string): Promise<void> {
+    if (this.mode === 'server') return this.switching ?? Promise.resolve();
+    this.mode = 'server';
+    this.switching = (async () => {
+      this.backend?.dispose();
+      const backend = await this.makeBackend('server');
+      await backend.prepare(() => undefined);
+      this.backend = backend;
+      this.cb.onMode('server');
+      this.cb.onNotice(notice);
+    })();
+    return this.switching;
+  }
+
+  private fail(error: unknown) {
+    const message = error instanceof VoiceError ? error.userMessage : 'O ditado por voz falhou.';
+    this.cleanup();
+    this.cb.onError(message);
+    this.state('error');
+  }
+
+  private onChunk(chunk: Float32Array) {
+    if (!this.ready || this.stopping) return;
+    const events = this.segmenter.push(chunk);
+    this.cb.onLevel(this.segmenter.level);
+    for (const event of events) this.handle(event);
+  }
+
+  private handle(event: SegmenterEvent) {
+    if (event.type === 'speech-start') {
+      this.lastPartialSeconds = 0;
+      return;
+    }
+    if (event.type === 'discarded') {
+      this.partialToken += 1;
+      this.tentative = '';
+      this.emit();
+      return;
+    }
+
+    // Frase fechada: o parcial vira o texto provisório dela e o texto final chega em seguida.
+    const slot: Slot = { text: this.tentative.trim(), done: false };
+    this.slots.push(slot);
+    this.tentative = '';
+    this.partialToken += 1; // resultados de parciais antigos não valem mais
+    this.emit();
+
+    const task: Promise<void> = this.finalize(slot, event.audio).finally(() => { this.inflight.delete(task); });
+    this.inflight.add(task);
+  }
+
+  private async finalize(slot: Slot, audio: Float32Array) {
+    const backend = this.backend;
+    if (!backend) {
+      slot.done = true;
+      return;
+    }
+    // O worker local consome o buffer ao receber; guarda uma cópia para tentar de novo no servidor.
+    const spare = backend.kind === 'local' ? audio.slice() : null;
+    try {
+      slot.text = cleanTranscript(await backend.final(audio));
+    } catch (error) {
+      if (spare) {
+        try {
+          await this.switchToServer('A voz local falhou; usando o servidor.');
+          slot.text = cleanTranscript(await this.backend!.final(spare));
+        } catch (fallbackError) {
+          this.cb.onNotice(fallbackError instanceof VoiceError ? fallbackError.userMessage : 'Não consegui transcrever essa frase.');
+        }
+      } else {
+        this.cb.onNotice(error instanceof VoiceError ? error.userMessage : 'Não consegui transcrever essa frase.');
+      }
+    } finally {
+      slot.done = true;
+      this.emit();
+    }
+  }
+
+  /** Modo local: pede o texto parcial da frase em andamento, sem competir com a fila de finais. */
+  private maybeRequestPartial() {
+    const backend = this.backend;
+    if (!backend?.partial || !this.ready || this.stopping || this.partialBusy || this.inflight.size > 0) return;
+    if (!this.segmenter.speaking || this.segmenter.windowSeconds < 0.9) return;
+    if (this.segmenter.windowSeconds - this.lastPartialSeconds < 0.5) return;
+    const audio = this.segmenter.snapshot();
+    if (!audio) return;
+
+    const token = ++this.partialToken;
+    this.partialBusy = true;
+    this.lastPartialSeconds = this.segmenter.windowSeconds;
+    const show = (text: string, final: boolean) => {
+      if (token !== this.partialToken) return;
+      this.tentative = holdPartial(this.tentative, cleanTranscript(text), final);
+      this.emit();
+    };
+    backend.partial(audio, (delta) => show(delta, false))
+      .then((text) => show(text, true))
+      .catch(() => undefined) // parcial é só conforto: o texto final decide
+      .finally(() => { this.partialBusy = false; });
+  }
+
+  /** Para o microfone na hora, fecha a frase em andamento e espera as últimas frases ficarem prontas. */
+  stop(): Promise<void> {
+    if (this.stopped) return this.stopped;
+    this.stopping = true;
+    this.stopped = (async () => {
+      if (this.partialTimer) clearInterval(this.partialTimer);
+      this.partialTimer = null;
+      const capture = this.capture;
+      this.capture = null;
+      await capture?.stop(); // libera o microfone antes de qualquer espera
+      if (this.ready) {
+        for (const event of this.segmenter.flush()) this.handle(event);
+        this.state(this.inflight.size ? 'working' : 'idle');
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timeout = new Promise<void>((resolve) => { timer = setTimeout(resolve, this.options.settleTimeoutMs ?? 25_000); });
+        await Promise.race([Promise.allSettled([...this.inflight]).then(() => undefined), timeout]);
+        clearTimeout(timer);
+      }
+      this.tentative = '';
+      this.emit();
+      this.cleanup();
+      this.state('idle');
+    })();
+    return this.stopped;
+  }
+
+  /** Interrompe sem esperar nada (a pessoa digitou, saiu da tela ou o app foi para segundo plano). */
+  cancel() {
+    this.stopping = true;
+    this.cleanup();
+    this.state('idle');
+  }
+
+  private cleanup() {
+    if (this.partialTimer) clearInterval(this.partialTimer);
+    this.partialTimer = null;
+    this.ready = false;
+    const capture = this.capture;
+    this.capture = null;
+    void capture?.stop();
+    this.backend?.dispose();
+    this.backend = null;
+    this.cb.onProgress(null);
+  }
+}

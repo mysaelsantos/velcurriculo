@@ -1,0 +1,363 @@
+import enhanceHandler from '../api/enhance-text.js';
+import { cleanTranscript, composeDictation, fixDomainWords, holdPartial, looksLikeSubtitleJunk } from '../shared/voiceText.js';
+import { LinearResampler } from '../shared/voiceResample.js';
+import { bytesToBase64, encodeWavPcm16, wavStats } from '../shared/voiceWav.js';
+import { Segmenter, type SegmenterEvent } from '../shared/voiceSegmenter.js';
+import { MAX_AUDIO_BASE64, handleTranscribeAudio, segmentoSuspeito, transcribeAudio } from '../server/ai/transcribe.js';
+import { exigirVivacidade } from './audit-liveness.js';
+
+/**
+ * Contrato do ditado por voz: o que o texto ditado vira na barra, o que NÃO pode ir ao provedor
+ * (silêncio) e como cada falha do provedor chega ao usuário. O provedor (Groq) é simulado —
+ * nenhum teste aqui chama a rede de verdade.
+ *
+ * Os casos de texto vêm de saídas REAIS medidas no whisper-lab (VERIFICACAO-2026-10-07.md):
+ * o parcial que encolhe a cada passada e as grafias "corrículo"/"corrícolo".
+ */
+
+process.env.TRANSCRIBE_RATE_LIMIT_PER_HOUR = '0';
+process.env.GROQ_API_KEY = 'test-key-nao-e-segredo';
+
+const ok = (condition: unknown, message: string) => { if (!condition) throw new Error(message); };
+const tests: Array<{ name: string; run: () => Promise<void> | void }> = [];
+const test = (name: string, run: () => Promise<void> | void) => tests.push({ name, run });
+const viva = (o: string, n: number, min = 1) => exigirVivacidade((m) => { throw new Error(m); }, o, n, min);
+
+const tone = (seconds: number, amplitude = 0.3) => Float32Array.from({ length: Math.round(16000 * seconds) }, (_, i) => amplitude * Math.sin((2 * Math.PI * 220 * i) / 16000));
+const silence = (seconds: number) => new Float32Array(Math.round(16000 * seconds));
+const wavB64 = (samples: Float32Array) => bytesToBase64(encodeWavPcm16(samples));
+
+/* ------------------------------------------------------------------ texto */
+
+test('parcial nunca encolhe no meio da passada (sequência real do whisper-lab)', () => {
+  // Visto em 'probe-run1.log': o texto crescia e voltava para "Olá," a cada nova passada (~2 s).
+  const raw = [
+    'Olá, meu nome é Maria da Silva.', 'Olá,', 'Olá, meu nome é Maria da', 'Olá, meu nome é Maria da Silva.',
+    'Olá, meu nome', 'Olá, meu nome é Maria da Silva.', 'Olá, meu nome é Maria da Silva. Trabalho há cinco anos como',
+    'Olá, meu nome é', 'Olá, meu nome é Maria da Silva. Trabalho há cinco anos como auxiliar administrativa em São Paulo e',
+  ];
+  let shown = '';
+  let encolhimentosCrus = 0;
+  let encolhimentosMostrados = 0;
+  let previousRaw = '';
+  for (const item of raw) {
+    if (item.length < previousRaw.length) encolhimentosCrus += 1;
+    previousRaw = item;
+    const next = holdPartial(shown, item);
+    if (next.length < shown.length) encolhimentosMostrados += 1;
+    shown = next;
+  }
+  viva('encolhimentos na sequência crua', encolhimentosCrus, 3);
+  ok(encolhimentosMostrados === 0, `o texto mostrado encolheu ${encolhimentosMostrados} vez(es)`);
+  ok(shown.endsWith('em São Paulo e'), `a versão mais longa deveria prevalecer: "${shown}"`);
+});
+
+test('resultado final da passada vale mesmo menor; delta vazio não apaga', () => {
+  ok(holdPartial('Olá, meu nome é Maria da Silva. Obrigado', 'Olá, meu nome é Maria da Silva.', true) === 'Olá, meu nome é Maria da Silva.', 'final não substituiu');
+  ok(holdPartial('Olá', '') === 'Olá', 'delta vazio apagou o texto');
+  ok(holdPartial('', 'Oi') === 'Oi', 'primeiro texto não apareceu');
+});
+
+test('vocabulário: "currículo" corrigido em todas as grafias que o modelo produziu', () => {
+  const casos: Array<[string, string]> = [
+    ['corrículo', 'currículo'], ['corrícolo', 'currículo'], ['corrícolgo', 'currículo'], ['curriculo', 'currículo'], ['Curriculo', 'Currículo'],
+    ['currículos', 'currículos'], ['curriculos', 'currículos'], ['CURRICULO', 'CURRÍCULO'],
+  ];
+  for (const [entrada, esperado] of casos) ok(fixDomainWords(entrada) === esperado, `"${entrada}" → "${fixDomainWords(entrada)}" (esperado "${esperado}")`);
+  const real = 'Trabalho há cinco anos como auxiliar administrativa em São Paulo e que era o fazer o meu corrícolo. Seio usar a excel, atendimento ao cliente e emissão de notas fiscais.';
+  const corrigido = fixDomainWords(real);
+  ok(corrigido.includes('meu currículo.') && corrigido.includes('usar a Excel,'), `frase real mal corrigida: ${corrigido}`);
+  viva('grafias de currículo testadas', casos.length, 8);
+});
+
+test('vocabulário: não mexe em palavras parecidas nem em frases comuns', () => {
+  // "curricular" é palavra legítima de currículo ("estágio curricular"): nunca pode virar "currículo".
+  for (const intocada of ['círculo', 'circuito', 'carrossel', 'currículo vitae', 'curriculum vitae', 'Curriculum Vitae', 'particular', 'calculadora', 'Cadastro de clientes', 'estágio curricular', 'atividades curriculares', 'extracurricular', 'correção', 'correndo', 'criativo']) {
+    ok(fixDomainWords(intocada) === intocada, `"${intocada}" foi alterada para "${fixDomainWords(intocada)}"`);
+  }
+  // O whisper-base escreve "curriculum" ao ditar em português (visto no teste ponta a ponta em produção).
+  ok(fixDomainWords('quero fazer o meu curriculum.') === 'quero fazer o meu currículo.', `"curriculum" sozinho: ${fixDomainWords('quero fazer o meu curriculum.')}`);
+  ok(fixDomainWords('Curriculums') === 'Currículos', 'plural de curriculum');
+  ok(fixDomainWords('whatsapp e linkedin, cnh B') === 'WhatsApp e LinkedIn, CNH B', 'marcas não normalizadas');
+});
+
+test('créditos de legenda inventados são lixo; palavras comuns não', () => {
+  for (const lixo of ['Legendas pela comunidade Amara.org', 'Subtitles by the Amara.org community', 'Inscreva-se no canal e ative o sininho', 'Tradução e legendas por João']) {
+    ok(looksLikeSubtitleJunk(lixo), `não pegou: "${lixo}"`);
+  }
+  for (const fala of ['Obrigado.', 'E aí', 'Sim.', 'Tchau, até amanhã', 'Trabalhei com legendas de filmes na empresa X']) {
+    ok(!looksLikeSubtitleJunk(fala), `descartou fala legítima: "${fala}"`);
+  }
+});
+
+test('barra: ditado entra no cursor com espaço e maiúscula certos', () => {
+  const c1 = composeDictation({ before: '', after: '' }, ['trabalho há cinco anos'], 'como auxiliar');
+  ok(c1.value === 'Trabalho há cinco anos como auxiliar' && c1.caret === c1.value.length, `vazio: ${JSON.stringify(c1)}`);
+  const c2 = composeDictation({ before: 'Sou vendedora', after: '' }, ['e gosto de atender'], '');
+  ok(c2.value === 'Sou vendedora e gosto de atender', `continuação: ${c2.value}`);
+  const c3 = composeDictation({ before: 'Sou vendedora.', after: '' }, ['trabalhei na Loja X'], '');
+  ok(c3.value === 'Sou vendedora. Trabalhei na Loja X', `nova frase: ${c3.value}`);
+  const c4 = composeDictation({ before: 'Atuo como ', after: ' em São Paulo' }, ['vendedora'], '');
+  ok(c4.value === 'Atuo como vendedora em São Paulo' && c4.caret === 'Atuo como vendedora'.length, `meio do texto: ${JSON.stringify(c4)}`);
+  const c5 = composeDictation({ before: 'Oi', after: '!' }, ['tudo bem'], '');
+  ok(c5.value === 'Oi tudo bem!', `pontuação depois: ${c5.value}`);
+  const c6 = composeDictation({ before: 'abc', after: 'def' }, [], '   ');
+  ok(c6.value === 'abcdef' && c6.caret === 3, `sem ditado não pode mexer no texto: ${JSON.stringify(c6)}`);
+});
+
+/* -------------------------------------------------------------------- WAV */
+
+test('WAV: codifica, mede energia e distingue fala de silêncio', () => {
+  const fala = encodeWavPcm16(tone(1.5));
+  const fa = wavStats(fala, 0.008);
+  ok(fa !== null && Math.abs(fa.durationS - 1.5) < 0.01 && fa.sampleRate === 16000, `fala: ${JSON.stringify(fa)}`);
+  ok(fa !== null && fa.activeRatio > 0.95 && fa.rms > 0.15, `fala deveria ser ativa: ${JSON.stringify(fa)}`);
+  const mudo = wavStats(encodeWavPcm16(silence(2)), 0.008);
+  ok(mudo !== null && mudo.activeRatio === 0 && mudo.rms === 0, `silêncio deveria ser inativo: ${JSON.stringify(mudo)}`);
+  const ruido = wavStats(encodeWavPcm16(tone(1, 0.004)), 0.008);
+  ok(ruido !== null && ruido.activeRatio === 0, `ruído de fundo baixo não é fala: ${JSON.stringify(ruido)}`);
+  ok(wavStats(new Uint8Array([1, 2, 3])) === null && wavStats(new TextEncoder().encode('OggS'.repeat(30))) === null, 'lixo/Ogg virou WAV');
+});
+
+test('base64: ida e volta bate com o Buffer, inclusive acima do bloco de 32 KB', () => {
+  const bytes = encodeWavPcm16(tone(3)); // ~96 KB
+  viva('bytes acima de 32 KB', bytes.length > 0x8000 ? 1 : 0);
+  ok(bytesToBase64(bytes) === Buffer.from(bytes).toString('base64'), 'base64 divergente do Buffer');
+});
+
+test('limpeza: anotações do modelo saem, o texto e o vocabulário ficam', () => {
+  ok(cleanTranscript('[Música] Olá, meu nome é Ana. (risos)') === 'Olá, meu nome é Ana.', `anotações: "${cleanTranscript('[Música] Olá, meu nome é Ana. (risos)')}"`);
+  ok(cleanTranscript('[BLANK_AUDIO]') === '' && cleanTranscript('♪♪') === '', 'só anotação deveria virar vazio');
+  ok(cleanTranscript('Legendas pela comunidade Amara.org') === '', 'crédito de legenda passou');
+  ok(cleanTranscript('Sou formada (em 2019) e sei usar excel.') === 'Sou formada (em 2019) e sei usar Excel.', 'parênteses legítimos foram apagados');
+  ok(cleanTranscript('  Quero   meu corrículo ') === 'Quero meu currículo', 'espaços/vocabulário');
+});
+
+/* --------------------------------------------------------- reamostragem */
+
+const sine = (seconds: number, rate: number, hz = 440) => Float32Array.from({ length: Math.round(seconds * rate) }, (_, i) => 0.5 * Math.sin((2 * Math.PI * hz * i) / rate));
+
+test('reamostragem 48 kHz → 16 kHz: duração e amplitude se mantêm', () => {
+  const out = new LinearResampler(48000, 16000).process(sine(1, 48000));
+  ok(Math.abs(out.length - 16000) <= 2, `1 s deveria dar ~16000 amostras, deu ${out.length}`);
+  const peak = out.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  ok(peak > 0.48 && peak < 0.52, `amplitude alterada: ${peak.toFixed(3)}`);
+  ok(new LinearResampler(16000, 16000).process(sine(0.1, 16000)).length === 1600, 'mesma taxa deveria passar direto');
+});
+
+test('reamostragem em blocos é idêntica à de uma vez só (sem estalo na emenda)', () => {
+  const whole = sine(0.5, 44100);
+  const um = new LinearResampler(44100, 16000).process(whole);
+  const resampler = new LinearResampler(44100, 16000);
+  const partes: Float32Array[] = [];
+  const tamanhos = [1024, 1000, 777, 4096, 1];
+  let at = 0;
+  let k = 0;
+  while (at < whole.length) {
+    const n = tamanhos[k++ % tamanhos.length];
+    partes.push(resampler.process(whole.subarray(at, Math.min(at + n, whole.length)).slice()));
+    at += n;
+  }
+  const junto = cat(...partes);
+  viva('blocos processados', partes.length, 5);
+  ok(Math.abs(junto.length - um.length) <= 1, `comprimentos: ${junto.length} × ${um.length}`);
+  let maior = 0;
+  for (let i = 0; i < Math.min(junto.length, um.length); i += 1) maior = Math.max(maior, Math.abs(junto[i] - um[i]));
+  ok(maior < 1e-5, `diferença máxima ${maior}`);
+});
+
+/* ------------------------------------------------------------ segmentador */
+
+/** Alimenta o segmentador em blocos de 1024 amostras (o tamanho que o AudioWorklet entrega). */
+const feed = (seg: Segmenter, samples: Float32Array) => {
+  const events: SegmenterEvent[] = [];
+  for (let i = 0; i < samples.length; i += 1024) events.push(...seg.push(samples.subarray(i, Math.min(i + 1024, samples.length))));
+  return events;
+};
+const cat = (...parts: Float32Array[]) => {
+  const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+};
+const phrases = (events: SegmenterEvent[]) => events.filter((e): e is Extract<SegmenterEvent, { type: 'phrase' }> => e.type === 'phrase');
+
+test('segmentador: "Sim." (0,45 s de fala) vira frase — o streamer antigo descartava em silêncio', () => {
+  const seg = new Segmenter();
+  const events = feed(seg, cat(silence(1), tone(0.45), silence(1.5)));
+  const frases = phrases(events);
+  ok(frases.length === 1, `esperada 1 frase, vieram ${frases.length}: ${events.map((e) => e.type).join(',')}`);
+  ok(frases[0].speechMs >= 350 && frases[0].speechMs <= 520, `tempo de fala: ${frases[0].speechMs}`);
+  const duracao = frases[0].audio.length / 16000;
+  ok(duracao >= 0.5 && duracao <= 1.1, `frase deveria ter fala + margens (~0,9 s), tem ${duracao.toFixed(2)} s`);
+  ok(!events.some((e) => e.type === 'discarded'), 'a fala curta foi tratada como ruído');
+});
+
+test('segmentador: estalo de 0,1 s é descartado de forma explícita, sem frase', () => {
+  const seg = new Segmenter();
+  const events = feed(seg, cat(silence(1), tone(0.1), silence(1.5)));
+  ok(phrases(events).length === 0, 'ruído virou frase');
+  ok(events.some((e) => e.type === 'discarded'), 'o descarte não deixou rastro');
+});
+
+test('segmentador: duas frases separadas por 1 s de silêncio saem separadas e em ordem', () => {
+  const seg = new Segmenter();
+  const events = feed(seg, cat(silence(0.5), tone(1.2), silence(1), tone(0.8), silence(1.2)));
+  const frases = phrases(events);
+  ok(frases.length === 2, `esperadas 2 frases, vieram ${frases.length}`);
+  ok(frases[0].reason === 'silencio' && frases[1].reason === 'silencio', 'motivo do fechamento errado');
+  ok(frases[0].audio.length > frases[1].audio.length, 'a 1ª frase (1,2 s) deveria ser mais longa que a 2ª (0,8 s)');
+  viva('frases separadas', frases.length, 2);
+});
+
+test('segmentador: fala contínua é cortada no limite e o resto sai no flush', () => {
+  const seg = new Segmenter();
+  const events = feed(seg, tone(20));
+  const limite = phrases(events);
+  ok(limite.length === 1 && limite[0].reason === 'limite', `corte por limite: ${JSON.stringify(limite.map((p) => p.reason))}`);
+  const duracao = limite[0].audio.length / 16000;
+  ok(duracao >= 14.5 && duracao <= 15.9, `1º corte deveria ter ~15 s, tem ${duracao.toFixed(2)} s`);
+  const resto = phrases(seg.flush());
+  ok(resto.length === 1 && resto[0].reason === 'fim' && resto[0].audio.length / 16000 > 4, `resto no flush: ${JSON.stringify(resto.map((p) => p.audio.length / 16000))}`);
+});
+
+test('segmentador: ruído de fundo estável abaixo do limiar não dispara nada', () => {
+  const seg = new Segmenter();
+  const events = feed(seg, tone(6, 0.004));
+  ok(events.length === 0 && seg.snapshot() === null, `eventos com só ruído: ${JSON.stringify(events.map((e) => e.type))}`);
+});
+
+test('segmentador: pré-roll mantém o início da palavra e o silêncio longo não vira memória', () => {
+  const seg = new Segmenter();
+  const events = feed(seg, cat(silence(30), tone(1), silence(1.2)));
+  const frases = phrases(events);
+  ok(frases.length === 1, `frases: ${frases.length}`);
+  const duracao = frases[0].audio.length / 16000;
+  ok(duracao >= 1.2 && duracao <= 1.6, `fala de 1 s + margens (~1,45 s), tem ${duracao.toFixed(2)} s — 30 s de silêncio vazaram para a frase?`);
+});
+
+test('segmentador: snapshot dá a frase em andamento (para o texto parcial) e some ao fechar', () => {
+  const seg = new Segmenter();
+  feed(seg, cat(silence(0.5), tone(2)));
+  const parcial = seg.snapshot();
+  ok(parcial !== null && parcial.length / 16000 > 1.8 && seg.speaking, 'sem snapshot durante a fala');
+  feed(seg, silence(1.2));
+  ok(seg.snapshot() === null && !seg.speaking, 'snapshot sobrou depois de fechar');
+});
+
+/* ---------------------------------------------------------------- servidor */
+
+const makeRes = () => {
+  const res: any = { statusCode: 200, body: undefined };
+  res.status = (c: number) => { res.statusCode = c; return res; };
+  res.json = (b: unknown) => { res.body = b; return res; };
+  res.setHeader = () => res;
+  return res;
+};
+const req = (body: Record<string, unknown>) => ({ method: 'POST', headers: {}, body: { task: 'transcribe_audio', mimeType: 'audio/wav', ...body } }) as any;
+const groqOk = (payload: object) => new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } });
+
+test('servidor: silêncio e áudio curtíssimo NÃO chamam o provedor', async () => {
+  let chamadas = 0;
+  const spy = (async () => { chamadas += 1; return groqOk({ text: 'E aí' }); }) as unknown as typeof fetch;
+  const mudo = makeRes();
+  await handleTranscribeAudio(req({ audio: wavB64(silence(3)) }), mudo, { fetch: spy });
+  ok(mudo.statusCode === 200 && mudo.body.text === '' && mudo.body.skipped === 'silencio', `silêncio: ${JSON.stringify(mudo.body)}`);
+  const curto = makeRes();
+  await handleTranscribeAudio(req({ audio: wavB64(tone(0.1)) }), curto, { fetch: spy });
+  ok(curto.body.skipped === 'curto', `curto: ${JSON.stringify(curto.body)}`);
+  ok(chamadas === 0, `o provedor foi chamado ${chamadas} vez(es) para áudio sem fala (o Groq inventa "E aí" em silêncio)`);
+});
+
+test('servidor: fala vai ao Groq com os parâmetros certos e a resposta é limpa', async () => {
+  let url = '';
+  let headers: Record<string, string> = {};
+  let form: FormData | null = null;
+  const fake = (async (u: string, init: any) => {
+    url = u; headers = init.headers; form = init.body;
+    return groqOk({
+      duration: 2.5,
+      text: ' corrículo inventado obrigado',
+      segments: [
+        { text: ' Quero fazer o meu corrículo.', avg_logprob: -0.2, no_speech_prob: 0.01, compression_ratio: 1.2 },
+        { text: ' Obrigado por assistir.', avg_logprob: -1.8, no_speech_prob: 0.9, compression_ratio: 1.1 },
+        { text: ' blá blá blá blá blá blá', avg_logprob: -0.3, no_speech_prob: 0.0, compression_ratio: 3.4 },
+        { text: ' Sei usar excel.', avg_logprob: -0.3, no_speech_prob: 0.02, compression_ratio: 1.3 },
+      ],
+    });
+  }) as unknown as typeof fetch;
+  const res = makeRes();
+  await handleTranscribeAudio(req({ audio: wavB64(tone(2.5)) }), res, { fetch: fake });
+  const f = form as unknown as FormData;
+  ok(res.statusCode === 200, `status ${res.statusCode}`);
+  ok(res.body.text === 'Quero fazer o meu currículo. Sei usar Excel.', `texto: "${res.body.text}"`);
+  ok(url === 'https://api.groq.com/openai/v1/audio/transcriptions', `URL: ${url}`);
+  ok(headers.Authorization === 'Bearer test-key-nao-e-segredo', 'cabeçalho de autorização ausente');
+  ok(f.get('model') === 'whisper-large-v3-turbo' && f.get('language') === 'pt' && f.get('response_format') === 'verbose_json', 'parâmetros do Groq errados');
+  ok(String(f.get('prompt')).includes('Currículo'), 'dica de vocabulário ausente');
+  ok(!JSON.stringify(res.body).includes('test-key'), 'a chave vazou na resposta');
+  ok(segmentoSuspeito({ no_speech_prob: 0.9, avg_logprob: -1.8 }) && segmentoSuspeito({ compression_ratio: 3 }) && !segmentoSuspeito({ no_speech_prob: 0.9, avg_logprob: -0.2 }), 'regra de segmento suspeito errada');
+});
+
+test('servidor: crédito de legenda inventado é descartado', async () => {
+  const fake = (async () => groqOk({ text: 'Legendas pela comunidade Amara.org', segments: [{ text: 'Legendas pela comunidade Amara.org', avg_logprob: -0.3, no_speech_prob: 0, compression_ratio: 1 }] })) as unknown as typeof fetch;
+  const res = makeRes();
+  await handleTranscribeAudio(req({ audio: wavB64(tone(2)) }), res, { fetch: fake });
+  ok(res.body.text === '' && res.body.skipped === 'lixo', `lixo passou: ${JSON.stringify(res.body)}`);
+});
+
+test('servidor: cada falha do provedor vira a resposta HTTP certa', async () => {
+  const casos: Array<[string, () => Promise<Response>, number]> = [
+    ['429 do Groq', async () => new Response('{}', { status: 429 }), 429],
+    ['401 do Groq (chave inválida)', async () => new Response('{}', { status: 401 }), 503],
+    ['400 do Groq (áudio ilegível)', async () => new Response('{}', { status: 400 }), 422],
+    ['500 do Groq', async () => new Response('{}', { status: 500 }), 502],
+    ['rede caiu', async () => { throw new TypeError('fetch failed'); }, 502],
+  ];
+  for (const [nome, resposta, esperado] of casos) {
+    const res = makeRes();
+    await handleTranscribeAudio(req({ audio: wavB64(tone(2)) }), res, { fetch: (async () => resposta()) as unknown as typeof fetch });
+    ok(res.statusCode === esperado, `${nome}: esperado ${esperado}, veio ${res.statusCode}`);
+    ok(typeof res.body?.message === 'string' && !/test-key|gsk_/.test(JSON.stringify(res.body)), `${nome}: mensagem ausente ou vazando segredo`);
+  }
+  viva('falhas de provedor simuladas', casos.length, 5);
+});
+
+test('servidor: entrada inválida é recusada antes de qualquer chamada externa', async () => {
+  let chamadas = 0;
+  const spy = (async () => { chamadas += 1; return groqOk({ text: 'x' }); }) as unknown as typeof fetch;
+  const run = async (body: Record<string, unknown>, deps: object = { fetch: spy }) => { const r = makeRes(); await handleTranscribeAudio(req(body), r, deps as any); return r; };
+  ok((await run({})).statusCode === 400, 'áudio ausente não foi 400');
+  ok((await run({ audio: 'AAAA', mimeType: 'application/pdf' })).statusCode === 415, 'tipo inválido não foi 415');
+  ok((await run({ audio: 'A'.repeat(MAX_AUDIO_BASE64 + 100) })).statusCode === 413, 'áudio enorme não foi 413');
+  ok((await run({ audio: wavB64(tone(2)) }, { fetch: spy, apiKey: '' })).statusCode === 503, 'sem chave não foi 503');
+  ok(chamadas === 0, `${chamadas} chamada(s) externa(s) para entrada inválida`);
+});
+
+test('rota: enhance-text encaminha a tarefa transcribe_audio e não confunde com as outras', async () => {
+  const original = globalThis.fetch;
+  const urls: string[] = [];
+  globalThis.fetch = (async (u: string) => { urls.push(String(u)); return groqOk({ text: 'Sei usar excel', duration: 2, segments: [{ text: 'Sei usar excel', avg_logprob: -0.2, no_speech_prob: 0, compression_ratio: 1 }] }); }) as unknown as typeof fetch;
+  try {
+    const res = makeRes();
+    await enhanceHandler(req({ audio: wavB64(tone(2)) }), res);
+    ok(res.statusCode === 200 && res.body.text === 'Sei usar Excel', `rota: ${res.statusCode} ${JSON.stringify(res.body)}`);
+    ok(urls.length === 1 && urls[0].includes('api.groq.com'), `chamadas: ${urls.join(',')}`);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test('transcribeAudio: áudio não-WAV (OGG do WhatsApp) segue para o provedor sem medir energia', async () => {
+  let chamou = false;
+  const fake = (async () => { chamou = true; return groqOk({ text: 'Bom dia', duration: 1.2 }); }) as unknown as typeof fetch;
+  const r = await transcribeAudio({ audio: new TextEncoder().encode('OggS-conteudo-qualquer'), mimeType: 'audio/ogg' }, { fetch: fake, apiKey: 'k' });
+  ok(chamou && r.text === 'Bom dia', `OGG não chegou ao provedor: ${JSON.stringify(r)}`);
+});
+
+let failed = 0;
+for (const t of tests) {
+  try { await t.run(); console.log(`PASS ${t.name}`); } catch (e) { failed++; console.log(`FAIL ${t.name}: ${(e as Error).message}`); }
+}
+console.log(`\nvoice: ${tests.length - failed} PASS / ${failed} FAIL`);
+if (failed) process.exit(1);

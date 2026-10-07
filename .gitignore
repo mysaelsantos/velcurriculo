@@ -20,3 +20,6 @@ yarn-error.log*
 # Laboratorio de transcricao (Whisper) — ferramenta de estudo/integracao, fora do build do site.
 # Tem node_modules proprio (449 MB) e um clone de referencia; nao deve entrar no repositorio.
 whisper-lab/
+
+# Runtime WASM do ditado por voz (21 MB): copiado do node_modules por scripts/copy-ort.mjs (predev/prebuild).
+public/ort/

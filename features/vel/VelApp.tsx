@@ -6,6 +6,7 @@ import VelIntro, { VelLogo } from './VelIntro';
 import VelResumePreview from './VelResumePreview';
 import { ConfirmProvider, useConfirm } from './VelSortable';
 import GradualBlur from './GradualBlur';
+import VoiceInput from './VoiceInput';
 import { trackVisitor } from '../../services/tracker';
 import { FORM_STEPS, type ChatAction, type ChatMessage } from './velModel';
 
@@ -682,6 +683,7 @@ function VelScreen() {
                     <textarea ref={textRef} rows={1} value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} aria-label={ph.text} style={{ flex: 1, minWidth: 0, height: 42, border: 'none', outline: 'none', resize: 'none', fontSize: 16, lineHeight: '22px', padding: '10px 2px', background: 'transparent', color: '#0f1729', position: 'relative', zIndex: 1, boxSizing: 'border-box', display: 'block', overflowY: 'hidden', fontFamily: 'inherit' }} />
                     <span aria-hidden="true" style={{ position: 'absolute', left: 2, right: 0, top: 10, lineHeight: '22px', fontSize: 15, color: '#8a94a6', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', pointerEvents: 'none', opacity: input ? 0 : ph.visible ? 1 : 0, transform: `translateY(${ph.visible ? 0 : -6}px)`, transition: 'opacity 1s ease, transform 1s cubic-bezier(.4,0,.2,1)' }}>{ph.text}</span>
                   </div>
+                  <VoiceInput value={input} onChange={setInput} textareaRef={textRef} label="Ditar mensagem" />
                   <button aria-label="Enviar" onClick={send} className="vel-press" style={{ width: 40, height: 40, flex: 'none', border: 'none', background: input.trim() ? BLUE : '#c9d0da', borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'background .2s' }}>
                     <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 14V4M4.5 8.5L9 4l4.5 4.5" /></svg>
                   </button>

@@ -1,0 +1,91 @@
+import { VoiceError, type TranscriptionBackend } from './types';
+import type { WorkerRequest, WorkerResponse } from '../../workers/whisperStream.worker';
+
+/**
+ * Modo local: o Whisper roda num Web Worker, na GPU do aparelho (WebGPU). O áudio não sai dele;
+ * o único tráfego é o download dos pesos (≈ 197 MB, uma vez, ficam no cache do navegador).
+ *
+ * Esta classe só existe quando a pessoa escolheu o modo local: é importada sob demanda
+ * (`import()`), então nada disto entra no pacote principal do site.
+ */
+export type LocalOptions = { model?: string; language?: string; workerFactory?: () => Worker };
+
+type Pending = { resolve(message: WorkerResponse): void; reject(error: Error): void; onDelta?: (text: string) => void };
+/** `Omit` comum achata a união; este distribui por cada tipo de mensagem. */
+type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never;
+
+export class LocalBackend implements TranscriptionBackend {
+  readonly kind = 'local' as const;
+  private worker: Worker | null = null;
+  private disposed = false;
+  private seq = 0;
+  private pending = new Map<number, Pending>();
+  private onProgress: ((loaded: number, total: number) => void) | null = null;
+
+  constructor(private readonly options: LocalOptions = {}) {}
+
+  private ensureWorker() {
+    if (this.worker) return this.worker;
+    // O Vite empacota o worker a partir deste padrão exato (`new Worker(new URL(...), { type: 'module' })`).
+    const worker = this.options.workerFactory?.() ?? new Worker(new URL('../../workers/whisperStream.worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+      const message = event.data;
+      if (message.type === 'progress') return this.onProgress?.(message.loaded, message.total);
+      const entry = this.pending.get(message.id);
+      if (!entry) return;
+      if (message.type === 'delta') return entry.onDelta?.(message.text);
+      this.pending.delete(message.id);
+      if (message.type === 'error') {
+        // A pessoa vê uma frase simples; o motivo técnico fica no console para quem for investigar.
+        console.warn(`[voz-local] ${message.stage}: ${message.message}`);
+        entry.reject(new VoiceError(message.stage === 'load' ? 'Não consegui carregar a voz local.' : 'Falha ao transcrever no aparelho.'));
+      }
+      else entry.resolve(message);
+    };
+    worker.onerror = () => {
+      const error = new VoiceError('O motor de voz local parou de responder.');
+      for (const entry of this.pending.values()) entry.reject(error);
+      this.pending.clear();
+    };
+    this.worker = worker;
+    return worker;
+  }
+
+  private call(message: WithoutId<WorkerRequest>, transfer: Transferable[] = [], onDelta?: (text: string) => void) {
+    if (this.disposed) return Promise.reject(new VoiceError('A voz local foi encerrada.'));
+    const worker = this.ensureWorker();
+    const id = ++this.seq;
+    return new Promise<WorkerResponse>((resolve, reject) => {
+      this.pending.set(id, { resolve, reject, onDelta });
+      worker.postMessage({ ...message, id } as WorkerRequest, transfer);
+    });
+  }
+
+  async prepare(onProgress: (loaded: number, total: number) => void) {
+    this.onProgress = onProgress;
+    const model = this.options.model ?? 'onnx-community/whisper-base';
+    // Sem tempo-limite curto de propósito: o 1º download pode levar minutos em rede lenta.
+    await this.call({ type: 'load', model, device: 'webgpu' });
+    this.onProgress = null;
+  }
+
+  async partial(audio: Float32Array, onDelta: (text: string) => void) {
+    const reply = await this.call({ type: 'transcribe', audio, language: this.options.language ?? 'portuguese', stream: true }, [audio.buffer], onDelta);
+    return reply.type === 'result' ? reply.text : '';
+  }
+
+  async final(audio: Float32Array) {
+    const reply = await this.call({ type: 'transcribe', audio, language: this.options.language ?? 'portuguese', stream: false }, [audio.buffer]);
+    return reply.type === 'result' ? reply.text : '';
+  }
+
+  dispose() {
+    // Quem esperava resposta recebe um erro (e pode tentar de novo no servidor) em vez de ficar pendurado.
+    this.disposed = true;
+    const error = new VoiceError('A voz local foi encerrada.');
+    for (const entry of this.pending.values()) entry.reject(error);
+    this.pending.clear();
+    this.worker?.terminate(); // libera o modelo da memória do aparelho
+    this.worker = null;
+  }
+}

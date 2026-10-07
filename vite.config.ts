@@ -82,6 +82,9 @@ export default defineConfig(({ mode }) => {
         allowedHosts: ['teste.velcurriculo.com.br', 'nav.velcurriculo.com.br'],
       },
       plugins: [watcherResilience(), localVercelApiPlugin(), react()],
+      // O Whisper roda num Web Worker `{ type: 'module' }` que importa @huggingface/transformers.
+      // O padrao do Vite 8 e `iife`, que nao combina com os imports dinamicos da biblioteca.
+      worker: { format: 'es' },
       optimizeDeps: {
         entries: ['index.html'],
       },

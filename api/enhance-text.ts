@@ -3,6 +3,7 @@ import { cleanPrompt, generateTextWithAI } from '../server/ai/client.js';
 import { buildEnhancementMessages, type EnhanceTextTask } from '../server/ai/prompts.js';
 import { cleanModelText, getSafeErrorMessage, hasStrongCliche, hasWeakExperienceLead } from '../server/ai/validation.js';
 import { handleVelChat } from '../server/ai/velChat.js';
+import { handleTranscribeAudio } from '../server/ai/transcribe.js';
 
 const isEnhanceTask = (value: unknown): value is EnhanceTextTask => (
   value === 'summary' || value === 'experience_description' || value === 'generate_experience_description' || value === 'full_review'
@@ -77,6 +78,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   // Conversa da Vel (DeepSeek): aqui dentro porque o projeto ja usa as 12 funcoes da Vercel.
   if (req.body?.task === 'vel_chat') return handleVelChat(req, res);
+  // Ditado por voz (Whisper no Groq): mesma razao — nao ha funcao sobrando no plano.
+  if (req.body?.task === 'transcribe_audio') return handleTranscribeAudio(req, res);
 
   try {
     const requestedTask = req.body?.task;

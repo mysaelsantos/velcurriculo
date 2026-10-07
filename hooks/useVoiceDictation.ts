@@ -1,0 +1,147 @@
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { composeDictation, type DictationAnchor } from '../shared/voiceText';
+import { captureSupported } from '../services/voice/capture';
+import { DictationSession } from '../services/voice/dictationSession';
+import type { DictationMode, DictationState } from '../services/voice/types';
+import { readVoicePreference, resolveMode } from '../services/voice/voiceMode';
+
+/**
+ * Ditado por voz para um campo de texto controlado (`value` / `onChange`).
+ *
+ * O texto ditado entra NO CURSOR (ou no fim, se o campo não está em foco) e vai crescendo conforme
+ * as frases fecham. Se a pessoa digitar, apagar ou enviar durante o ditado, o ditado é interrompido
+ * e o que ela fez é respeitado: o app nunca briga com a mão da pessoa.
+ */
+export type VoiceDictation = {
+  /** Falso quando o navegador não permite (sem HTTPS, sem microfone, sem AudioWorklet): esconda o botão. */
+  supported: boolean;
+  state: DictationState;
+  mode: DictationMode;
+  /** Download do modelo local, 0–100, ou `null`. */
+  progress: number | null;
+  /** Último aviso ou erro para mostrar à pessoa. */
+  notice: string | null;
+  /** Nível do microfone, 0–1 (suavizado). */
+  level: number;
+  toggle(): void;
+  clearNotice(): void;
+};
+
+type Params = {
+  value: string;
+  onChange(value: string): void;
+  textareaRef?: RefObject<HTMLTextAreaElement | null>;
+  /** Limite do campo: o texto ditado é cortado aqui (e o valor cortado é o que conta como "nosso"). */
+  maxLength?: number;
+};
+
+export function useVoiceDictation({ value, onChange, textareaRef, maxLength }: Params): VoiceDictation {
+  const [supported] = useState(captureSupported);
+  const [state, setState] = useState<DictationState>('idle');
+  const [mode, setMode] = useState<DictationMode>('server');
+  const [progress, setProgress] = useState<number | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [level, setLevel] = useState(0);
+
+  const sessionRef = useRef<DictationSession | null>(null);
+  const stateRef = useRef<DictationState>('idle');
+  const anchorRef = useRef<DictationAnchor | null>(null);
+  /** Valores que NÓS escrevemos no campo; qualquer outro valor é edição da pessoa. */
+  const composedRef = useRef<string[]>([]);
+  const valueRef = useRef(value);
+  const onChangeRef = useRef(onChange);
+  const levelAtRef = useRef(0);
+  const maxLengthRef = useRef(maxLength);
+  valueRef.current = value;
+  onChangeRef.current = onChange;
+  maxLengthRef.current = maxLength;
+
+  const setStateBoth = useCallback((next: DictationState) => {
+    stateRef.current = next;
+    setState(next);
+    if (next === 'idle' || next === 'error') {
+      anchorRef.current = null;
+      composedRef.current = [];
+      setLevel(0);
+    }
+  }, []);
+
+  const begin = useCallback(async () => {
+    setNotice(null);
+    const textarea = textareaRef?.current ?? null;
+    const current = valueRef.current;
+    let start = current.length;
+    let end = current.length;
+    if (textarea && document.activeElement === textarea) {
+      start = textarea.selectionStart ?? current.length;
+      end = textarea.selectionEnd ?? start;
+    }
+    anchorRef.current = { before: current.slice(0, start), after: current.slice(end) };
+    composedRef.current = [current];
+
+    setStateBoth('preparing');
+    const { mode: chosen, notice: modeNotice } = await resolveMode(readVoicePreference());
+    if (modeNotice) setNotice(modeNotice);
+    setMode(chosen);
+
+    const session = new DictationSession({
+      mode: chosen,
+      callbacks: {
+        onState: setStateBoth,
+        onText: (view) => {
+          const anchor = anchorRef.current;
+          if (!anchor) return;
+          const { value: composed } = composeDictation(anchor, view.phrases, view.tentative);
+          const next = maxLengthRef.current ? composed.slice(0, maxLengthRef.current) : composed;
+          composedRef.current = [...composedRef.current.slice(-7), next];
+          onChangeRef.current(next);
+        },
+        onProgress: setProgress,
+        onLevel: (rms) => {
+          const now = performance.now();
+          if (now - levelAtRef.current < 90) return; // ~11 atualizações por segundo bastam para o anel
+          levelAtRef.current = now;
+          setLevel(Math.min(1, rms * 6));
+        },
+        onMode: setMode,
+        onNotice: setNotice,
+        onError: setNotice,
+      },
+    });
+    sessionRef.current = session;
+    await session.start();
+  }, [setStateBoth, textareaRef]);
+
+  const stop = useCallback(async () => {
+    const session = sessionRef.current;
+    if (!session) return;
+    await session.stop();
+    if (sessionRef.current === session) sessionRef.current = null;
+  }, []);
+
+  const toggle = useCallback(() => {
+    if (stateRef.current === 'idle' || stateRef.current === 'error') void begin();
+    else void stop();
+  }, [begin, stop]);
+
+  // A pessoa editou o campo durante o ditado: o ditado cede (sem apagar nada do que ela fez).
+  useEffect(() => {
+    if (stateRef.current === 'idle' || stateRef.current === 'error' || composedRef.current.length === 0) return;
+    if (composedRef.current.includes(value)) return;
+    sessionRef.current?.cancel();
+    sessionRef.current = null;
+  }, [value]);
+
+  // Aba/app em segundo plano: o navegador corta o microfone; encerra direito em vez de ficar "ouvindo".
+  useEffect(() => {
+    const onHide = () => { if (document.hidden) void stop(); };
+    document.addEventListener('visibilitychange', onHide);
+    return () => document.removeEventListener('visibilitychange', onHide);
+  }, [stop]);
+
+  // Saiu da tela: solta o microfone e o modelo.
+  useEffect(() => () => { sessionRef.current?.cancel(); sessionRef.current = null; }, []);
+
+  const clearNotice = useCallback(() => setNotice(null), []);
+  return { supported, state, mode, progress, notice, level, toggle, clearNotice };
+}
