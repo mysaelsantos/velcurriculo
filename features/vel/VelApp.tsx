@@ -134,6 +134,8 @@ function WhatsappWelcome({ v }: { v: VelFlow }) {
   const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]?.toUpperCase()).join('') || 'V';
   const photo = d.resume.personalInfo.profilePicture;
   const falta = order.length - doneN;
+  const pago = d.whatsappPagamento === 'pago';
+  const pixAberto = d.whatsappPagamento === 'pix_aberto';
   return (
     <div style={{ position: 'absolute', inset: 0, zIndex: 40, display: 'flex', alignItems: 'flex-end', justifyContent: 'center', padding: '24px 16px calc(16px + env(safe-area-inset-bottom))', boxSizing: 'border-box', background: 'linear-gradient(180deg, rgba(15,23,41,0) 0%, rgba(15,23,41,.06) 40%, rgba(15,23,41,.32) 100%)', animation: 'vin .3s ease both' }}>
       <div role="dialog" aria-modal="true" aria-labelledby="vel-wa-t" style={{ width: '100%', maxWidth: 400, background: '#fff', borderRadius: 28, boxShadow: '0 -4px 40px rgba(15,23,41,.18), 0 0 0 1px rgba(15,23,41,.04)', padding: '24px 22px 12px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, textAlign: 'center', animation: 'vpop .5s cubic-bezier(.34,1.56,.64,1) both' }}>
@@ -148,9 +150,16 @@ function WhatsappWelcome({ v }: { v: VelFlow }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <span id="vel-wa-t" style={{ fontSize: 21, fontWeight: 600, letterSpacing: '-.01em', color: '#0f1729' }}>{firstName ? `Oi, ${firstName}! 👋` : 'Oi! 👋'}</span>
           <span style={{ fontSize: 14, lineHeight: 1.55, color: '#5f6b7f' }}>
-            Que bom te ver por aqui. Este é o currículo que você montou no WhatsApp. {falta > 0 ? 'Continue de onde parou, com a prévia ao vivo.' : 'Está tudo preenchido: confira e ajuste o que quiser.'}
+            Que bom te ver por aqui. Este é o currículo que você montou no WhatsApp. {pago ? '' : falta > 0 ? 'Continue de onde parou, com a prévia ao vivo.' : 'Está tudo preenchido: confira e ajuste o que quiser.'}
           </span>
         </div>
+        {(pago || pixAberto) && (
+          <div role="note" style={{ width: '100%', boxSizing: 'border-box', borderRadius: 16, padding: '11px 13px', textAlign: 'left', fontSize: 13, lineHeight: 1.5, background: pago ? '#ecfdf3' : '#fffaeb', color: pago ? '#05603a' : '#93370d' }}>
+            {pago
+              ? <><strong>✅ Já está pago.</strong> Seus arquivos (PDF, PNG e Word) estão na conversa do WhatsApp. Se mudar algo aqui, o novo download é cobrado à parte.</>
+              : <><strong>Pix em aberto no WhatsApp.</strong> Se você pagar por lá, os arquivos chegam na conversa: não precisa pagar de novo aqui.</>}
+          </div>
+        )}
         <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6, background: '#f7f8fa', borderRadius: 18, padding: '12px 14px', boxSizing: 'border-box', textAlign: 'left' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12.5 }}>
             <span style={{ color: '#0f1729', fontWeight: 500 }}>{doneN} de {order.length} etapas feitas</span>
@@ -161,8 +170,17 @@ function WhatsappWelcome({ v }: { v: VelFlow }) {
           </div>
         </div>
         <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 2, marginTop: 2 }}>
-          <button onClick={v.continueDraft} className="vel-hover-primary vel-press-sm" style={{ height: 52, border: 'none', borderRadius: 999, background: BLUE, color: '#fff', fontSize: 15.5, fontWeight: 500, cursor: 'pointer' }}>{falta > 0 ? 'Continuar editando' : 'Revisar e baixar'}</button>
-          <button onClick={v.viewDraft} className="vel-hover-gray" style={{ height: 46, border: 'none', borderRadius: 999, background: 'transparent', color: BLUE, fontSize: 14.5, fontWeight: 500, cursor: 'pointer' }}>Só quero ver o currículo</button>
+          {pago ? (
+            <>
+              <button onClick={v.viewDraft} className="vel-hover-primary vel-press-sm" style={{ height: 52, border: 'none', borderRadius: 999, background: BLUE, color: '#fff', fontSize: 15.5, fontWeight: 500, cursor: 'pointer' }}>Ver o currículo</button>
+              <button onClick={v.continueDraft} className="vel-hover-gray" style={{ height: 46, border: 'none', borderRadius: 999, background: 'transparent', color: BLUE, fontSize: 14.5, fontWeight: 500, cursor: 'pointer' }}>Editar mesmo assim</button>
+            </>
+          ) : (
+            <>
+              <button onClick={v.continueDraft} className="vel-hover-primary vel-press-sm" style={{ height: 52, border: 'none', borderRadius: 999, background: BLUE, color: '#fff', fontSize: 15.5, fontWeight: 500, cursor: 'pointer' }}>{falta > 0 ? 'Continuar editando' : 'Revisar e baixar'}</button>
+              <button onClick={v.viewDraft} className="vel-hover-gray" style={{ height: 46, border: 'none', borderRadius: 999, background: 'transparent', color: BLUE, fontSize: 14.5, fontWeight: 500, cursor: 'pointer' }}>Só quero ver o currículo</button>
+            </>
+          )}
         </div>
       </div>
     </div>

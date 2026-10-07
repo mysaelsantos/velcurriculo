@@ -49,7 +49,11 @@ export type Flow = {
   returnStep?: StepKey;
 };
 
-type Draft = { t: number; resume: ResumeData; flow: Flow; pix?: PixSession | null; fromClassic?: boolean; fromWhatsapp?: boolean };
+type Draft = {
+  t: number; resume: ResumeData; flow: Flow; pix?: PixSession | null; fromClassic?: boolean; fromWhatsapp?: boolean;
+  /** Pagamento no WhatsApp: 'pago' = ja pagou la (o card avisa, para nao pagar de novo aqui). */
+  whatsappPagamento?: 'aberto' | 'pix_aberto' | 'pago';
+};
 
 const DRAFT_KEY = 'vel:draft:v1';
 const HELLO = 'Oi! Eu sou a Vel. Vou montar seu currículo com você. Como você quer começar?';
@@ -211,6 +215,7 @@ export function useVelFlow() {
         .then(async (resposta) => {
           const corpo = await resposta.json().catch(() => ({}));
           const doWhatsapp = resposta.ok ? draftFromWhatsapp(corpo.resume, corpo.etapas) : null;
+          if (doWhatsapp) doWhatsapp.whatsappPagamento = corpo.situacao;
           if (doWhatsapp) {
             // O curriculo ja aparece ATRAS do card de boas-vindas (pedido do dono, 07/10/2026):
             // o cliente que saiu do WhatsApp ve o que montou antes de escolher o que fazer.

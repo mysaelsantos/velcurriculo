@@ -49,7 +49,18 @@ export function etapasDasFlags(resume: Record<string, any>, flags: Flags): Etapa
   return { feitas: [...feitas], bin };
 }
 
-export async function curriculoDoWhatsapp(codigo: unknown): Promise<{ resume: Record<string, unknown>; etapas: EtapasDoWhatsapp } | null> {
+/**
+ * Situacao do pagamento NO WHATSAPP. Sem isto, quem ja pagou por la e abria o link via
+ * "Revisar e baixar" e pagava DE NOVO no site (achado na revisao de 07/10/2026).
+ */
+export type SituacaoWhatsapp = 'aberto' | 'pix_aberto' | 'pago';
+export function situacaoDoPagamento(status: string): SituacaoWhatsapp {
+  if (status === 'pago' || status === 'entregue') return 'pago';
+  if (status === 'aguardando_pagamento') return 'pix_aberto';
+  return 'aberto';
+}
+
+export async function curriculoDoWhatsapp(codigo: unknown): Promise<{ resume: Record<string, unknown>; etapas: EtapasDoWhatsapp; situacao: SituacaoWhatsapp } | null> {
   if (!codigoValido(codigo)) return null;
   const db = getSupabaseServerClient();
   const tokenHash = hashDoCodigo(codigo);
@@ -74,13 +85,20 @@ export async function curriculoDoWhatsapp(codigo: unknown): Promise<{ resume: Re
   if (data.conversation_id) {
     const { data: sessao } = await db
       .from('wa_curriculos')
-      .select('dados, flags')
+      .select('dados, flags, status')
       .eq('conversation_id', data.conversation_id)
       .maybeSingle();
-    const atual = sessao?.dados as Record<string, any> | undefined;
-    if (atual?.personalInfo?.name) {
-      return { resume: atual, etapas: etapasDasFlags(atual, (sessao?.flags ?? {}) as Flags) };
+    if (sessao) {
+      // A conversa existe: ela manda, SEMPRE. Se o cliente recomecou (curriculo ainda sem nome),
+      // nao ha o que continuar - antes caia na copia de reserva e abria o curriculo ANTIGO.
+      const atual = sessao.dados as Record<string, any> | undefined;
+      if (!atual?.personalInfo?.name) return null;
+      return {
+        resume: atual,
+        etapas: etapasDasFlags(atual, (sessao.flags ?? {}) as Flags),
+        situacao: situacaoDoPagamento(String(sessao.status ?? '')),
+      };
     }
   }
-  return { resume: data.resume as Record<string, unknown>, etapas: (data.etapas ?? {}) as EtapasDoWhatsapp };
+  return { resume: data.resume as Record<string, unknown>, etapas: (data.etapas ?? {}) as EtapasDoWhatsapp, situacao: 'aberto' };
 }
