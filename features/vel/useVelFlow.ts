@@ -217,7 +217,7 @@ export function useVelFlow() {
           } else {
             // Na conversa (o toast so aparece na tela do curriculo, e aqui o cliente esta no inicio).
             setIntro(null);
-            setFlow(f => ({ ...f, msgs: [...f.msgs, { role: 'asst', text: 'Esse link do WhatsApp venceu ou já não vale mais. Peça um novo por lá, ou comece por aqui mesmo.', born: Date.now() }] }));
+            setFlow(f => ({ ...f, open: true, msgs: [...f.msgs, { role: 'asst', text: 'Esse link do WhatsApp venceu ou já não vale mais. Peça um novo por lá, ou comece por aqui mesmo.', born: Date.now() }] }));
           }
         })
         .catch(() => undefined);

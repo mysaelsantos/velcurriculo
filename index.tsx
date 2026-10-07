@@ -62,6 +62,11 @@ const isCouponLink = /^#\/?\??cupom=/i.test(hash);
 // Link "continuar pelo site" do bot do WhatsApp (#continuar=CODIGO): so a Vel sabe abrir, entao
 // ele abre a Vel mesmo para quem escolheu o editor classico neste navegador.
 const isWhatsappLink = /^#continuar=/.test(hash) && VEL_OPT_IN_HOSTS.has(hostname);
+// Com o site ja aberto na mesma aba, trocar so o "#" nao recarrega a pagina: recarrega aqui
+// para a Vel ler o codigo (no clique vindo do WhatsApp a pagina ja carrega do zero).
+window.addEventListener('hashchange', () => {
+  if (/^#continuar=/.test(window.location.hash)) window.location.reload();
+});
 const isVelRoute = isWhatsappLink || (wantsVel && !isUserPortalRoute && (hash === '' || hash === '#' || hash === '#/' || isCouponLink));
 
 /**
