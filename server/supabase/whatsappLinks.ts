@@ -17,13 +17,16 @@ export function codigoValido(codigo: unknown): codigo is string {
 
 export const hashDoCodigo = (codigo: string) => createHash('sha256').update(codigo).digest('hex');
 
-export async function curriculoDoWhatsapp(codigo: unknown): Promise<Record<string, unknown> | null> {
+/** O que o cliente ja resolveu no WhatsApp (pulou opcionais, primeiro emprego...): ver o bot, linkDoSite.ts. */
+export type EtapasDoWhatsapp = { feitas?: string[]; bin?: 'yes' | 'no' | null };
+
+export async function curriculoDoWhatsapp(codigo: unknown): Promise<{ resume: Record<string, unknown>; etapas: EtapasDoWhatsapp } | null> {
   if (!codigoValido(codigo)) return null;
   const db = getSupabaseServerClient();
   const tokenHash = hashDoCodigo(codigo);
   const { data, error } = await db
     .from('wa_links_site')
-    .select('resume, expires_at, aberturas')
+    .select('resume, etapas, expires_at, aberturas')
     .eq('token_hash', tokenHash)
     .gt('expires_at', new Date().toISOString())
     .maybeSingle();
@@ -37,5 +40,5 @@ export async function curriculoDoWhatsapp(codigo: unknown): Promise<Record<strin
     .eq('token_hash', tokenHash)
     .then(undefined, () => undefined);
 
-  return data.resume as Record<string, unknown>;
+  return { resume: data.resume as Record<string, unknown>, etapas: (data.etapas ?? {}) as EtapasDoWhatsapp };
 }

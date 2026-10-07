@@ -125,9 +125,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // Link "continuar pelo site" mandado pelo bot do WhatsApp (?continuar=CODIGO).
       // Resposta igual para codigo invalido, vencido ou inexistente: nao da pista a quem chuta.
       if (req.method !== 'GET') return res.status(405).json({ message: 'Metodo nao permitido.' });
-      const resume = await curriculoDoWhatsapp(req.query.codigo);
-      if (!resume) return res.status(404).json({ message: 'Link expirado ou invalido.' });
-      return res.status(200).json({ resume });
+      const doWhatsapp = await curriculoDoWhatsapp(req.query.codigo);
+      if (!doWhatsapp) return res.status(404).json({ message: 'Link expirado ou invalido.' });
+      return res.status(200).json(doWhatsapp);
     }
 
     if (route === 'public-site-pdf') {

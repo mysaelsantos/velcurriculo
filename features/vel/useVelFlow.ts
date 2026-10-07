@@ -96,16 +96,19 @@ const readClassicDraft = (): Draft | null => {
  * Curriculo vindo do WhatsApp ("continuar pelo site"): o bot manda `?continuar=CODIGO` e aqui
  * o codigo vira um rascunho da Vel, com as etapas ja cobertas (mesmo caminho do editor classico).
  */
-const draftFromWhatsapp = (data: Partial<ResumeData>): Draft | null => {
+const draftFromWhatsapp = (data: Partial<ResumeData>, etapas: { feitas?: string[]; bin?: Bin } = {}): Draft | null => {
   if (!data?.personalInfo) return null;
   const base = emptyResume();
   const resume: ResumeData = { ...base, ...data, personalInfo: { ...base.personalInfo, ...data.personalInfo }, style: { ...base.style, ...data.style } } as ResumeData;
-  const done = stepsCoveredBy(resume);
+  // Os dados mostram o que foi preenchido; as etapas do bot, o que o cliente PULOU ou respondeu
+  // sem gerar dado (primeiro emprego, opcionais, foto, resumo): nao pergunta de novo.
+  const resolvidas = (etapas.feitas || []).filter((k): k is FormStep => (FORM_STEPS as string[]).includes(k));
+  const done = [...new Set([...stepsCoveredBy(resume), ...resolvidas])];
   return {
     t: Date.now(),
     fromWhatsapp: true,
     resume,
-    flow: { ...initialFlow(), phase: done.length ? 2 : 1, view: done.length ? 'cv' : 'chat', done, bin: resume.experiences.length ? 'yes' : null, period: periodFromExperience(resume.experiences[0]) },
+    flow: { ...initialFlow(), phase: done.length ? 2 : 1, view: done.length ? 'cv' : 'chat', done, bin: resume.experiences.length ? 'yes' : etapas.bin ?? null, period: periodFromExperience(resume.experiences[0]) },
   };
 };
 
@@ -204,7 +207,7 @@ export function useVelFlow() {
       fetch(`/api/continuar?codigo=${encodeURIComponent(codigo)}`)
         .then(async (resposta) => {
           const corpo = await resposta.json().catch(() => ({}));
-          const doWhatsapp = resposta.ok ? draftFromWhatsapp(corpo.resume) : null;
+          const doWhatsapp = resposta.ok ? draftFromWhatsapp(corpo.resume, corpo.etapas) : null;
           if (doWhatsapp) {
             setResumeOffer(doWhatsapp);
             setIntro(null);
