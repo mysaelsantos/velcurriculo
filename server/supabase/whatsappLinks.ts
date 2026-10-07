@@ -20,13 +20,42 @@ export const hashDoCodigo = (codigo: string) => createHash('sha256').update(codi
 /** O que o cliente ja resolveu no WhatsApp (pulou opcionais, primeiro emprego...): ver o bot, linkDoSite.ts. */
 export type EtapasDoWhatsapp = { feitas?: string[]; bin?: 'yes' | 'no' | null };
 
+type Flags = {
+  trabalhou?: boolean; semExperiencia?: boolean; opcionaisFila?: string[];
+  fotoDecidida?: boolean; resumoDecidido?: boolean; templateEscolhido?: boolean;
+};
+const OPCIONAL_NO_SITE: Record<string, string> = {
+  cursos: 'courses', idiomas: 'langs', endereco: 'address', idade: 'age', estadoCivil: 'marital', cnh: 'cnh',
+};
+
+/**
+ * O que o cliente ja resolveu no WhatsApp, a partir do estado ATUAL da conversa (mesma regra do
+ * bot em automacao-whatsapp/.../linkDoSite.ts etapasDoSite: manter as duas iguais).
+ */
+export function etapasDasFlags(resume: Record<string, any>, flags: Flags): EtapasDoWhatsapp {
+  const feitas = new Set<string>();
+  const exps = Array.isArray(resume.experiences) ? resume.experiences : [];
+  const bin = exps.length > 0 || flags.trabalhou === true ? 'yes' : flags.trabalhou === false || flags.semExperiencia ? 'no' : null;
+  if (bin) feitas.add('bin');
+  if (Array.isArray(resume.education) && resume.education.length) feitas.add('edu');
+  if (resume.personalInfo?.email) feitas.add('contact');
+  if (Array.isArray(flags.opcionaisFila)) {
+    const pendentes = new Set(flags.opcionaisFila);
+    for (const [passo, etapa] of Object.entries(OPCIONAL_NO_SITE)) if (!pendentes.has(passo)) feitas.add(etapa);
+  }
+  if (flags.fotoDecidida || resume.personalInfo?.profilePicture) feitas.add('photo');
+  if (flags.resumoDecidido || String(resume.summary ?? '').trim()) feitas.add('summary');
+  if (flags.templateEscolhido) feitas.add('style');
+  return { feitas: [...feitas], bin };
+}
+
 export async function curriculoDoWhatsapp(codigo: unknown): Promise<{ resume: Record<string, unknown>; etapas: EtapasDoWhatsapp } | null> {
   if (!codigoValido(codigo)) return null;
   const db = getSupabaseServerClient();
   const tokenHash = hashDoCodigo(codigo);
   const { data, error } = await db
     .from('wa_links_site')
-    .select('resume, etapas, expires_at, aberturas')
+    .select('resume, etapas, conversation_id, expires_at, aberturas')
     .eq('token_hash', tokenHash)
     .gt('expires_at', new Date().toISOString())
     .maybeSingle();
@@ -40,5 +69,18 @@ export async function curriculoDoWhatsapp(codigo: unknown): Promise<{ resume: Re
     .eq('token_hash', tokenHash)
     .then(undefined, () => undefined);
 
+  // Link VIVO: o curriculo ATUAL da conversa (o cliente pode ter continuado no WhatsApp depois
+  // de receber o link). A copia gravada com o link so vale se a conversa nao for achada.
+  if (data.conversation_id) {
+    const { data: sessao } = await db
+      .from('wa_curriculos')
+      .select('dados, flags')
+      .eq('conversation_id', data.conversation_id)
+      .maybeSingle();
+    const atual = sessao?.dados as Record<string, any> | undefined;
+    if (atual?.personalInfo?.name) {
+      return { resume: atual, etapas: etapasDasFlags(atual, (sessao?.flags ?? {}) as Flags) };
+    }
+  }
   return { resume: data.resume as Record<string, unknown>, etapas: (data.etapas ?? {}) as EtapasDoWhatsapp };
 }
