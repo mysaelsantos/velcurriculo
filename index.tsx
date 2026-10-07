@@ -59,7 +59,10 @@ const wantsVel = VEL_OPT_IN_HOSTS.has(hostname) && (
 );
 // Link de parceiro com cupom (#/?cupom=CODIGO ou #/cupom=CODIGO) também abre a Vel.
 const isCouponLink = /^#\/?\??cupom=/i.test(hash);
-const isVelRoute = wantsVel && !isUserPortalRoute && (hash === '' || hash === '#' || hash === '#/' || isCouponLink);
+// Link "continuar pelo site" do bot do WhatsApp (#continuar=CODIGO): so a Vel sabe abrir, entao
+// ele abre a Vel mesmo para quem escolheu o editor classico neste navegador.
+const isWhatsappLink = /^#continuar=/.test(hash) && VEL_OPT_IN_HOSTS.has(hostname);
+const isVelRoute = isWhatsappLink || (wantsVel && !isUserPortalRoute && (hash === '' || hash === '#' || hash === '#/' || isCouponLink));
 
 /**
  * Cada tela num carregador proprio, dentro de um objeto — e NAO num ternario nem em `if`s.

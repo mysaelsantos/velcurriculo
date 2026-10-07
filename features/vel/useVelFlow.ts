@@ -201,10 +201,13 @@ export function useVelFlow() {
 
     // Link do WhatsApp (?continuar=CODIGO): o que o cliente preencheu la vence o rascunho local,
     // porque ele clicou no link de proposito. O codigo sai da URL na hora (nao fica no historico).
-    const codigo = new URLSearchParams(window.location.search).get('continuar');
+    // O codigo vem no FRAGMENTO (#continuar=) e e enviado por POST: assim nunca aparece em log de
+    // servidor. `?continuar=` ainda e aceito (os primeiros links de teste foram assim).
+    const codigo = window.location.hash.match(/^#continuar=([A-Za-z0-9_-]+)/)?.[1]
+      || new URLSearchParams(window.location.search).get('continuar');
     if (codigo) {
       window.history.replaceState(null, '', window.location.pathname);
-      fetch(`/api/continuar?codigo=${encodeURIComponent(codigo)}`)
+      fetch('/api/continuar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo }) })
         .then(async (resposta) => {
           const corpo = await resposta.json().catch(() => ({}));
           const doWhatsapp = resposta.ok ? draftFromWhatsapp(corpo.resume, corpo.etapas) : null;
@@ -212,7 +215,9 @@ export function useVelFlow() {
             setResumeOffer(doWhatsapp);
             setIntro(null);
           } else {
-            setToast({ text: 'Esse link do WhatsApp venceu. Peça um novo por lá, ou comece por aqui.' });
+            // Na conversa (o toast so aparece na tela do curriculo, e aqui o cliente esta no inicio).
+            setIntro(null);
+            setFlow(f => ({ ...f, msgs: [...f.msgs, { role: 'asst', text: 'Esse link do WhatsApp venceu ou já não vale mais. Peça um novo por lá, ou comece por aqui mesmo.', born: Date.now() }] }));
           }
         })
         .catch(() => undefined);

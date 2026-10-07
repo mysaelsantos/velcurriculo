@@ -124,8 +124,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (route === 'whatsapp-continuar') {
       // Link "continuar pelo site" mandado pelo bot do WhatsApp (?continuar=CODIGO).
       // Resposta igual para codigo invalido, vencido ou inexistente: nao da pista a quem chuta.
-      if (req.method !== 'GET') return res.status(405).json({ message: 'Metodo nao permitido.' });
-      const doWhatsapp = await curriculoDoWhatsapp(req.query.codigo);
+      // POST com o codigo no corpo: na query ele ficaria gravado no log de acesso.
+      if (req.method !== 'POST') return res.status(405).json({ message: 'Metodo nao permitido.' });
+      const doWhatsapp = await curriculoDoWhatsapp(req.body?.codigo);
       if (!doWhatsapp) return res.status(404).json({ message: 'Link expirado ou invalido.' });
       return res.status(200).json(doWhatsapp);
     }
