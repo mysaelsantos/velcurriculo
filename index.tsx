@@ -9,8 +9,10 @@ import '@fontsource/lato/400.css';
 import '@fontsource/lato/700.css';
 import './index.css';
 import { installFocusRingFade } from './services/focusRingFade';
+import { installRoundedCarets } from './services/roundedCaret';
 
 installFocusRingFade();
+installRoundedCarets();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

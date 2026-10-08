@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { composeDictation, type DictationAnchor } from '../shared/voiceText';
 import { captureSupported } from '../services/voice/capture';
 import { DictationSession } from '../services/voice/dictationSession';
 import type { DictationMode, DictationState } from '../services/voice/types';
 import { readVoicePreference, resolveMode } from '../services/voice/voiceMode';
+import { DictationTextPresentation } from '../services/voice/textPresentation';
 
 /**
  * Ditado por voz para um campo de texto controlado (`value` / `onChange`).
@@ -52,6 +53,9 @@ export function useVoiceDictation({ value, onChange, textareaRef, maxLength }: P
   const onChangeRef = useRef(onChange);
   const levelAtRef = useRef(0);
   const maxLengthRef = useRef(maxLength);
+  const generationRef = useRef(0);
+  const presentationRef = useRef<DictationTextPresentation | null>(null);
+  const revealRef = useRef<{ previous: string; next: string; caret: number } | null>(null);
   valueRef.current = value;
   onChangeRef.current = onChange;
   maxLengthRef.current = maxLength;
@@ -67,6 +71,10 @@ export function useVoiceDictation({ value, onChange, textareaRef, maxLength }: P
   }, []);
 
   const begin = useCallback(async () => {
+    const generation = ++generationRef.current;
+    const currentSession = () => generationRef.current === generation;
+    presentationRef.current?.clear();
+    revealRef.current = null;
     setNotice(null);
     const textarea = textareaRef?.current ?? null;
     const current = valueRef.current;
@@ -81,31 +89,37 @@ export function useVoiceDictation({ value, onChange, textareaRef, maxLength }: P
 
     setStateBoth('preparing');
     const { mode: chosen, notice: modeNotice } = await resolveMode(readVoicePreference());
+    if (!currentSession()) return;
     if (modeNotice) setNotice(modeNotice);
     setMode(chosen);
 
     const session = new DictationSession({
       mode: chosen,
       callbacks: {
-        onState: setStateBoth,
+        onState: next => { if (currentSession()) setStateBoth(next); },
         onText: (view) => {
+          if (!currentSession()) return;
           const anchor = anchorRef.current;
           if (!anchor) return;
-          const { value: composed } = composeDictation(anchor, view.phrases, view.tentative);
+          const { value: composed, caret } = composeDictation(anchor, view.phrases, view.tentative);
           const next = maxLengthRef.current ? composed.slice(0, maxLengthRef.current) : composed;
+          if (next === valueRef.current) return;
+          revealRef.current = { previous: valueRef.current, next, caret: Math.min(caret, next.length) };
           composedRef.current = [...composedRef.current.slice(-7), next];
+          valueRef.current = next;
           onChangeRef.current(next);
         },
-        onProgress: setProgress,
+        onProgress: next => { if (currentSession()) setProgress(next); },
         onLevel: (rms) => {
+          if (!currentSession()) return;
           const now = performance.now();
-          if (now - levelAtRef.current < 90) return; // ~11 atualizações por segundo bastam para o anel
+          if (now - levelAtRef.current < 90) return; // ~11 atualizações por segundo bastam para as ondas
           levelAtRef.current = now;
           setLevel(Math.min(1, rms * 6));
         },
-        onMode: setMode,
-        onNotice: setNotice,
-        onError: setNotice,
+        onMode: next => { if (currentSession()) setMode(next); },
+        onNotice: next => { if (currentSession()) setNotice(next); },
+        onError: next => { if (currentSession()) setNotice(next); },
       },
     });
     sessionRef.current = session;
@@ -114,23 +128,43 @@ export function useVoiceDictation({ value, onChange, textareaRef, maxLength }: P
 
   const stop = useCallback(async () => {
     const session = sessionRef.current;
-    if (!session) return;
+    if (!session) {
+      generationRef.current += 1;
+      setStateBoth('idle');
+      return;
+    }
     await session.stop();
     if (sessionRef.current === session) sessionRef.current = null;
-  }, []);
+  }, [setStateBoth]);
 
   const toggle = useCallback(() => {
     if (stateRef.current === 'idle' || stateRef.current === 'error') void begin();
     else void stop();
   }, [begin, stop]);
 
+  // O valor completo já foi aplicado pelo React: a animação altera apenas sua apresentação.
+  useLayoutEffect(() => {
+    const reveal = revealRef.current;
+    if (!reveal || reveal.next !== value) { presentationRef.current?.clear(); return; }
+    revealRef.current = null;
+    const textarea = textareaRef?.current;
+    if (!textarea) return;
+    if (document.activeElement === textarea) textarea.setSelectionRange(reveal.caret, reveal.caret);
+    presentationRef.current ??= new DictationTextPresentation();
+    presentationRef.current.reveal(textarea, reveal.previous, reveal.next);
+  }, [value, textareaRef]);
+
   // A pessoa editou o campo durante o ditado: o ditado cede (sem apagar nada do que ela fez).
   useEffect(() => {
     if (stateRef.current === 'idle' || stateRef.current === 'error' || composedRef.current.length === 0) return;
     if (composedRef.current.includes(value)) return;
+    generationRef.current += 1;
+    revealRef.current = null;
+    presentationRef.current?.clear();
     sessionRef.current?.cancel();
     sessionRef.current = null;
-  }, [value]);
+    setStateBoth('idle');
+  }, [value, setStateBoth]);
 
   // Aba/app em segundo plano: o navegador corta o microfone; encerra direito em vez de ficar "ouvindo".
   useEffect(() => {
@@ -140,7 +174,12 @@ export function useVoiceDictation({ value, onChange, textareaRef, maxLength }: P
   }, [stop]);
 
   // Saiu da tela: solta o microfone e o modelo.
-  useEffect(() => () => { sessionRef.current?.cancel(); sessionRef.current = null; }, []);
+  useEffect(() => () => {
+    generationRef.current += 1;
+    sessionRef.current?.cancel();
+    sessionRef.current = null;
+    presentationRef.current?.clear();
+  }, []);
 
   const clearNotice = useCallback(() => setNotice(null), []);
   return { supported, state, mode, progress, notice, level, toggle, clearNotice };

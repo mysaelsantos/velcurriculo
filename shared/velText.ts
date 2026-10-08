@@ -44,6 +44,7 @@ const CONNECTORS = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'di', 'du', 'de
 export function nameFromAnswer(text: string): string | null {
   let t = String(text ?? '').trim().replace(/[.!]+$/, '').trim();
   if (!t || /[?\d@#/:;()[\]{}<>=+*_|\\"]/.test(t) || t.length > 70) return null;
+  if (/^(?:mude|mudar|troque|trocar|altere|alterar|adicione|adicionar|inclua|incluir|remova|remover|exclua|excluir|coloque|colocar|escreva|escrever|melhore|melhorar|revise|revisar|sugira|sugerir|abra|abrir|editar|preencher)\b/.test(norm(t))) return null;
   t = t.replace(/^(?:(?:oi|ol[aá]|opa|bom dia|boa tarde|boa noite)[,!.]?\s+)?(?:(?:o\s+)?meu nome (?:é|e|eh)|me chamo|eu sou(?:\s+[oa])?|sou(?:\s+[oa])?)\s+/i, '');
   t = t.replace(/,/g, ' ').replace(/\s{2,}/g, ' ').trim();
   const words = t.split(' ');
@@ -58,7 +59,7 @@ export function nameFromAnswer(text: string): string | null {
   return t;
 }
 
-const NOT_ROLE_START = /^(?:tudo|oi|ol[aá]|opa|bom dia|boa tarde|boa noite|obrigad|valeu|sim\b|n[aã]o\b|ok\b|como|qual|quais|quem|quanto|quando|onde|por ?qu|o que|oque|voc[eê]|vc\b|pode|posso|me ajud|ajud|preciso de ajuda|n[aã]o sei|teste)/i;
+const NOT_ROLE_START = /^(?:tudo|oi|ol[aá]|opa|bom dia|boa tarde|boa noite|obrigad|valeu|sim\b|n[aã]o\b|ok\b|como|qual|quais|quem|quanto|quando|onde|por ?qu|o que|oque|voc[eê]|vc\b|pode|posso|me ajud|ajud|preciso\b|quero\b|queria\b|gostaria\b|meu\b|minha\b|mude\b|mudar\b|troque\b|trocar\b|altere\b|alterar\b|adicione\b|adicionar\b|remova\b|remover\b|coloque\b|colocar\b|escreva\b|melhore\b|revise\b|sugira\b|abra\b|abrir\b|editar\b|preencher\b|n[aã]o sei|teste)/i;
 
 /** A resposta parece um cargo ("Auxiliar administrativo"), e não uma pergunta ou conversa. */
 export function looksLikeRole(text: string): boolean {

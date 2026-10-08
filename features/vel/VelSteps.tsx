@@ -14,7 +14,7 @@ import { BASE_PRICE, PIX_TTL_MS } from './velServices';
 import { RollingNumber } from './VelRollingNumber';
 import { GripIcon, SortableList, moveItem, useConfirm, type DragHandleProps } from './VelSortable';
 import { MAX_PROFESSIONAL_EXPERIENCES } from '../../shared/resumeLimits';
-import { getResumeQrEntries } from '../../shared/qrContract';
+import { buildWhatsappQrUrl, getResumeQrEntries } from '../../shared/qrContract';
 import { MAX_QR_TOTAL, QR_LINK_MAX_URL, QR_SITE_GLOBE_MARKUP, buildQrLinkUrl, getQrPlatform, searchQrPlatforms } from '../../shared/qrPlatforms';
 import { QR_GLYPHS } from '../../shared/qrPlatformGlyphs';
 import { noDashes } from '../../shared/velText';
@@ -39,6 +39,7 @@ export type StepMeta = {
   sec?: string;
   label?: string;
   busy?: boolean;
+  disabled?: boolean;
   doneColor?: boolean;
   go?: () => void;
 };
@@ -98,13 +99,23 @@ export function useStepMeta(v: VelFlow): StepMeta {
     }
     case 'marital': return { ok: !!p.maritalStatus, sec: 'Pular', ...sub('Opcional · toque numa opção'), go: commit('marital') };
     case 'cnh': return { ok: !!p.cnh, sec: 'Pular', ...sub(p.cnh === 'Não possuo' ? 'Não vai aparecer no currículo' : 'Opcional · toque na categoria'), go: commit('cnh') };
-    case 'contact': return { ok: emailValid || phoneValid, sec: 'Pular', ...(p.email.includes('@') && !emailValid ? sub('Confira o e-mail', ERR) : sub('E-mail ou telefone, pelo menos um')), go: commit('contact') };
+    case 'contact': return { ok: emailValid || phoneValid, sec: 'Pular', ...(p.email.includes('@') && !emailValid ? sub('Confira o e-mail', ERR) : sub('Informe um e-mail ou telefone')), go: commit('contact') };
     case 'style': return { ok: !v.picker, auto: v.picker, ...sub(v.picker ? 'Ajuste o tom do currículo' : 'Veja a mudança no currículo'), go: commit('style') };
     case 'photo': return { ok: !!p.profilePicture && !v.cropping, auto: v.cropping, sec: 'Pular', ...sub(v.cropping ? 'Arraste para posicionar e use o zoom' : p.profilePicture ? 'Ficou ótima' : 'Toque no círculo para enviar'), go: commit('photo') };
     case 'langs': return { ok: resume.languages.length > 0, sec: 'Não falo outro idioma', ...sub(resume.languages.length ? resume.languages.map(l => l.language).join(', ') : 'Toque para adicionar'), go: commit('langs') };
     case 'skills': return { ok: resume.skills.length > 0, sec: 'Pular', ...sub(resume.skills.length ? `${resume.skills.length} adicionadas` : 'Toque nas sugestões ou digite'), go: commit('skills') };
-    // Tudo neste card salva na hora; o botão só fecha o painel (não é etapa obrigatória e não marca "feita").
-    case 'qr': return { ok: true, label: 'Pronto', ...sub(`${getResumeQrEntries(resume).length} de ${MAX_QR_TOTAL} QR Codes no currículo`), go: () => v.close() };
+    case 'qr': {
+      const { view, platformId, editId, text } = v.qrEditor;
+      const filled = view === 'form' && !!text.trim();
+      const built = filled ? buildQrLinkUrl(platformId || '', text) : null;
+      const full = !editId && getResumeQrEntries(resume).length >= MAX_QR_TOTAL;
+      const label = filled ? editId ? 'Salvar link' : 'Adicionar ao currículo' : 'Pronto';
+      return {
+        ok: !filled || (!!built?.url && !full), label, sec: label, disabled: filled && (!built?.url || full),
+        ...sub(`${getResumeQrEntries(resume).length} de ${MAX_QR_TOTAL} QR Codes no currículo`),
+        go: v.finishQrLink,
+      };
+    }
     case 'summary': return { ok: resume.summary.trim().length >= 20, sec: 'Pular', ...(resume.summary && resume.summary.length < 20 ? sub('Escreva pelo menos 20 caracteres', WARN) : sub('Toque num exemplo ou escreva do seu jeito')), go: commit('summary') };
     case 'pay':
       if (v.terms) return { ok: true, label: 'Li e concordo', ...sub('Leia atentamente as condições de tratamento dos seus dados'), go: () => { v.setAgree(true); v.setTerms(false); } };
@@ -528,7 +539,7 @@ function ExperienceFields({ v, exp, onEnter, onPeriod }: { v: VelFlow; exp: Expe
         <span style={{ fontSize: 14, color: exp.startDate ? '#0f1729' : MUTED }}>{periodText(exp) || 'Período'}</span>
         <span style={{ height: 34, borderRadius: 999, background: '#fff', color: BLUE, padding: '0 12px', fontSize: 12.5, fontWeight: 500, display: 'flex', alignItems: 'center' }}>{exp.startDate ? 'Alterar' : 'Escolher'}</span>
       </button>
-      <div style={{ background: '#f5f7fa', borderRadius: 22, ...col(0) }}>
+      <div style={{ position: 'relative', background: '#f5f7fa', borderRadius: 22, ...col(0) }}>
         <textarea ref={descRef} value={exp.description} maxLength={CHAR_LIMITS.expDescription} onChange={e => v.updateExperience(exp.id, { description: e.target.value })} placeholder="O que você fazia lá? (opcional)" style={{ width: '100%', minHeight: 72, maxHeight: 200, border: 'none', outline: 'none', background: 'transparent', padding: '14px 18px 4px', fontSize: 14, lineHeight: 1.5, color: '#0f1729', resize: 'none', boxSizing: 'border-box', display: 'block', opacity: busy ? 0.4 : 1 }} />
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 8px 8px 18px' }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -1080,9 +1091,9 @@ function PhoneField({ value, onChange, placeholder }: { value: string; onChange:
   );
 }
 
-function Toggle({ label, sub: hint, on, onChange }: { label: string; sub?: string; on: boolean; onChange: (on: boolean) => void }) {
+function Toggle({ label, sub: hint, on, onChange, disabled = false }: { label: string; sub?: string; on: boolean; onChange: (on: boolean) => void; disabled?: boolean }) {
   return (
-    <button role="switch" aria-checked={on} onClick={() => onChange(!on)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, border: 'none', background: '#f7f8fa', borderRadius: 22, padding: '10px 8px 10px 18px', cursor: 'pointer', textAlign: 'left' }}>
+    <button role="switch" aria-checked={on} disabled={disabled} onClick={() => onChange(!on)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, border: 'none', background: '#f7f8fa', borderRadius: 22, padding: '10px 8px 10px 18px', cursor: disabled ? 'default' : 'pointer', textAlign: 'left' }}>
       <span style={col(1)}>
         <span style={{ fontSize: 13.5, color: '#0f1729' }}>{label}</span>
         {hint && <span style={{ fontSize: 11.5, color: MUTED }}>{hint}</span>}
@@ -1094,48 +1105,25 @@ function Toggle({ label, sub: hint, on, onChange }: { label: string; sub?: strin
   );
 }
 
-/**
- * Contato com as opções do formulário de produção: WhatsApp em outro número (é ele que vai
- * no QR quando preenchido), LinkedIn e os interruptores dos QRs que o motor desenha no
- * currículo. Ficam recolhidas para não pesar o passo principal.
- */
+/** Dados de contato. Os controles de exibição dos QRs ficam no card de redes. */
 function StepContact({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   const p = v.resume.personalInfo;
-  const style = v.resume.style;
-  const [more, setMore] = useState(Boolean(p.whatsappPhone || p.linkedin));
   const [otherWhats, setOtherWhats] = useState(Boolean(p.whatsappPhone));
-  const setStyle = (patch: Partial<typeof style>) => v.patchResume(r => ({ ...r, style: { ...r.style, ...patch } }));
   return (
     <div style={col(12)}>
-      <StepTitle title="Como as empresas falam com você?" meta={meta} />
+      <StepTitle title="Seus contatos" meta={meta} />
       <input className="vel-input" type="email" inputMode="email" autoComplete="email" maxLength={CHAR_LIMITS.email} value={p.email} onChange={e => v.setPersonal('email', e.target.value.trim().toLowerCase())} placeholder="E-mail" style={inputStyle()} />
       <PhoneField value={p.phone} onChange={x => v.setPersonal('phone', x)} placeholder="(11) 9 1234-5678" />
-      {!more ? (
-        <button onClick={() => setMore(true)} className="vel-hover-gray" style={{ alignSelf: 'center', height: 34, border: 'none', background: 'transparent', borderRadius: 999, padding: '0 14px', fontSize: 13, fontWeight: 500, color: BLUE, cursor: 'pointer' }}>
-          + WhatsApp, LinkedIn e QR Code
-        </button>
-      ) : (
-        <div style={{ ...col(10), animation: 'vin .3s ease both' }}>
-          <Toggle label="QR Code do WhatsApp no currículo" sub="Recrutador abre a conversa direto pela câmera" on={style.showQRCode} onChange={on => setStyle({ showQRCode: on })} />
-          {style.showQRCode && (
-            otherWhats ? (
-              <div style={col(4)}>
-                <PhoneField value={p.whatsappPhone || ''} onChange={x => v.setPersonal('whatsappPhone', x)} placeholder="WhatsApp (se for outro número)" />
-                <button onClick={() => { v.setPersonal('whatsappPhone', ''); setOtherWhats(false); }} style={{ alignSelf: 'flex-end', height: 26, border: 'none', background: 'transparent', fontSize: 12, color: MUTED, cursor: 'pointer' }}>Usar o mesmo telefone</button>
-              </div>
-            ) : (
-              <button onClick={() => setOtherWhats(true)} style={{ alignSelf: 'flex-start', height: 28, border: 'none', background: 'transparent', padding: '0 6px', fontSize: 12.5, color: BLUE, cursor: 'pointer' }}>Meu WhatsApp é outro número</button>
-            )
-          )}
-          <input className="vel-input" type="url" inputMode="url" maxLength={CHAR_LIMITS.linkedin} value={p.linkedin || ''} onChange={e => v.setPersonal('linkedin', e.target.value.trim())} placeholder="Link do LinkedIn (opcional)" style={inputStyle()} />
-          {(p.linkedin || '').trim() && (
-            <Toggle label="QR Code do LinkedIn no currículo" on={style.showLinkedinQr !== false} onChange={on => setStyle({ showLinkedinQr: on })} />
-          )}
-          <button onClick={() => v.openStep('qr', true)} className="vel-hover-gray" style={{ alignSelf: 'flex-start', height: 34, border: 'none', background: 'transparent', borderRadius: 999, padding: '0 10px', fontSize: 13, fontWeight: 500, color: BLUE, cursor: 'pointer' }}>
-            + Mais redes: GitHub, Instagram, Behance…
-          </button>
+      {otherWhats ? (
+        <div style={col(4)}>
+          <PhoneField value={p.whatsappPhone || ''} onChange={x => v.setPersonal('whatsappPhone', x)} placeholder="WhatsApp" />
+          <button onClick={() => { v.setPersonal('whatsappPhone', ''); setOtherWhats(false); }} style={{ ...linkBtn(MUTED), alignSelf: 'flex-end', height: 28 }}>Usar o mesmo telefone</button>
         </div>
+      ) : (
+        <button onClick={() => setOtherWhats(true)} className="vel-hover-gray" style={{ ...linkBtn(), alignSelf: 'flex-start', height: 28 }}>WhatsApp diferente?</button>
       )}
+      <input className="vel-input" type="url" inputMode="url" maxLength={CHAR_LIMITS.linkedin} value={p.linkedin || ''} onChange={e => v.setPersonal('linkedin', e.target.value.trim())} placeholder="LinkedIn (opcional)" style={inputStyle()} />
+      <button onClick={() => v.openStep('qr', true)} className="vel-hover-gray" style={{ ...linkBtn(), alignSelf: 'flex-start', height: 34 }}>+ Adicionar redes</button>
     </div>
   );
 }
@@ -1173,29 +1161,21 @@ function StepQr({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   const links = v.resume.qrLinks ?? [];
   const total = getResumeQrEntries(v.resume).length;
   const full = total >= MAX_QR_TOTAL;
-  const [view, setView] = useState<'list' | 'pick' | 'form'>('list');
-  const [platformId, setPlatformId] = useState<string | null>(null);
-  const [editId, setEditId] = useState<string | null>(null);
+  const { view, platformId, editId, text } = v.qrEditor;
+  const setView = (view: typeof v.qrEditor.view) => v.setQrEditor(editor => ({ ...editor, view }));
+  const setPlatformId = (platformId: string | null) => v.setQrEditor(editor => ({ ...editor, platformId }));
+  const setEditId = (editId: string | null) => v.setQrEditor(editor => ({ ...editor, editId }));
+  const setText = (text: string) => v.setQrEditor(editor => ({ ...editor, text }));
   const [q, setQ] = useState('');
-  const [text, setText] = useState('');
   const results = useMemo(() => searchQrPlatforms(q), [q]);
   const platform = getQrPlatform(platformId ?? undefined);
   const built = platform && text.trim() ? buildQrLinkUrl(platform.id, text) : null;
   const setStyle = (patch: Partial<typeof style>) => v.patchResume(r => ({ ...r, style: { ...r.style, ...patch } }));
-  const toList = () => { setView('list'); setPlatformId(null); setEditId(null); setText(''); setQ(''); };
-  const save = () => {
-    if (!platform || !built?.url || (!editId && full)) return;
-    const url = built.url;
-    if (editId) v.setQrLinks(list => list.map(l => (l.id === editId ? { ...l, url } : l)));
-    else v.setQrLinks(list => [...list, { id: createId(), platform: platform.id, url }]);
-    toList();
-  };
 
   if (view === 'pick') {
     return (
       <div style={col(12)}>
         <StepTitle title="Qual plataforma?" meta={sub('Pesquise ou toque numa')} />
-        <button onClick={toList} style={{ ...linkBtn(), alignSelf: 'flex-start' }}>‹ Voltar</button>
         <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke={MUTED} strokeWidth="1.8" strokeLinecap="round" style={{ position: 'absolute', left: 18 }} aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
           <input className="vel-input" value={q} maxLength={40} onChange={e => setQ(e.target.value)} placeholder="Buscar: github, insta, behance…" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="search" aria-label="Buscar plataforma" style={inputStyle(48, { padding: '0 20px 0 44px', fontSize: 16 })} />
@@ -1238,31 +1218,25 @@ function StepQr({ v, meta }: { v: VelFlow; meta: StepMeta }) {
           value={text}
           maxLength={QR_LINK_MAX_URL * 2}
           onChange={e => setText(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); save(); } }}
+          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); v.finishQrLink(); } }}
           placeholder={platform.placeholder}
           autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="done"
           aria-label={`Usuário ou link do ${platform.name}`}
           style={inputStyle(50, { fontSize: 16 })}
         />
-        <span style={{ fontSize: 12.5, lineHeight: 1.4, minHeight: 18, color: built?.error ? ERR : built?.url ? '#067647' : MUTED, wordBreak: 'break-all' }}>
-          {built?.error || (built?.url ? `✓ O QR abre ${bareUrl(built.url)}` : 'O QR Code sai no currículo com a logo da plataforma em cima')}
-        </span>
-        <button className="vel-press-sm" disabled={!built?.url || (!editId && full)} onClick={save} style={{ ...pill(Boolean(built?.url)), opacity: built?.url ? 1 : 0.6, cursor: built?.url ? 'pointer' : 'default' }}>
-          {editId ? 'Salvar link' : 'Adicionar ao currículo'}
-        </button>
-        <button onClick={toList} style={{ ...linkBtn('#5f6b7f'), alignSelf: 'center' }}>Cancelar</button>
+        {built?.error && <span role="alert" style={{ fontSize: 12.5, lineHeight: 1.4, color: ERR }}>{built.error}</span>}
       </div>
     );
   }
 
-  const whatsappHint = phoneDigits(p.whatsappPhone || p.phone) >= 10 ? 'Usa o seu telefone de contato' : 'Cadastre o telefone em Contato';
-  const linkedinHint = (p.linkedin || '').trim() ? 'Usa o link do seu LinkedIn' : 'Cadastre o link do LinkedIn em Contato';
+  const whatsappReady = !!buildWhatsappQrUrl(p.whatsappPhone || p.phone);
+  const linkedinReady = !!(p.linkedin || '').trim();
   return (
     <div style={col(12)}>
       <StepTitle title={QR_STEP_LABEL} meta={meta} />
       <div style={col(8)}>
-        <Toggle label="QR Code do WhatsApp" sub={whatsappHint} on={style.showQRCode} onChange={on => setStyle({ showQRCode: on })} />
-        <Toggle label="QR Code do LinkedIn" sub={linkedinHint} on={style.showLinkedinQr !== false} onChange={on => setStyle({ showLinkedinQr: on })} />
+        <Toggle label="WhatsApp" sub={whatsappReady ? undefined : 'Adicione seu telefone em Contato'} disabled={!whatsappReady} on={whatsappReady && style.showQRCode} onChange={on => setStyle({ showQRCode: on })} />
+        <Toggle label="LinkedIn" sub={linkedinReady ? undefined : 'Adicione seu LinkedIn em Contato'} disabled={!linkedinReady} on={linkedinReady && style.showLinkedinQr !== false} onChange={on => setStyle({ showLinkedinQr: on })} />
       </div>
       {links.length > 0 && (
         <SortableList
@@ -1288,9 +1262,8 @@ function StepQr({ v, meta }: { v: VelFlow; meta: StepMeta }) {
       {full ? (
         <span style={{ fontSize: 12.5, lineHeight: 1.4, color: WARN, textAlign: 'center' }}>Limite de {MAX_QR_TOTAL} QR Codes no currículo. Desligue ou exclua um para adicionar outro.</span>
       ) : (
-        <button className="vel-press-sm" onClick={() => setView('pick')} style={{ ...pill(false), color: BLUE }}>+ Adicionar plataforma</button>
+        <button className="vel-press-sm" onClick={() => setView('pick')} style={{ ...pill(false), color: BLUE }}>+ Adicionar rede</button>
       )}
-      <span style={{ fontSize: 11.5, lineHeight: 1.4, color: MUTED, textAlign: 'center' }}>Cada QR Code aparece na folha com a logo da plataforma em cima. Toque num para editar o link.</span>
     </div>
   );
 }
@@ -1651,7 +1624,7 @@ function StepSummary({ v, meta }: { v: VelFlow; meta: StepMeta }) {
           </button>
         ))}
       </div>
-      <div style={{ background: '#f5f7fa', borderRadius: 22, ...col(0) }}>
+      <div style={{ position: 'relative', background: '#f5f7fa', borderRadius: 22, ...col(0) }}>
         <textarea ref={ref} value={summary} onChange={e => setSummary(e.target.value)} placeholder="Ou escreva do seu jeito…" style={{ width: '100%', minHeight: 96, maxHeight: 240, overflowY: 'auto', border: 'none', outline: 'none', background: 'transparent', padding: '14px 18px 4px', fontSize: 14, lineHeight: 1.55, color: '#0f1729', resize: 'none', boxSizing: 'border-box', display: 'block', overflowWrap: 'anywhere', opacity: busy ? 0.4 : 1, transition: 'opacity .2s' }} />
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 8px 8px 18px' }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>

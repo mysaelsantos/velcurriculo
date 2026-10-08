@@ -4,6 +4,7 @@ import { cleanPrompt, generateTextWithAI, type AiMessage } from './client.js';
 import { getSafeErrorMessage } from './validation.js';
 import { sanitizeVelEdits, sanitizeVelOpen, type VelEdit, type VelOpen } from '../../shared/velChatEdits.js';
 import { noDashes } from '../../shared/velText.js';
+import { QR_PLATFORMS } from '../../shared/qrPlatforms.js';
 
 /**
  * Assistente de conversa da Vel (DeepSeek).
@@ -39,6 +40,10 @@ Regras de edição (muito importante):
 - Ao reescrever resumo ou descrição, mantenha os fatos, use verbos de ação e linguagem profissional, sem clichês ("proativo", "dinâmico", "sangue nos olhos").
 - Ao reescrever, NÃO acrescente atividades, ferramentas, responsabilidades ou resultados que a pessoa não citou. Melhore a forma, não o conteúdo.
 - Para editar uma experiência ou formação existente, use o "id" que aparece no currículo.
+- Uma confirmação de edição exige a operação correspondente em edits. Sem operação, nunca diga que mudou, adicionou, removeu, salvou ou abriu algo. Se faltar informação, pergunte ou indique um card.
+- Cor: envie op style com color em hexadecimal de 6 dígitos. Ex.: verde #065f46, azul #0078e8, roxo #7c3aed, vermelho #dc2626, laranja #f97316, preto #0f1729. Nunca responda apenas "mudei a cor".
+- Sugestões são ações completas e úteis. Para preencher dados, use "Preencher nome", "Escolher cargo", "Adicionar experiência", "Editar contato" etc. Nunca use frases incompletas como "Meu nome é", "Meu cargo é", nem respostas soltas como "Sim", "Ok".
+- Pedidos com todos os dados devem virar edits. Pedidos para editar sem informar os dados devem abrir o card adequado. Pedidos para gerar ou melhorar texto usam os fatos já existentes; se não houver fatos suficientes, abra o card e pergunte.
 - Datas de experiência no formato "Jan 2022"; para emprego atual use endDate "Atual".
 - Habilidades: curtas (1 a 4 palavras), relevantes ao cargo.
 
@@ -58,23 +63,29 @@ Responda SEMPRE com um JSON neste formato, e nada além dele:
 Se a sua resposta termina perguntando ou sugerindo preencher uma parte do currículo, "open" NÃO pode ser null.
 
 Operações de edição permitidas (use só estas):
-{"op":"set","field":"name|jobTitle|email|phone|address|age|maritalStatus|cnh|linkedin|summary","value":"..."}
+{"op":"set","field":"name|jobTitle|email|phone|whatsappPhone|address|age|maritalStatus|cnh|linkedin|summary","value":"..."}
   - maritalStatus: "Solteiro(a)", "Casado(a)", "Divorciado(a)" ou "Viúvo(a)"; cnh: "Não possuo", "A", "B", "A+B", "C", "D" ou "E"; age: só números.
-{"op":"style","template":"classic|modern|minimalist","color":"#RRGGBB"}  (os dois campos são opcionais)
+{"op":"style","template":"classic|modern|minimalist","color":"#RRGGBB","showQRCode":true,"showLinkedinQr":true}  (todos os campos são opcionais; showQRCode controla WhatsApp)
 {"op":"skills","add":["..."],"remove":["..."]}
 {"op":"language","language":"Inglês","level":"Básico|Avançado|Fluente"}  (com "remove":true para tirar)
   - level: só existem esses três níveis, não existe Intermediário. Se a pessoa pedir outro nível, diga quais são os três e pergunte qual combina mais, sem editar ainda.
 {"op":"course_add","name":"...","institution":"...","year":"2023"}
+{"op":"course_update","id":"<id existente>","changes":{"name":"...","institution":"...","completionDate":"2023"}}
+{"op":"remove","collection":"experiences|education|courses","id":"<id existente>"}
+{"op":"photo_remove"}
+{"op":"qr_link","platform":"<id da plataforma>","url":"<usuário ou URL fornecido pela pessoa>","id":"<opcional, para editar link existente>","remove":false}
+  - Plataformas: ${QR_PLATFORMS.map(p => p.id).join(', ')}. Para excluir, informe id, platform e remove:true. WhatsApp e LinkedIn usam os campos de contato e os controles de style, não qr_link. Nunca invente um usuário ou endereço. Sem dados, abra qr.
 {"op":"experience_update","id":"<id existente>","changes":{"jobTitle":"...","company":"...","location":"...","startDate":"...","endDate":"...","description":"..."}}
 {"op":"experience_add","fields":{"jobTitle":"...","company":"...","location":"...","startDate":"...","endDate":"...","description":"..."}}
 {"op":"education_update","id":"<id existente>","changes":{"degree":"...","institution":"...","startDate":"...","endDate":"..."}}
 {"op":"education_add","fields":{"degree":"...","institution":"...","startDate":"...","endDate":"..."}}
 
-Quando editar, diga em "reply" o que mudou, em poucas palavras.
+Quando editar, diga em "reply" apenas o que consta nas operações. O app confirma a execução. Para remover itens use IDs existentes; se houver ambiguidade, pergunte. Nunca inclua fatos não fornecidos.
 
 Abrir um card do app (campo opcional "open" no JSON):
-{"open": {"step": "exp|edu|courses|contact|address|age|marital|cnh|style|photo|langs|skills|summary|pay", "mode": "card|button", "label": "texto curto do botão", "new": true}}
+{"open": {"step": "start|ai|ctps|name|role|bin|exp|period|edu|courses|contact|address|age|marital|cnh|style|photo|langs|skills|summary|qr|pay|download", "mode": "card|button", "label": "texto curto do botão", "new": true}}
 - Cards: exp = experiências, edu = formação, courses = cursos, contact = telefone/e-mail/LinkedIn, address = endereço, age = idade, marital = estado civil, cnh = CNH, style = modelo e cor, photo = foto, langs = idiomas, skills = habilidades, summary = resumo, pay = pagar e baixar.
+- Outros cards: name = nome completo, role = cargo desejado, bin = já trabalhou, period = datas da experiência, qr = redes e QR Codes, ai = importar currículo, ctps = carteira digital, start = escolher como começar, download = arquivos já pagos. Não prometa download ou pagamento concluído: apenas abra o card.
 - "new": true só em exp ou edu, quando for para incluir um item novo.
 - mode "card": abre na hora. Use quando a pessoa pede claramente para preencher, adicionar ou trocar algo que ela mesma precisa digitar ou escolher e ela NÃO te deu os dados (ex.: "quero colocar uma experiência", "vou mudar minha foto", "quero baixar"). Na resposta, diga algo como "Abri aqui para você".
 - mode "button": botão para tocar. Use quando você sugere ou pergunta (ex.: "Quer me contar onde trabalhou?" com botão "Adicionar experiência"), ou depois de revisar e apontar o que falta (o botão leva ao item mais importante).
@@ -93,8 +104,8 @@ const toHistory = (raw: unknown): ChatTurn[] => (Array.isArray(raw) ? raw : [])
 
 /** O que o app está esperando em cada etapa da conversa inicial, para a IA puxar de volta. */
 const STEP_HINT: Record<string, string> = {
-  name: 'O app está esperando o NOME COMPLETO da pessoa. Não edite o nome a partir desta mensagem; responda e peça o nome completo.',
-  role: 'O app está esperando o CARGO que a pessoa busca. Não edite o cargo a partir desta mensagem; responda e pergunte o cargo.',
+  name: 'O app está esperando o NOME COMPLETO. Só altere o nome se ele estiver explicitamente informado na mensagem; conversa ou pergunta não é um nome. Para pedir preenchimento, abra name.',
+  role: 'O app está esperando o CARGO. Só altere o cargo se ele estiver explicitamente informado na mensagem; pedidos e perguntas não são cargos. Para pedir preenchimento, abra role.',
   start: 'O app está esperando a pessoa escolher como começar: do zero, importando um currículo ou pela Carteira de Trabalho Digital.',
 };
 
@@ -134,6 +145,16 @@ export function parseVelChatReply(raw: string): VelChatResult {
  * a última frase da resposta, se for pergunta, aponta o card certo como botão (nunca abre sozinho).
  */
 const OPEN_BY_TOPIC: Array<[RegExp, Record<string, unknown>]> = [
+  [/nome completo|seu nome/i, { step: 'name', label: 'Preencher nome' }],
+  [/cargo desejado|qual cargo|seu cargo/i, { step: 'role', label: 'Escolher cargo' }],
+  [/cor\b|cores|modelo|visual/i, { step: 'style', label: 'Mudar visual' }],
+  [/qr|redes sociais/i, { step: 'qr', label: 'Redes e QR Codes' }],
+  [/per[ií]odo|datas|quando.*trabalh/i, { step: 'period', label: 'Preencher período' }],
+  [/endere[cç]o|bairro|cidade/i, { step: 'address', label: 'Preencher endereço' }],
+  [/idade|quantos anos/i, { step: 'age', label: 'Preencher idade' }],
+  [/estado civil/i, { step: 'marital', label: 'Estado civil' }],
+  [/cnh|habilita[cç][aã]o/i, { step: 'cnh', label: 'Preencher CNH' }],
+  [/baixar|pagamento|pagar/i, { step: 'pay', label: 'Finalizar e baixar' }],
   [/trabalh|experi[eê]ncia|emprego|empresa/i, { step: 'exp', new: true, label: 'Adicionar experiência' }],
   [/estud|forma[cç][aã]o|escola|faculdade/i, { step: 'edu', label: 'Formação' }],
   [/curso/i, { step: 'courses', label: 'Adicionar curso' }],

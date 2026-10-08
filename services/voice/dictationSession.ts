@@ -47,6 +47,7 @@ export class DictationSession {
   private tentative = '';
   private ready = false;
   private stopping = false;
+  private cancelled = false;
   private stopped: Promise<void> | null = null;
   private inflight = new Set<Promise<void>>();
   private switching: Promise<void> | null = null;
@@ -69,9 +70,16 @@ export class DictationSession {
   }
 
   private emit() {
+    if (this.cancelled) return;
+    const phrases: string[] = [];
+    // Uma frase posterior não ultrapassa outra que ainda está sendo transcrita.
+    for (const slot of this.slots) {
+      if (slot.text) phrases.push(slot.text);
+      if (!slot.done) break;
+    }
     this.cb.onText({
-      phrases: this.slots.map((slot) => slot.text).filter(Boolean),
-      tentative: this.tentative,
+      phrases,
+      tentative: this.slots.every(slot => slot.done) ? this.tentative : '',
       pending: this.slots.filter((slot) => !slot.done).length,
     });
   }
@@ -127,12 +135,15 @@ export class DictationSession {
 
   /** Idempotente: duas frases falhando ao mesmo tempo trocam de backend uma única vez. */
   private switchToServer(notice: string): Promise<void> {
+    if (this.cancelled) return Promise.resolve();
     if (this.mode === 'server') return this.switching ?? Promise.resolve();
     this.mode = 'server';
     this.switching = (async () => {
       this.backend?.dispose();
       const backend = await this.makeBackend('server');
+      if (this.cancelled) { backend.dispose(); return; }
       await backend.prepare(() => undefined);
+      if (this.cancelled) { backend.dispose(); return; }
       this.backend = backend;
       this.cb.onMode('server');
       this.cb.onNotice(notice);
@@ -141,6 +152,7 @@ export class DictationSession {
   }
 
   private fail(error: unknown) {
+    if (this.cancelled) return;
     const message = error instanceof VoiceError ? error.userMessage : 'O ditado por voz falhou.';
     this.cleanup();
     this.cb.onError(message);
@@ -188,11 +200,14 @@ export class DictationSession {
     try {
       slot.text = cleanTranscript(await backend.final(audio));
     } catch (error) {
+      if (this.cancelled) return;
       if (spare) {
         try {
           await this.switchToServer('A voz local falhou; usando o servidor.');
+          if (this.cancelled) return;
           slot.text = cleanTranscript(await this.backend!.final(spare));
         } catch (fallbackError) {
+          if (this.cancelled) return;
           this.cb.onNotice(fallbackError instanceof VoiceError ? fallbackError.userMessage : 'Não consegui transcrever essa frase.');
         }
       } else {
@@ -217,7 +232,7 @@ export class DictationSession {
     this.partialBusy = true;
     this.lastPartialSeconds = this.segmenter.windowSeconds;
     const show = (text: string, final: boolean) => {
-      if (token !== this.partialToken) return;
+      if (this.cancelled || token !== this.partialToken) return;
       this.tentative = holdPartial(this.tentative, cleanTranscript(text), final);
       this.emit();
     };
@@ -237,6 +252,7 @@ export class DictationSession {
       const capture = this.capture;
       this.capture = null;
       await capture?.stop(); // libera o microfone antes de qualquer espera
+      if (this.cancelled) return;
       if (this.ready) {
         for (const event of this.segmenter.flush()) this.handle(event);
         this.state(this.inflight.size ? 'working' : 'idle');
@@ -245,8 +261,10 @@ export class DictationSession {
         await Promise.race([Promise.allSettled([...this.inflight]).then(() => undefined), timeout]);
         clearTimeout(timer);
       }
+      if (this.cancelled) return;
       this.tentative = '';
       this.emit();
+      this.cancelled = true; // ignora respostas que só chegaram depois do timeout de finalização
       this.cleanup();
       this.state('idle');
     })();
@@ -255,6 +273,8 @@ export class DictationSession {
 
   /** Interrompe sem esperar nada (a pessoa digitou, saiu da tela ou o app foi para segundo plano). */
   cancel() {
+    this.cancelled = true;
+    this.partialToken += 1;
     this.stopping = true;
     this.cleanup();
     this.state('idle');

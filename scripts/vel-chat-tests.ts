@@ -1,5 +1,6 @@
 import enhanceHandler from '../api/enhance-text.js';
-import { applyVelEdits, resumeForAssistant, sanitizeVelEdits } from '../shared/velChatEdits.js';
+import { applyVelEdits, resumeForAssistant, sanitizeVelEdits, sanitizeVelOpen, VEL_OPEN_STEPS } from '../shared/velChatEdits.js';
+import { normalizeVelSuggestions, resolveVelChatIntent, velReplyAfterExecution } from '../shared/velChatIntents.js';
 import { inferVelOpen, parseVelChatReply } from '../server/ai/velChat.js';
 import { looksLikeRole, nameFromAnswer, noDashes } from '../shared/velText.js';
 import type { ResumeData } from '../types.js';
@@ -83,10 +84,10 @@ test('idiomas: só Básico, Avançado e Fluente são níveis; intermediário é 
   const levels = ['básico', 'AVANÇADO', 'Fluente'];
   const kept = levels.map(level => (sanitizeVelEdits([{ op: 'language', language: 'Inglês', level }])[0] as { level?: string }).level);
   ok(kept.join('|') === 'Básico|Avançado|Fluente', `os três níveis deveriam passar normalizados: ${kept}`);
-  const [e] = sanitizeVelEdits([{ op: 'language', language: 'Inglês', level: 'intermediário' }]) as Array<{ op: string; level?: string }>;
-  ok(e?.op === 'language' && e.level === undefined, `"intermediário" não deveria virar nível: ${JSON.stringify(e)}`);
+  const edits = sanitizeVelEdits([{ op: 'language', language: 'Inglês', level: 'intermediário' }]);
+  ok(edits.length === 0, 'nível inválido deveria rejeitar a edição inteira');
   const { resume } = applyVelEdits(base(), sanitizeVelEdits([{ op: 'language', language: 'Inglês', level: 'intermediário' }]));
-  ok(resume.languages[0]?.proficiency !== 'Intermediário', 'o currículo recebeu um nível que não existe mais');
+  ok(resume.languages.length === 0, 'nível inválido não pode virar Básico silenciosamente');
 });
 
 test('aplicar: id inexistente não cria nem altera nada', () => {
@@ -180,7 +181,7 @@ test('endpoint vel_chat: resposta vazia no modo JSON tenta de novo em modo texto
 });
 
 test('nome: perguntas e cumprimentos nunca viram nome', () => {
-  for (const t of ['Tudo bem?', 'Tudo bem', 'tudo certo', 'Oi, tudo bem', 'bom dia', 'Como funciona?', 'Quero fazer meu currículo', 'não sei', 'Ana 123', 'pode me ajudar', 'ok obrigado', 'Ana', 'Boa tarde!']) {
+  for (const t of ['Tudo bem?', 'Tudo bem', 'tudo certo', 'Oi, tudo bem', 'bom dia', 'Como funciona?', 'Quero fazer meu currículo', 'não sei', 'Ana 123', 'pode me ajudar', 'ok obrigado', 'Ana', 'Boa tarde!', 'Adicionar inglês', 'Sugira habilidades', 'Abra foto']) {
     ok(nameFromAnswer(t) === null, `"${t}" foi aceito como nome`);
   }
 });
@@ -227,7 +228,7 @@ test('sem travessão: resposta, sugestões e textos editados pela IA saem limpos
 
 test('abrir card: etapa fora da lista é descartada, modo e label normalizados', () => {
   ok(parseVelChatReply(JSON.stringify({ reply: 'x', open: { step: 'pix', mode: 'card' } })).open === null, 'etapa pix (pagamento) passou');
-  ok(parseVelChatReply(JSON.stringify({ reply: 'x', open: { step: 'name', mode: 'card' } })).open === null, 'etapa de nome passou');
+  ok(parseVelChatReply(JSON.stringify({ reply: 'x', open: { step: 'name', mode: 'card' } })).open?.step === 'name', 'card de nome não abriu');
   const a = parseVelChatReply(JSON.stringify({ reply: 'x', open: { step: 'exp', mode: 'qualquer', new: true } })).open;
   ok(a?.mode === 'button' && a.label === 'Adicionar experiência' && a.new === true, `padrão errado: ${JSON.stringify(a)}`);
   const b = parseVelChatReply(JSON.stringify({ reply: 'x', open: { step: 'contact', mode: 'card', label: 'Colocar telefone — agora', new: true } })).open;
@@ -247,6 +248,141 @@ test('abrir card: pergunta sobre parte do currículo sem "open" ganha o botão c
   const c = ask('Abri aqui para você colocar seu telefone. É rapidinho.');
   ok(c?.step === 'contact' && c.mode === 'card', `"abri" sem open: ${JSON.stringify(c)}`);
   ok(ask('Pronto.', { open: 'skills' })?.step === 'skills', 'open como texto simples não aceito');
+});
+
+test('atalhos: cada seção abre o card certo sem depender da IA', () => {
+  const cases: Array<[string, string]> = [
+    ['Meu nome é', 'name'], ['Preencher nome', 'name'], ['Meu cargo é', 'role'], ['Escolher cargo', 'role'],
+    ['Adicionar experiência', 'exp'], ['Editar experiências', 'exp'], ['Preencher período', 'period'],
+    ['Adicionar formação', 'edu'], ['Adicionar curso', 'courses'], ['Editar contato', 'contact'],
+    ['Colocar telefone', 'contact'], ['Mudar WhatsApp', 'contact'], ['Editar e-mail', 'contact'], ['Preencher LinkedIn', 'contact'],
+    ['Preencher endereço', 'address'], ['Minha idade é', 'age'], ['Estado civil', 'marital'], ['Preencher CNH', 'cnh'],
+    ['Meu telefone é', 'contact'], ['Meu WhatsApp é', 'contact'], ['Meu endereço é', 'address'], ['Meu estado civil é', 'marital'],
+    ['Mude a cor', 'style'], ['Trocar modelo', 'style'], ['Mudar visual', 'style'], ['Escolher foto', 'photo'], ['Enviar foto', 'photo'],
+    ['Adicionar idioma', 'langs'], ['Escolher habilidades', 'skills'], ['Editar resumo', 'summary'],
+    ['Redes e QR Codes', 'qr'], ['Adicionar redes', 'qr'], ['Baixar currículo', 'pay'],
+    ['Importar currículo', 'ai'], ['Enviar carteira de trabalho', 'ctps'], ['Começar do zero', 'start'], ['Primeiro emprego', 'bin'],
+  ];
+  for (const [label, step] of cases) {
+    const intent = resolveVelChatIntent(label, base(), true);
+    ok(intent?.kind === 'open' && intent.open.step === step, `${label}: esperado ${step}, veio ${JSON.stringify(intent)}`);
+  }
+  for (const step of VEL_OPEN_STEPS) ok(sanitizeVelOpen({ step, mode: 'card' })?.step === step, `card ${step} não autorizado`);
+});
+
+test('atalhos não roubam dados completos, dúvidas ou pedidos de geração', () => {
+  for (const label of ['Meu nome é Ana Silva', 'Meu cargo é Recepcionista', 'Tenho 32 anos', 'Adicione inglês avançado', 'Adicione Excel da SENAC', 'Qual cor combina com meu currículo?', 'Escreva meu resumo', 'Sugira habilidades', 'Revise meu currículo', 'Não mude a cor para verde']) {
+    ok(resolveVelChatIntent(label, base(), true) === null, `conteúdo foi tratado como atalho: ${label}`);
+  }
+  const blank = base(); blank.summary = ''; blank.personalInfo.jobTitle = ''; blank.experiences = []; blank.education = [];
+  const summary = resolveVelChatIntent('Escreva meu resumo', blank, true);
+  ok(summary?.kind === 'open' && summary.open.step === 'summary', 'sem fatos deve abrir resumo');
+  for (const command of ['Mude a cor', 'Quero trocar minha foto', 'Quero adicionar uma nova experiência']) ok(resolveVelChatIntent(command, base())?.kind === 'open', `pedido sem dados não abriu card: ${command}`);
+  for (const command of ['Mude o currículo para verde', 'Quero adicionar inglês', 'Revise meu currículo']) ok(!looksLikeRole(command), `pedido virou cargo: ${command}`);
+});
+
+test('sugestões: frases incompletas viram ações claras, duplicatas e respostas vagas somem', () => {
+  const labels = normalizeVelSuggestions(['Meu nome é', 'Preencher nome', 'Sim', 'Meu cargo é', 'Escolher cargo', 'Mude a cor', 'Mais'], base());
+  ok(labels.join('|') === 'Preencher nome|Escolher cargo|Mudar visual', `atalhos errados: ${labels}`);
+  for (const label of labels) ok(resolveVelChatIntent(label, base(), true)?.kind === 'open', `rótulo normalizado não funciona: ${label}`);
+});
+
+test('cor e modelo: comandos aplicam valores exatos antes de confirmar', () => {
+  const cases: Array<[string, string]> = [
+    ['Mude a cor para verde', '#065f46'], ['Quero trocar a cor do currículo para vermelho', '#dc2626'],
+    ['Mude o currículo para verde', '#065f46'], ['Deixe meu currículo na cor roxo', '#7c3aed'],
+    ['Trocar a cor para #ABCDEF', '#abcdef'], ['Mude a cor para azul escuro', '#002e9e'],
+  ];
+  for (const [message, color] of cases) {
+    const intent = resolveVelChatIntent(message, base());
+    ok(intent?.kind === 'edits', `sem edição: ${message}`);
+    if (intent?.kind !== 'edits') continue;
+    const applied = applyVelEdits(base(), intent.edits);
+    ok(applied.resume.style.color === color, `cor errada: ${message}`);
+    const reply = velReplyAfterExecution('Também alterei seu nome.', message, intent.edits, applied.changed, null);
+    ok(!reply.includes('nome'), `confirmou edição não aplicada: ${reply}`);
+  }
+  const template = resolveVelChatIntent('Trocar modelo para clássico', base());
+  ok(template?.kind === 'edits' && applyVelEdits(base(), template.edits).resume.style.template === 'template-classic', 'modelo não mudou');
+  for (const label of ['Verde', 'Azul escuro', 'Clássico', 'Minimalista']) ok(resolveVelChatIntent(label, base(), true)?.kind === 'edits', `opção de visual sem ação: ${label}`);
+});
+
+test('confirmação: recusa sucesso sem edição, JSON quebrado, alvo inexistente e operação descartada', () => {
+  for (const reply of ['Troquei a cor para verde.', 'Seu currículo foi atualizado.', 'Pronto!', 'Feito, ajustei seu nome.', 'Abri o card de nome.']) {
+    const text = velReplyAfterExecution(reply, 'Mude a cor para verde', [], [], null);
+    ok(text.startsWith('Não apliquei'), `falsa confirmação: ${text}`);
+  }
+  const parsed = parseVelChatReply('Mudei a cor! {json quebrado');
+  ok(velReplyAfterExecution(parsed.reply, 'Mude a cor', parsed.edits, [], null).startsWith('Não apliquei'), 'JSON quebrado confirmou edição');
+  const same = applyVelEdits(base(), [{ op: 'set', field: 'name', value: 'Ana Silva' }, { op: 'style', color: '#002e9e' }, { op: 'skills', add: ['Atendimento'], remove: [] }]);
+  ok(same.changed.length === 0, `dados iguais contaram como mudança: ${same.changed}`);
+  const missing = applyVelEdits(base(), [{ op: 'experience_update', id: 'ausente', changes: { company: 'Outra' } }]);
+  ok(velReplyAfterExecution('Alterei a empresa.', 'Mude a empresa', [{ op: 'experience_update', id: 'ausente', changes: { company: 'Outra' } }], missing.changed, null).startsWith('Não houve'), 'ID ausente confirmou sucesso');
+  ok(velReplyAfterExecution('Qual empresa você quer colocar?', 'Mude a empresa', [], [], null).includes('?'), 'pergunta legítima bloqueada');
+  ok(velReplyAfterExecution('Vamos escolher.', 'Mude a cor', [], [], { step: 'style', mode: 'card', label: 'Mudar visual' }).includes('card'), 'card não informado');
+});
+
+test('edições sem efeito não contam: idioma, curso, IDs inexistentes e remoções', () => {
+  const r = base(); r.languages = [{ id: 'l1', language: 'Inglês', proficiency: 'Básico' }]; r.courses = [{ id: 'c1', name: 'Excel', institution: '', completionDate: '' }];
+  const edits = sanitizeVelEdits([
+    { op: 'language', language: 'Inglês', level: 'Básico' }, { op: 'language', language: 'Francês', remove: true },
+    { op: 'course_add', name: 'Excel' }, { op: 'course_update', id: 'ausente', changes: { name: 'Nada' } },
+    { op: 'education_update', id: 'ausente', changes: { degree: 'Nada' } }, { op: 'remove', collection: 'experiences', id: 'ausente' },
+  ]);
+  ok(applyVelEdits(r, edits).changed.length === 0, 'operações ignoradas contaram como mudança');
+});
+
+test('curso, remoção, WhatsApp e controles de QR têm operações válidas', () => {
+  const r = base(); r.courses = [{ id: 'c1', name: 'Excel', institution: '', completionDate: '' }]; r.style.showQRCode = false;
+  const applied = applyVelEdits(r, sanitizeVelEdits([
+    { op: 'course_update', id: 'c1', changes: { institution: 'SENAC', completionDate: '2024' } },
+    { op: 'remove', collection: 'education', id: 'd1' }, { op: 'photo_remove' },
+    { op: 'set', field: 'whatsappPhone', value: '(11) 9 0000-0000' }, { op: 'style', showLinkedinQr: false },
+  ]));
+  ok(applied.resume.courses[0].institution === 'SENAC' && applied.resume.courses[0].completionDate === '2024', 'curso não editado');
+  ok(applied.resume.education.length === 0 && !applied.resume.personalInfo.profilePicture, 'remoção não aplicada');
+  ok(applied.resume.style.showQRCode && applied.resume.style.showLinkedinQr === false, 'QR não atualizado');
+  ok(r.education.length === 1 && r.style.showQRCode === false, 'original mutado');
+  ok(sanitizeVelEdits([{ op: 'remove', collection: 'style', id: 'x' }, { op: 'style', template: 'toString' }]).length === 0, 'operação insegura aceita');
+});
+
+test('QR, foto, navegação e desfazer são ações reais', () => {
+  const r = base();
+  const qr = resolveVelChatIntent('Desative o QR Code do WhatsApp', r);
+  ok(qr?.kind === 'edits' && applyVelEdits(r, qr.edits).resume.style.showQRCode === false, 'QR não desativou');
+  r.personalInfo.phone = '';
+  const missing = resolveVelChatIntent('Ative o QR do WhatsApp', r);
+  ok(missing?.kind === 'open' && missing.open.step === 'contact', 'sem telefone deveria abrir contato');
+  ok(resolveVelChatIntent('Remova minha foto', r)?.kind === 'edits', 'remover foto não identificado');
+  ok(resolveVelChatIntent('Ver currículo', r)?.kind === 'view', 'ver currículo sem ação');
+  ok(resolveVelChatIntent('Desfazer', r)?.kind === 'undo', 'desfazer sem ação');
+  ok(resolveVelChatIntent('Ver etapas', r)?.kind === 'steps', 'etapas sem ação');
+  ok(resolveVelChatIntent('Próxima etapa', r)?.kind === 'next', 'próxima sem ação');
+});
+
+test('QR extra: criar, editar e remover por ID preserva o contrato do currículo', () => {
+  const r = base();
+  const added = applyVelEdits(r, sanitizeVelEdits([{ op: 'qr_link', platform: 'telegram', url: '@ana' }]));
+  const link = added.resume.qrLinks?.[0];
+  ok(link?.url === 'https://t.me/ana' && added.changed.includes('QR Codes'), 'QR não foi criado com URL normalizada');
+  const edited = applyVelEdits(added.resume, sanitizeVelEdits([{ op: 'qr_link', platform: 'telegram', id: link!.id, url: '@ana_nova' }]));
+  ok(edited.resume.qrLinks?.[0].url === 'https://t.me/ana_nova', 'QR não editado');
+  const removed = applyVelEdits(edited.resume, sanitizeVelEdits([{ op: 'qr_link', platform: 'telegram', id: link!.id, remove: true }]));
+  ok(!('qrLinks' in removed.resume), 'última remoção deixou qrLinks vazio e alteraria a assinatura de currículo pago');
+  const missing = applyVelEdits(r, sanitizeVelEdits([{ op: 'qr_link', platform: 'telegram', id: 'ausente', url: '@ana' }]));
+  ok(missing.changed.length === 0 && !missing.resume.qrLinks, 'ID inexistente criou QR');
+  for (const url of ['javascript:alert(1)', 'data:text/html,test']) ok(sanitizeVelEdits([{ op: 'qr_link', platform: 'site', url }]).length === 0, 'URL insegura aceita');
+});
+
+test('limites e operações sem alvo não podem confirmar sucesso', () => {
+  const r = base(); r.experiences = Array.from({ length: 10 }, (_, i) => ({ ...r.experiences[0], id: `exp-${i}` }));
+  const full = applyVelEdits(r, [{ op: 'experience_add', fields: { company: 'Nova', jobTitle: 'Cargo' } }]);
+  ok(full.resume.experiences.length === 10 && full.changed.length === 0, 'limite de experiências ignorado');
+  r.personalInfo.phone = ''; r.style.showQRCode = false;
+  const qr = applyVelEdits(r, [{ op: 'style', showQRCode: true }]);
+  ok(!qr.resume.style.showQRCode && qr.changed.length === 0, 'QR inexistente foi confirmado como ativo');
+  const suggestions = normalizeVelSuggestions(['Meu', 'Mais', 'Algo', 'Sim', 'Meu nome é', 'Como funciona?'], r);
+  ok(suggestions.join('|') === 'Preencher nome|Como funciona?', `sugestão sem ação sobreviveu: ${suggestions}`);
 });
 
 let failed = 0;

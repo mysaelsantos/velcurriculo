@@ -2,6 +2,14 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Cursor compartilhado por campos de texto, cards e modais de todas as telas. */
+input, textarea, [contenteditable="true"] { caret-color: #8a94a6; }
+.app-text-caret { display: none; position: fixed; z-index: 2147483647; width: 2.5px; border-radius: 999px; background: #8a94a6; pointer-events: none; }
+.app-text-caret[data-visible="true"] { display: block; animation: app-caret-blink 1.1s steps(1, end) infinite; }
+@keyframes app-caret-blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .app-text-caret { animation: none !important; } }
+@media (forced-colors: active) { input, textarea, [contenteditable="true"] { caret-color: auto !important; } .app-text-caret { display: none !important; } }
+
 @layer base {
   html {
     font-family: 'Poppins', Inter, system-ui, sans-serif;

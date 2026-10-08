@@ -12,6 +12,7 @@ import type { PageHit } from '../../services/canvaHitTest';
 import { A4_WIDTH_PX } from '../../shared/a4';
 import { FORM_STEPS, type ChatAction, type ChatMessage } from './velModel';
 import { resolveEditTarget } from './velEditTarget';
+import { afterPanelLayout, panelScrollBehavior } from './velPanelMotion';
 
 /**
  * Interface Vel — fluxo "Híbrido" do Claude Design ligado ao app real.
@@ -63,16 +64,17 @@ const PLACEHOLDERS_P1_NAME = ['Responda aqui', 'Pergunte algo', 'Digite seu nome
 const PLACEHOLDERS_P1 = ['Escolha uma opção abaixo', 'Pergunte algo'];
 const PLACEHOLDERS_P2 = ['Peça um ajuste', 'Mude a cor', 'Melhore meu resumo', 'Sugira habilidades', 'Arraste para cima'];
 
-function useRotatingPlaceholder(list: string[]) {
+function useRotatingPlaceholder(list: string[], paused: boolean) {
   const [tick, setTick] = useState({ c: 0, out: false });
   useEffect(() => {
+    if (paused) return;
     const t = window.setInterval(() => {
       const n = Date.now();
       const c = Math.floor(n / 6000), out = n % 6000 >= 5000;
       setTick(prev => (prev.c === c && prev.out === out ? prev : { c, out }));
     }, 200);
     return () => clearInterval(t);
-  }, []);
+  }, [paused]);
   return { text: list[tick.c % list.length], visible: !tick.out };
 }
 
@@ -324,6 +326,7 @@ function VelScreen() {
   const chatRef = useRef<HTMLDivElement>(null);
   const cvRef = useRef<HTMLDivElement>(null);
   const modalRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   const [drawer, setDrawer] = useState(false);
@@ -334,6 +337,8 @@ function VelScreen() {
   const [drag, setDrag] = useState<{ on: boolean; dy: number }>({ on: false, dy: 0 });
   const dragRef = useRef<{ y0: number; moved: boolean }>({ y0: 0, moved: false });
   const [input, setInput] = useState('');
+  const [inputFocused, setInputFocused] = useState(false);
+  const [voiceActive, setVoiceActive] = useState(false);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const [barH, setBarH] = useState(BAR_MIN);
   // Campo de texto que cresce enquanto a pessoa digita; o painel recolhido cresce junto.
@@ -347,6 +352,8 @@ function VelScreen() {
     setBarH(Math.max(BAR_MIN, next + 14));
   }, [input]);
   const barGesture = useRef<{ x: number; y: number; id: number } | null>(null);
+  const mode = flow.list || meta.auto ? 'hidden' : meta.ok ? 'ready' : meta.sec ? 'sec' : 'hidden';
+  const ctaVisible = mode !== 'hidden';
 
   useEffect(() => { void trackVisitor(); }, []);
 
@@ -356,21 +363,48 @@ function VelScreen() {
   const keyboardOpen = viewport.height < window.innerHeight - 120;
   useLockPageScroll();
 
-  // Ao focar um campo do painel, espera o teclado terminar de abrir (a área visível encolhe
-  // e o painel junto) e traz o campo para dentro da parte visível da rolagem do painel.
+  // Foco/teclado: rola só o conteúdo do painel, depois de a geometria se acomodar.
+  // Uma troca de card, perda de foco ou gesto manual cancela o pedido anterior.
   useEffect(() => {
     const body = bodyRef.current;
-    if (!body) return;
+    if (!body || !flow.open || drag.on) return;
     let timer = 0;
+    let cancelLayout = () => {};
+    const cancel = () => { clearTimeout(timer); cancelLayout(); };
+    const reveal = (el: HTMLElement) => {
+      cancel();
+      timer = window.setTimeout(() => {
+        cancelLayout = afterPanelLayout(panelRef.current, () => {
+          if (!el.isConnected || !body.contains(el) || document.activeElement !== el) return;
+          const box = body.getBoundingClientRect();
+          const field = el.getBoundingClientRect();
+          const top = box.top + 8;
+          const bottom = box.bottom - (ctaVisible ? CTA_SPACE : 18);
+          const delta = field.height > bottom - top || field.top < top
+            ? field.top - top : field.bottom > bottom ? field.bottom - bottom : 0;
+          if (Math.abs(delta) > 2) body.scrollTo({ top: body.scrollTop + delta, behavior: panelScrollBehavior() });
+        });
+      }, 350);
+    };
     const onFocus = (e: FocusEvent) => {
       const el = e.target as HTMLElement | null;
       if (!el?.matches?.('input, textarea, select')) return;
-      clearTimeout(timer);
-      timer = window.setTimeout(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 350);
+      reveal(el);
     };
     body.addEventListener('focusin', onFocus);
-    return () => { clearTimeout(timer); body.removeEventListener('focusin', onFocus); };
-  }, []);
+    body.addEventListener('focusout', cancel);
+    body.addEventListener('pointerdown', cancel);
+    body.addEventListener('wheel', cancel, { passive: true });
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && body.contains(active) && active.matches('input, textarea, select')) reveal(active);
+    return () => {
+      cancel();
+      body.removeEventListener('focusin', onFocus);
+      body.removeEventListener('focusout', cancel);
+      body.removeEventListener('pointerdown', cancel);
+      body.removeEventListener('wheel', cancel);
+    };
+  }, [flow.step, flow.list, flow.open, v.terms, v.cardNonce, v.qrEditor.view, v.picker, v.cropping, viewport.height, ctaVisible, drag.on]);
 
   // Barra de status do celular (meta theme-color) acompanha o fundo da tela, como o App
   // clássico faz com o próprio cromo — branco na conversa, cinza claro na fase do currículo.
@@ -382,47 +416,54 @@ function VelScreen() {
     document.documentElement.style.setProperty('background-color', chromeColor);
   }, [chromeColor]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = rootRef.current, modal = modalRef.current;
-    if (!root || !modal || !window.ResizeObserver) return;
-    const ro = new ResizeObserver(() => {
+    if (!root || !modal) return;
+    const measure = () => {
       setRootH(root.offsetHeight || 760);
       setRootW(root.offsetWidth || 390);
-      if (modal.offsetHeight) setModalH(modal.offsetHeight);
+      // Mede o conteúdo + reserva FINAL do botão. O padding animado não deve
+      // realimentar a transição de altura a cada frame.
+      const content = modal.firstElementChild as HTMLElement | null;
+      if (content) setModalH(content.offsetHeight + 2 + (ctaVisible ? CTA_SPACE : 18));
       // Recuo do topo (entalhe, barra de status) já em px: o painel não pode subir por baixo dele.
       const header = headerRef.current;
       if (header) setSafeTop(parseFloat(getComputedStyle(header).paddingTop) || 0);
-    });
+    };
+    measure();
+    if (!window.ResizeObserver) return;
+    const ro = new ResizeObserver(measure);
     ro.observe(root);
-    // border-box: o espaço reservado ao botão é padding, e a caixa de conteúdo não muda quando
-    // ele aparece — sem isto a medida ficava velha e a rolagem não ligava.
-    ro.observe(modal, { box: 'border-box' });
+    // content-box ignora a animação do padding, mas acompanha expansões e conteúdo assíncrono.
+    ro.observe(modal);
     return () => ro.disconnect();
-  }, []);
+  }, [ctaVisible, flow.step, flow.list, v.terms, v.cardNonce]);
 
   // Volta ao topo da folha a cada troca de etapa.
-  useEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0; }, [flow.step, flow.list, flow.open, v.terms, v.cardNonce]);
+  useLayoutEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0; }, [flow.step, flow.list, flow.open, v.terms, v.cardNonce]);
 
   // O foco vindo de um toque na prévia (item a expandir, QR) é lido na montagem do card; depois
   // disso não pode sobrar, ou reabriria o mesmo item em navegações que não vieram da prévia.
   useEffect(() => { if (v.focus) v.clearFocus(); }, [v.focus]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Conversa sempre rola para a última mensagem.
+  // Um único pedido por mudança; mede o destino quando o painel acaba de se acomodar.
   useEffect(() => {
-    if (flow.view !== 'chat') return;
-    const go = () => chatRef.current?.scrollTo({ top: chatRef.current.scrollHeight, behavior: 'smooth' });
-    go();
-    const t = setTimeout(go, 520);
-    return () => clearTimeout(t);
-  }, [flow.view, flow.msgs.length, v.typing, flow.open, modalH]);
+    const chat = chatRef.current;
+    if (flow.view !== 'chat' || !chat || drag.on) return;
+    const cancel = afterPanelLayout(panelRef.current, () => {
+      const top = Math.max(0, chat.scrollHeight - chat.clientHeight);
+      if (Math.abs(top - chat.scrollTop) > 2) chat.scrollTo({ top, behavior: panelScrollBehavior() });
+    });
+    chat.addEventListener('pointerdown', cancel);
+    chat.addEventListener('wheel', cancel, { passive: true });
+    return () => { cancel(); chat.removeEventListener('pointerdown', cancel); chat.removeEventListener('wheel', cancel); };
+  }, [flow.view, flow.msgs.length, v.typing, flow.open, modalH, drag.on]);
 
   // Entrar na etapa Período sempre começa pelo mês de início.
   useEffect(() => { if (flow.step === 'period') v.setPeriodTab('start'); }, [flow.step]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const p2 = flow.phase === 2;
   const desktop = rootW >= 768;
-  const mode = flow.list || meta.auto ? 'hidden' : meta.ok ? 'ready' : meta.sec ? 'sec' : 'hidden';
-  const ctaVisible = mode !== 'hidden';
   /*
    * Teto do painel. Com o teclado fechado = a tela disponível, deixando o cabeçalho (e, na fase
    * do currículo, o seletor Currículo/Conversa) à vista. O protótipo travava em 500px: em
@@ -450,7 +491,8 @@ function VelScreen() {
   const headerBlurH = p2 ? 100 : 64;
   const rgb = p2 ? '238,240,244' : '255,255,255';
   const doneN = v.order.filter(k => flow.done.includes(k)).length;
-  const ph = useRotatingPlaceholder(p2 ? PLACEHOLDERS_P2 : flow.step === 'name' ? PLACEHOLDERS_P1_NAME : PLACEHOLDERS_P1);
+  const hidePlaceholder = inputFocused || voiceActive || input.length > 0;
+  const ph = useRotatingPlaceholder(p2 ? PLACEHOLDERS_P2 : flow.step === 'name' ? PLACEHOLDERS_P1_NAME : PLACEHOLDERS_P1, hidePlaceholder);
   const showToast = !!v.toast && flow.view === 'cv' && !flow.open;
   const blocked = v.typing || (flow.step === 'pix' && v.pixState === 'checking');
 
@@ -459,7 +501,7 @@ function VelScreen() {
    * parte da folha; o efeito abaixo rola a prévia para a parte tocada não ficar atrás dele.
    * Vale só por um instante: o painel termina de crescer em ~0,6 s, e depois a rolagem é da pessoa.
    */
-  const revealRef = useRef<{ top: number; bottom: number; until: number } | null>(null);
+  const revealRef = useRef<{ top: number; bottom: number; until: number; step: string } | null>(null);
   // Cada toque reavalia a rolagem, mesmo quando o card já estava aberto e a altura do painel não muda.
   const [revealTap, setRevealTap] = useState(0);
 
@@ -475,7 +517,7 @@ function VelScreen() {
       const box = page.getBoundingClientRect();
       const origin = box.top - cv.getBoundingClientRect().top + cv.scrollTop;
       const scale = box.width / A4_WIDTH_PX;
-      revealRef.current = { top: origin + hit.rect.top * scale, bottom: origin + hit.rect.bottom * scale, until: Date.now() + 1200 };
+      revealRef.current = { top: origin + hit.rect.top * scale, bottom: origin + hit.rect.bottom * scale, until: Date.now() + 1600, step: target.step };
       setRevealTap(n => n + 1);
     }
     v.openCard(target);
@@ -485,19 +527,31 @@ function VelScreen() {
   useEffect(() => {
     const reveal = revealRef.current;
     const cv = cvRef.current;
-    if (!reveal || !cv || !flow.open || Date.now() > reveal.until) return;
-    const visibleTop = headerBlurH + 8;
-    const visibleBottom = rootH - h - 30;
-    const room = visibleBottom - visibleTop;
-    if (room < 24) return; // o card cobre quase tudo: não há onde mostrar
-    const top = reveal.top - cv.scrollTop;
-    const bottom = reveal.bottom - cv.scrollTop;
-    if (top >= visibleTop && bottom <= visibleBottom) return; // já está à vista
-    // Cabe inteira: encosta no lado de onde ela veio. Maior que o espaço: mostra o começo.
-    const wanted = reveal.bottom - reveal.top <= room && bottom > visibleBottom ? reveal.bottom - visibleBottom : reveal.top - visibleTop;
-    const next = Math.max(0, Math.min(cv.scrollHeight - cv.clientHeight, wanted));
-    if (Math.abs(next - cv.scrollTop) > 2) cv.scrollTo({ top: next, behavior: 'smooth' });
-  }, [h, rootH, headerBlurH, flow.open, v.cardNonce, revealTap]);
+    if (!reveal || !cv) return;
+    if (!flow.open || flow.list || flow.view !== 'cv' || flow.step !== reveal.step || Date.now() > reveal.until) {
+      revealRef.current = null;
+      return;
+    }
+    const cancelLayout = afterPanelLayout(panelRef.current, () => {
+      if (revealRef.current !== reveal || Date.now() > reveal.until) return;
+      revealRef.current = null;
+      const visibleTop = headerBlurH + 8;
+      const visibleBottom = rootH - h - 30;
+      const room = visibleBottom - visibleTop;
+      if (room < 24) return; // o card cobre quase tudo: não há onde mostrar
+      const top = reveal.top - cv.scrollTop;
+      const bottom = reveal.bottom - cv.scrollTop;
+      if (top >= visibleTop && bottom <= visibleBottom) return; // já está à vista
+      // Cabe inteira: encosta no lado de onde ela veio. Maior que o espaço: mostra o começo.
+      const wanted = reveal.bottom - reveal.top <= room && bottom > visibleBottom ? reveal.bottom - visibleBottom : reveal.top - visibleTop;
+      const next = Math.max(0, Math.min(cv.scrollHeight - cv.clientHeight, wanted));
+      if (Math.abs(next - cv.scrollTop) > 2) cv.scrollTo({ top: next, behavior: panelScrollBehavior() });
+    });
+    const cancel = () => { cancelLayout(); revealRef.current = null; };
+    cv.addEventListener('pointerdown', cancel);
+    cv.addEventListener('wheel', cancel, { passive: true });
+    return () => { cancelLayout(); cv.removeEventListener('pointerdown', cancel); cv.removeEventListener('wheel', cancel); };
+  }, [h, rootH, headerBlurH, flow.open, flow.list, flow.step, flow.view, v.cardNonce, revealTap]);
 
   const send = () => {
     const t = input.trim();
@@ -544,6 +598,12 @@ function VelScreen() {
   const onBarPointerUp = () => {
     barGesture.current = null;
     if (drag.on) onDragEnd();
+  };
+
+  // Um gesto interrompido pelo navegador não equivale a soltar nem a tocar na alça.
+  const onDragCancel = () => {
+    barGesture.current = null;
+    setDrag({ on: false, dy: 0 });
   };
 
   const onDragEnd = () => {
@@ -624,7 +684,7 @@ function VelScreen() {
                   {m.role === 'asst' && !!m.suggestions?.length && i === flow.msgs.length - 1 && !v.typing && (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                       {m.suggestions.map((s, k) => (
-                        <button key={s} onClick={() => void v.handleText(s)} className="vel-hover-gray vel-press" style={{ height: 36, border: 'none', borderRadius: 999, background: p2 ? '#fff' : '#f2f4f7', color: '#0f1729', padding: '0 14px', fontSize: 13, fontWeight: 500, cursor: 'pointer', animation: `vpop .45s ${k * 0.06}s cubic-bezier(.34,1.56,.64,1) both` }}>{s}</button>
+                        <button key={s} onClick={() => void v.handleText(s, true)} className="vel-hover-gray vel-press" style={{ height: 36, border: 'none', borderRadius: 999, background: p2 ? '#fff' : '#f2f4f7', color: '#0f1729', padding: '0 14px', fontSize: 13, fontWeight: 500, cursor: 'pointer', animation: `vpop .45s ${k * 0.06}s cubic-bezier(.34,1.56,.64,1) both` }}>{s}</button>
                       ))}
                     </div>
                   )}
@@ -692,8 +752,8 @@ function VelScreen() {
               (2rem), entrando em degradê por baixo da faixa — o efeito do topo não muda.
             */}
             <div aria-hidden="true" style={{ position: 'absolute', left: -12, right: -12, top: BLUR_UNDER - BLUR_BLEND, bottom: -60, zIndex: 0, pointerEvents: 'none', opacity: v.intro ? 0 : p, transition: drag.on ? 'none' : `opacity .5s ${ease}`, backdropFilter: 'blur(2rem)', WebkitBackdropFilter: 'blur(2rem)', WebkitMaskImage: `linear-gradient(to bottom, transparent 0, #000 ${BLUR_BLEND}px)`, maskImage: `linear-gradient(to bottom, transparent 0, #000 ${BLUR_BLEND}px)` }} />
-            <div style={{ position: 'relative', zIndex: 1, background: '#fff', borderRadius: 28, boxShadow: '0 0 0 1px #e6e9ee,0 10px 30px rgba(15,23,41,.10)', overflow: 'hidden', height: h, transition: drag.on ? 'none' : `height .5s ${ease}` }}>
-              <div onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragEnd} style={{ height: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', touchAction: 'none', userSelect: 'none', cursor: 'grab' }}>
+            <div ref={panelRef} style={{ position: 'relative', zIndex: 1, background: '#fff', borderRadius: 28, boxShadow: '0 0 0 1px #e6e9ee,0 10px 30px rgba(15,23,41,.10)', overflow: 'hidden', height: h, transition: drag.on ? 'none' : `height .5s ${ease}` }}>
+              <div onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragCancel} style={{ height: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', touchAction: 'none', userSelect: 'none', cursor: 'grab' }}>
                 <div style={{ width: 36, height: 4, borderRadius: 2, background: drag.on ? '#aab3c2' : '#d5dae2', transition: 'background .2s' }} />
               </div>
               <div style={{ position: 'relative' }}>
@@ -712,7 +772,7 @@ function VelScreen() {
 
                 <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: '0 18px 18px', zIndex: 3, opacity: ctaVisible ? Math.min(1, p * 1.4) : 0, transform: ctaVisible ? 'none' : 'translateY(14px)', pointerEvents: ctaVisible && flow.open ? 'auto' : 'none', transition: drag.on ? 'none' : `opacity .3s ease, transform .45s ${ease}` }}>
                   <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, top: -28, bottom: 0, zIndex: -1, pointerEvents: 'none', ...scrim('255,255,255', 'bottom') }} />
-                  <button onClick={ctaGo} className="vel-press-sm" style={{ position: 'relative', width: '100%', height: 50, border: 'none', borderRadius: 999, background: ctaBg, cursor: 'pointer', overflow: 'hidden', transition: 'background .4s ease' }}>
+                  <button onClick={ctaGo} disabled={meta.disabled} className="vel-press-sm" style={{ position: 'relative', width: '100%', height: 50, border: 'none', borderRadius: 999, background: ctaBg, cursor: meta.disabled ? 'default' : 'pointer', overflow: 'hidden', transition: 'background .4s ease' }}>
                     <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14.5, fontWeight: 500, color: '#0f1729', opacity: mode === 'ready' ? 0 : 1, transform: mode === 'ready' ? 'translateY(-16px)' : 'none', transition: `opacity .3s, transform .45s ${ease}` }}>{meta.sec || ''}</span>
                     <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: 15, fontWeight: 500, color: '#fff', opacity: mode === 'ready' ? 1 : 0, transform: mode === 'ready' ? 'none' : 'translateY(16px)', transition: `opacity .3s, transform .45s ${ease}` }}>
                       {ctaLabel}
@@ -722,7 +782,7 @@ function VelScreen() {
                 </div>
 
                 {/* Barra recolhida: etapas + mensagem */}
-                <div onPointerDown={onBarPointerDown} onPointerMove={onBarPointerMove} onPointerUp={onBarPointerUp} onPointerCancel={onBarPointerUp} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: barH, boxSizing: 'border-box', display: 'flex', alignItems: 'flex-end', gap: 6, padding: '0 6px 8px', touchAction: 'none', opacity: Math.max(0, 1 - p * 2.5), pointerEvents: flow.open ? 'none' : 'auto', transition: drag.on ? 'none' : 'opacity .35s ease' }}>
+                <div onPointerDown={onBarPointerDown} onPointerMove={onBarPointerMove} onPointerUp={onBarPointerUp} onPointerCancel={onDragCancel} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: barH, boxSizing: 'border-box', display: 'flex', alignItems: 'flex-end', gap: 6, padding: '0 6px 8px', touchAction: 'none', opacity: Math.max(0, 1 - p * 2.5), pointerEvents: flow.open ? 'none' : 'auto', transition: drag.on ? 'none' : 'opacity .35s ease' }}>
                   <button aria-label="Etapas" onClick={() => v.setFlow(f => ({ ...f, open: true, list: true, edit: false }))} className="vel-hover-gray" style={{ position: 'relative', width: 40, height: 40, flex: 'none', border: 'none', background: 'transparent', borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <svg width="36" height="36" viewBox="0 0 36 36" style={{ position: 'absolute', inset: 2, transform: 'rotate(-90deg)' }}>
                       <circle cx="18" cy="18" r="16" fill="none" stroke="#e6e9ee" strokeWidth="2.5" />
@@ -732,10 +792,10 @@ function VelScreen() {
                   </button>
                   <div style={{ position: 'relative', flex: 1, minWidth: 0, display: 'flex' }}>
                     {/* Cresce com o texto (até ~5 linhas). Enter envia; Shift+Enter quebra a linha. */}
-                    <textarea ref={textRef} rows={1} value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} aria-label={ph.text} style={{ flex: 1, minWidth: 0, height: 42, border: 'none', outline: 'none', resize: 'none', fontSize: 16, lineHeight: '22px', padding: '10px 2px', background: 'transparent', color: '#0f1729', position: 'relative', zIndex: 1, boxSizing: 'border-box', display: 'block', overflowY: 'hidden', fontFamily: 'inherit' }} />
-                    <span aria-hidden="true" style={{ position: 'absolute', left: 2, right: 0, top: 10, lineHeight: '22px', fontSize: 15, color: '#8a94a6', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', pointerEvents: 'none', opacity: input ? 0 : ph.visible ? 1 : 0, transform: `translateY(${ph.visible ? 0 : -6}px)`, transition: 'opacity 1s ease, transform 1s cubic-bezier(.4,0,.2,1)' }}>{ph.text}</span>
+                    <textarea ref={textRef} className="vel-message-input" rows={1} value={input} onFocus={() => setInputFocused(true)} onBlur={() => setInputFocused(false)} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} aria-label="Mensagem para a Vel" style={{ flex: 1, minWidth: 0, height: 42, border: 'none', outline: 'none', resize: 'none', fontSize: 16, lineHeight: '22px', padding: '10px 2px', background: 'transparent', color: '#0f1729', position: 'relative', zIndex: 1, boxSizing: 'border-box', display: 'block', overflowY: 'hidden', fontFamily: 'inherit' }} />
+                    {!hidePlaceholder && <span aria-hidden="true" style={{ position: 'absolute', left: 2, right: 0, top: 10, lineHeight: '22px', fontSize: 15, color: '#8a94a6', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', pointerEvents: 'none', opacity: ph.visible ? 1 : 0, transform: `translateY(${ph.visible ? 0 : -6}px)`, transition: 'opacity 1s ease, transform 1s cubic-bezier(.4,0,.2,1)' }}>{ph.text}</span>}
                   </div>
-                  <VoiceInput value={input} onChange={setInput} textareaRef={textRef} label="Ditar mensagem" />
+                  <VoiceInput value={input} onChange={setInput} textareaRef={textRef} label="Ditar mensagem" onActiveChange={setVoiceActive} />
                   <button aria-label="Enviar" onClick={send} className="vel-press" style={{ width: 40, height: 40, flex: 'none', border: 'none', background: input.trim() ? BLUE : '#c9d0da', borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'background .2s' }}>
                     <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 14V4M4.5 8.5L9 4l4.5 4.5" /></svg>
                   </button>

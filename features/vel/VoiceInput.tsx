@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useVoiceDictation } from '../../hooks/useVoiceDictation';
 
@@ -10,7 +10,6 @@ import { useVoiceDictation } from '../../hooks/useVoiceDictation';
  * mudança. Aqui só o botão renderiza.
  */
 const BLUE = '#0056d6';
-const RED = '#e5484d';
 
 type Props = {
   value: string;
@@ -21,6 +20,8 @@ type Props = {
   style?: CSSProperties;
   /** Texto do aria-label, ex.: "Ditar mensagem". */
   label?: string;
+  /** Avisa só quando a sessão começa/termina, sem propagar atualizações do nível do microfone. */
+  onActiveChange?(active: boolean): void;
 };
 
 const MicIcon = () => (
@@ -31,19 +32,31 @@ const MicIcon = () => (
   </svg>
 );
 
-const Spinner = ({ color }: { color: string }) => (
+/** As barras acompanham o volume captado; no silêncio, ficam pequenas e estáveis. */
+const VoiceWave = ({ level }: { level: number }) => (
+  <span aria-hidden="true" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2.5, width: 24, height: 24, color: '#8a94a6' }}>
+    {[0.35, 0.7, 1, 0.7, 0.35].map((weight, i) => (
+      <span key={i} className="vel-voice-wave-bar" style={{ height: 4.8 + Math.min(1, Math.max(0, level)) * 19.2 * weight }} />
+    ))}
+  </span>
+);
+
+const Spinner = ({ color, active }: { color: string; active: boolean }) => (
   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.6" strokeLinecap="round" aria-hidden="true">
     <circle cx="12" cy="12" r="9" strokeOpacity=".2" />
     <path d="M21 12a9 9 0 0 0-9-9">
-      <animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur=".8s" repeatCount="indefinite" />
+      {active && <animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur=".8s" repeatCount="indefinite" />}
     </path>
   </svg>
 );
 
-export default function VoiceInput({ value, onChange, textareaRef, maxLength, size = 40, style, label = 'Ditar por voz' }: Props) {
+export default function VoiceInput({ value, onChange, textareaRef, maxLength, size = 40, style, label = 'Ditar por voz', onActiveChange }: Props) {
   const voice = useVoiceDictation({ value, onChange, textareaRef, maxLength });
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [bubble, setBubble] = useState<{ text: string; top: number } | null>(null);
+  const active = voice.state === 'preparing' || voice.state === 'listening' || voice.state === 'working';
+  useLayoutEffect(() => { onActiveChange?.(active); }, [active, onActiveChange]);
+  useLayoutEffect(() => () => { onActiveChange?.(false); }, [onActiveChange]);
 
   // Aviso/erro: balão fora do painel (que tem overflow oculto), some sozinho.
   useEffect(() => {
@@ -61,7 +74,6 @@ export default function VoiceInput({ value, onChange, textareaRef, maxLength, si
   const title = voice.state === 'preparing'
     ? (voice.progress !== null ? `Baixando a voz local… ${voice.progress}%` : 'Preparando o microfone…')
     : listening ? 'Toque para parar de ditar' : voice.state === 'working' ? 'Finalizando o texto…' : label;
-  const ring = listening ? Math.round(2 + voice.level * 9) : 0;
 
   return (
     <>
@@ -71,19 +83,21 @@ export default function VoiceInput({ value, onChange, textareaRef, maxLength, si
         aria-label={listening ? 'Parar ditado' : label}
         aria-pressed={listening}
         title={title}
+        onPointerDown={event => event.preventDefault()}
         onClick={voice.toggle}
-        className="vel-press vel-hover-gray"
+        className={listening ? 'vel-press' : 'vel-press vel-hover-gray'}
         style={{
           position: 'relative', width: size, height: size, flex: 'none', border: 'none', borderRadius: '50%', cursor: 'pointer',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          background: listening ? '#fdecec' : 'transparent', color: listening ? RED : '#0f1729',
-          boxShadow: listening ? `0 0 0 ${ring}px rgba(229,72,77,.22)` : 'none',
-          transition: 'background .2s, box-shadow .12s ease-out', ...style,
+          background: 'transparent', color: '#0f1729', boxShadow: 'none',
+          transition: 'background .2s', ...style,
         }}
       >
-        {busy ? <Spinner color={voice.state === 'preparing' ? BLUE : '#8a94a6'} /> : listening ? (
-          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="2.5" fill="currentColor" /></svg>
-        ) : <MicIcon />}
+        <span aria-hidden="true" style={{ position: 'relative', width: 24, height: 24 }}>
+          <span className="vel-voice-icon" data-active={!busy && !listening}><MicIcon /></span>
+          <span className="vel-voice-icon" data-active={listening}><VoiceWave level={voice.level} /></span>
+          <span className="vel-voice-icon" data-active={busy}><Spinner color={voice.state === 'preparing' ? BLUE : '#8a94a6'} active={busy} /></span>
+        </span>
         {voice.state === 'preparing' && voice.progress !== null && (
           <span aria-hidden="true" style={{ position: 'absolute', bottom: 1, fontSize: 9, fontWeight: 600, color: BLUE }}>{voice.progress}%</span>
         )}

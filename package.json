@@ -25,6 +25,7 @@
     "test:canva:visual": "tsx scripts/canva-engine-visual-regression.ts",
     "test:ai": "tsx scripts/ai-contract-tests.ts",
     "test:vel:chat": "tsx scripts/vel-chat-tests.ts",
+    "test:vel:panel": "tsx scripts/vel-panel-motion-tests.ts",
     "test:vel:address": "tsx scripts/vel-address-tests.ts",
     "test:vel:roll": "tsx scripts/vel-roll-tests.ts",
     "test:vel:ring": "tsx scripts/vel-ring-tests.ts",

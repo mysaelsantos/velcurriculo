@@ -40,6 +40,10 @@
 @keyframes vlab { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: none; } }
 @keyframes vdot { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
 @keyframes vword { from { opacity: 0; transform: translateY(10px); filter: blur(8px); } to { opacity: 1; transform: none; filter: blur(0); } }
+.vel-voice-word { display: inline-block; vertical-align: top; max-width: 100%; overflow-wrap: anywhere; }
+.vel-voice-wave-bar { flex: none; width: 2.5px; border-radius: 999px; background: currentColor; transition: height .12s ease-out; }
+.vel-voice-icon { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; opacity: 0; transform: scale(.75); transition: opacity .22s ease, transform .28s cubic-bezier(.2,.8,.2,1); }
+.vel-voice-icon[data-active="true"] { opacity: 1; transform: scale(1); }
 @keyframes vspin { to { transform: rotate(360deg); } }
 @keyframes vfloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
 @keyframes vcvin { from { opacity: 0; transform: translateY(24px) scale(.97); } to { opacity: 1; transform: none; } }

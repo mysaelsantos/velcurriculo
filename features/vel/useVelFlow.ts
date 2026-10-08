@@ -17,6 +17,9 @@ import { moveItem } from './VelSortable';
 import type { EditTarget } from './velEditTarget';
 import { applyVelEdits, resumeForAssistant } from '../../shared/velChatEdits';
 import { looksLikeRole, nameFromAnswer, noDashes } from '../../shared/velText';
+import { buildQrLinkUrl, MAX_QR_TOTAL } from '../../shared/qrPlatforms';
+import { buildWhatsappQrUrl, getResumeQrEntries } from '../../shared/qrContract';
+import { normalizeVelSuggestions, resolveVelChatIntent, velReplyAfterExecution } from '../../shared/velChatIntents';
 
 /**
  * Máquina de estados da interface Vel.
@@ -29,6 +32,8 @@ import { looksLikeRole, nameFromAnswer, noDashes } from '../../shared/velText';
 export type Bin = 'yes' | 'no' | null;
 type Toast = { typing?: boolean; text?: string; action?: ChatAction } | null;
 type ImportKind = 'ai' | 'ct';
+type QrEditor = { view: 'list' | 'pick' | 'form'; platformId: string | null; editId: string | null; text: string };
+const emptyQrEditor = (): QrEditor => ({ view: 'list', platformId: null, editId: null, text: '' });
 
 export type Flow = {
   phase: 1 | 2;
@@ -138,6 +143,10 @@ export function useVelFlow() {
   // Subestados de etapa que mudam o botão principal (seletor de cor, recorte de foto).
   const [picker, setPicker] = useState(false);
   const [cropping, setCropping] = useState(false);
+  const [qrEditor, setQrEditor] = useState<QrEditor>(emptyQrEditor);
+  useEffect(() => {
+    if (!flow.open || flow.step !== 'qr' || flow.list) setQrEditor(emptyQrEditor());
+  }, [flow.open, flow.step, flow.list]);
   const [periodTab, setPeriodTab] = useState<'start' | 'end'>('start');
 
   /*
@@ -288,7 +297,7 @@ export function useVelFlow() {
     later(() => {
       setTyping(false);
       const inCv = flowRef.current.view === 'cv';
-      setFlow(f => ({ ...f, msgs: [...f.msgs, { role: 'asst', text, action: opts.action, extra: opts.extra, born: Date.now(), suggestions: opts.suggestions }], ...(opts.step ? { step: opts.step } : {}) }));
+      setFlow(f => ({ ...f, msgs: [...f.msgs, { role: 'asst', text, action: opts.action, extra: opts.extra, born: Date.now(), suggestions: normalizeVelSuggestions(opts.suggestions, resumeRef.current) }], ...(opts.step ? { step: opts.step } : {}) }));
       setToast(inCv ? { text, action: opts.extra || opts.action } : null);
       setUnread(u => (inCv ? u + 1 : 0));
       if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -321,7 +330,13 @@ export function useVelFlow() {
   }, [patchResume]);
 
   const setPersonal = useCallback((field: keyof ResumeData['personalInfo'], value: string) => {
-    patchResume(r => ({ ...r, personalInfo: { ...r.personalInfo, [field]: value } }));
+    patchResume(r => {
+      const personalInfo = { ...r.personalInfo, [field]: value };
+      const whatsapp = buildWhatsappQrUrl(personalInfo.whatsappPhone || personalInfo.phone);
+      const previousWhatsapp = buildWhatsappQrUrl(r.personalInfo.whatsappPhone || r.personalInfo.phone);
+      const activateQr = (field === 'phone' || field === 'whatsappPhone') && !!whatsapp && whatsapp !== previousWhatsapp;
+      return { ...r, personalInfo, ...(activateQr ? { style: { ...r.style, showQRCode: true } } : {}) };
+    });
   }, [patchResume]);
 
   /*
@@ -353,7 +368,7 @@ export function useVelFlow() {
     if (r.experiences.length >= MAX_PROFESSIONAL_EXPERIENCES) return;
     const idx = r.experiences.length;
     patchResume(x => ({ ...x, experiences: [...x.experiences, emptyExperience()] }));
-    setFlow(f => ({ ...f, expIdx: idx, period: periodFromExperience(undefined), step: 'exp', open: true, list: false, edit: true, dir: 1 }));
+    setFlow(f => ({ ...f, bin: 'yes', expIdx: idx, period: periodFromExperience(undefined), step: 'exp', open: true, list: false, edit: true, dir: 1 }));
   }, [patchResume]);
 
   /**
@@ -437,6 +452,21 @@ export function useVelFlow() {
   }, []);
 
   const close = useCallback(() => setFlow(f => ({ ...f, open: false, list: false, edit: false })), []);
+
+  const finishQrLink = () => {
+    const { view, platformId, editId, text } = qrEditor;
+    if (view !== 'form' || !text.trim()) { close(); return; }
+    const built = buildQrLinkUrl(platformId || '', text);
+    if (!built.url) return;
+    const url = built.url;
+    const id = createId();
+    setQrLinks(list => {
+      if (editId) return list.map(link => link.id === editId ? { ...link, url } : link);
+      if (getResumeQrEntries({ ...resumeRef.current, qrLinks: list }).length >= MAX_QR_TOTAL) return list;
+      return [...list, { id, platform: platformId!, url }];
+    });
+    setQrEditor(emptyQrEditor());
+  };
 
   /**
    * Abre o card de uma parte do currículo tocada na prévia. Sempre em modo edição (`edit: true`):
@@ -544,10 +574,17 @@ export function useVelFlow() {
     if (!a) return;
     if (a.undo) {
       const prev = aiUndo.current;
-      if (!prev) return;
+      if (!prev) { asst('Não há alteração da IA para desfazer.', { delay: 100 }); return; }
+      if (a.undoId && a.undoId !== prev.id) { asst('Esse botão pertence a uma alteração anterior. Use o Desfazer da última alteração.', { delay: 100 }); return; }
+      if (JSON.stringify(resumeRef.current) !== JSON.stringify(prev.after)) {
+        aiUndo.current = null;
+        asst('Você fez outras edições depois dessa alteração. Abra o card para ajustar sem perder o que preencheu.', { delay: 100 });
+        return;
+      }
       aiUndo.current = null;
-      resumeRef.current = prev;
-      setResume(prev);
+      resumeRef.current = prev.before;
+      setResume(prev.before);
+      setFlow(f => ({ ...f, expIdx: 0, eduIdx: 0, period: periodFromExperience(prev.before.experiences[0]), bin: prev.before.experiences.length ? 'yes' : f.bin === 'yes' ? 'no' : f.bin }));
       asst('Pronto, desfiz a alteração.', { delay: 100 });
       return;
     }
@@ -561,6 +598,10 @@ export function useVelFlow() {
       setToast(null);
       return;
     }
+    if (a.add === 'exp') {
+      asst(`Você já tem ${MAX_PROFESSIONAL_EXPERIENCES} experiências. Edite ou remova uma para incluir outra.`, { action: { label: 'Editar experiências', step: 'exp', edit: true }, delay: 100 });
+      return;
+    }
     if (a.view) {
       setFlow(f => ({ ...f, view: a.view! }));
       setUnread(0);
@@ -568,10 +609,16 @@ export function useVelFlow() {
       return;
     }
     if (a.step) {
-      setFlow(f => ({ ...f, returnStep: undefined, step: a.step!, open: true, list: false, edit: !!a.edit || f.done.includes(a.step as FormStep), dir: 1 }));
+      setPicker(false);
+      setCropping(false);
+      setTerms(false);
+      setPeriodTab('start');
+      if (a.step === 'exp' && !resumeRef.current.experiences.length) { addExperience(); return; }
+      if (a.step === 'edu' && !resumeRef.current.education.length) { addEducation(); return; }
+      setFlow(f => ({ ...f, returnStep: undefined, step: a.step === 'pay' && isPaid ? 'download' : a.step === 'download' && !isPaid ? 'pay' : a.step!, open: true, list: false, edit: !!a.edit || f.done.includes(a.step as FormStep), dir: 1 }));
       setToast(null);
     }
-  }, [asst, addExperience, addEducation]);
+  }, [asst, addExperience, addEducation, isPaid]);
 
   /* ---------------- início e importação ---------------- */
 
@@ -641,55 +688,103 @@ export function useVelFlow() {
   /* ---------------- texto livre na conversa ---------------- */
 
   /** Currículo antes da última edição feita pela IA — o "Desfazer" da resposta volta para ele. */
-  const aiUndo = useRef<ResumeData | null>(null);
+  const aiUndo = useRef<{ before: ResumeData; after: ResumeData; id: string } | null>(null);
+  const chatEpoch = useRef(0);
 
   /**
    * Manda a mensagem ao DeepSeek. Ele responde, pode editar o currículo (lista fechada de
    * operações, ver shared/velChatEdits.ts) e sugere próximos pedidos. Se a chamada falhar,
-   * roda `fallback` (as regras fixas de antes), para a conversa nunca ficar sem resposta.
+   * oferece um card sem fingir sucesso nem inferir alterações a partir de palavras soltas.
    */
   const askAssistant = useCallback(async (message: string, history: Array<{ role: 'user' | 'assistant'; text: string }>, fallback: () => void | Promise<void>) => {
+    const epoch = chatEpoch.current;
+    const requestedResume = resumeRef.current;
     setTyping(true);
     if (flowRef.current.view === 'cv') setToast({ typing: true });
     try {
       const result = await askVel(message, history, resumeForAssistant(resumeRef.current), flowRef.current.step);
+      if (epoch !== chatEpoch.current) return;
       setTyping(false);
+      if (JSON.stringify(requestedResume) !== JSON.stringify(resumeRef.current)) {
+        asst('Você editou o currículo enquanto eu respondia. Não apliquei o pedido para preservar suas alterações. Pode enviar novamente.', { delay: 120 });
+        return;
+      }
       let action: ChatAction | undefined;
-      // Enquanto o app pergunta nome ou cargo, só a resposta da própria pessoa grava esses campos.
+      let changed: string[] = [];
+      // Nome e cargo na conversa inicial precisam constar explicitamente no pedido.
       const asking = flowRef.current.phase === 1 ? flowRef.current.step : null;
-      const edits = result.edits.filter(e => !(e.op === 'set' && ((asking === 'name' && e.field === 'name') || (asking === 'role' && e.field === 'jobTitle'))));
+      const normalize = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const edits = result.edits.filter(e => !(e.op === 'set' && ((asking === 'name' && e.field === 'name') || (asking === 'role' && e.field === 'jobTitle')) && !normalize(message).includes(normalize(e.value))));
       if (edits.length) {
         const before = resumeRef.current;
-        const { resume: next, changed } = applyVelEdits(before, edits);
+        const applied = applyVelEdits(before, edits);
+        const next = applied.resume;
+        changed = applied.changed;
         if (changed.length) {
-          aiUndo.current = before;
+          aiUndo.current = { before, after: next, id: createId() };
           resumeRef.current = next;
           setResume(next);
           const covered = stepsCoveredBy(next);
-          setFlow(x => ({ ...x, done: [...new Set([...x.done, ...covered])] as FormStep[] }));
-          action = { label: 'Desfazer', undo: true };
+          setFlow(x => {
+            const expIdx = Math.max(0, Math.min(x.expIdx, next.experiences.length - 1));
+            return { ...x, done: [...new Set([...x.done, ...covered])] as FormStep[], expIdx,
+              eduIdx: Math.max(0, Math.min(x.eduIdx, next.education.length - 1)),
+              ...(changed.includes('experiência') ? { bin: next.experiences.length ? 'yes' : 'no', period: periodFromExperience(next.experiences[expIdx]) } : {}),
+            };
+          });
+          action = { label: 'Desfazer', undo: true, undoId: aiUndo.current.id };
         }
       }
-      // Card pedido pela Vel: só depois da conversa inicial (antes disso o app conduz as etapas).
-      const o = flowRef.current.phase === 2 ? result.open : null;
+      // Nome, cargo e demais cards também funcionam durante a conversa inicial.
+      const o = result.open;
       const openAction: ChatAction | undefined = o
         ? (o.new ? { label: o.label, add: o.step as 'exp' | 'edu' } : { label: o.label, step: o.step, edit: true })
         : undefined;
       // "card" abre na hora e deixa o botão para reabrir; "button" só mostra o botão.
-      asst(result.reply, { action: action || openAction, extra: action ? openAction : undefined, suggestions: result.suggestions, delay: 120 },
+      const reply = velReplyAfterExecution(result.reply, message, result.edits, changed, o);
+      asst(reply, { action: action || openAction, extra: action ? openAction : undefined, suggestions: result.suggestions, delay: 120 },
         o?.mode === 'card' && openAction ? () => runAction(openAction) : undefined);
     } catch (error) {
+      if (epoch !== chatEpoch.current) return;
       setTyping(false);
       console.warn('[Vel] IA indisponível, usando respostas fixas.', error);
       await fallback();
     }
   }, [asst, runAction]);
 
-  const handleText = useCallback(async (raw: string) => {
+  const handleText = useCallback(async (raw: string, fromSuggestion = false) => {
     const t = raw.trim();
+    if (!t || typing) return;
     const lo = t.toLowerCase();
     const f = flowRef.current;
     const r = resumeRef.current;
+    const intent = resolveVelChatIntent(t, r, fromSuggestion);
+    if (intent?.kind === 'steps') { setFlow(x => ({ ...x, open: true, list: true, edit: false })); return; }
+    if (intent?.kind === 'next') {
+      runAction({ label: 'Próxima etapa', step: pending()[0] || 'pay', edit: f.phase === 2 });
+      return;
+    }
+    if (intent?.kind === 'open') {
+      const o = intent.open;
+      runAction(o.new ? { label: o.label, add: o.step as 'exp' | 'edu' } : { label: o.label, step: o.step, edit: f.phase === 2 });
+      return;
+    }
+    if (intent?.kind === 'view') { runAction({ label: t, view: intent.view }); return; }
+    if (intent?.kind === 'undo') { runAction({ label: 'Desfazer', undo: true }); return; }
+    if (intent?.kind === 'edits') {
+      user(t);
+      const applied = applyVelEdits(r, intent.edits);
+      if (applied.changed.length) {
+        aiUndo.current = { before: r, after: applied.resume, id: createId() };
+        resumeRef.current = applied.resume;
+        setResume(applied.resume);
+        doFlash('head');
+      }
+      asst(applied.changed.length ? velReplyAfterExecution('', t, intent.edits, applied.changed, null) : 'O currículo já está assim.', {
+        action: applied.changed.length ? { label: 'Desfazer', undo: true, undoId: aiUndo.current!.id } : undefined, delay: 120,
+      });
+      return;
+    }
     // Conversa até aqui (sem a mensagem nova), para a IA ter contexto.
     const history = f.msgs.slice(-12).map(m => ({ role: m.role === 'user' ? 'user' as const : 'assistant' as const, text: m.text }));
     user(t);
@@ -727,81 +822,15 @@ export function useVelFlow() {
       return;
     }
 
-    // Fase do currículo: tudo vai para a IA; as regras abaixo são a reserva se ela falhar.
-    const legacy = async () => {
-    const addDone = (k: FormStep) => setFlow(x => ({ ...x, done: x.done.includes(k) ? x.done : [...x.done, k] }));
-    const next = pending()[0];
-
-    if (/resumo|sobre mim/.test(lo)) {
-      if (!r.summary.trim()) {
-        asst('Escreva uma primeira versão do seu resumo, ou toque num exemplo, que eu deixo mais profissional.', { action: { label: 'Escrever resumo', step: 'summary', edit: true } });
-        return;
-      }
-      setTyping(true);
-      try {
-        const { enhanceText } = await import('../../services/aiTextService');
-        const summary = await enhanceText({ task: 'summary', text: r.summary, context: summaryContext(r) });
-        setTyping(false);
-        patchResume(x => ({ ...x, summary: noDashes(summary).slice(0, CHAR_LIMITS.summary) }));
-        addDone('summary');
-        doFlash('summary');
-        asst('Deixei seu resumo mais profissional. A seção mudou no currículo.', { action: { label: 'Editar resumo', step: 'summary', edit: true }, delay: 200 });
-      } catch (error) {
-        setTyping(false);
-        asst(`Não consegui melhorar o resumo agora. ${errorText(error, 'Tente de novo em instantes.')}`, { delay: 200 });
-      }
-      return;
-    }
-
-    if (/habilidade/.test(lo)) {
-      setTyping(true);
-      let added: string[] = [];
-      try {
-        const { suggestSkills } = await import('../../services/aiTextService');
-        const exp = r.experiences.map(e => `${e.jobTitle} ${e.company} ${e.description}`).join('\n');
-        added = (await suggestSkills(r.personalInfo.jobTitle, exp, r.skills)).filter(s => !r.skills.includes(s)).slice(0, 3);
-      } catch {
-        added = [];
-      }
-      setTyping(false);
-      if (!added.length) {
-        asst('Não encontrei sugestões novas agora. Você pode escolher na lista de habilidades.', { action: { label: 'Revisar habilidades', step: 'skills', edit: true }, delay: 200 });
-        return;
-      }
-      patchResume(x => ({ ...x, skills: [...x.skills, ...added] }));
-      addDone('skills');
-      doFlash('skills');
-      asst(`Incluí ${added.length === 1 ? 'uma habilidade' : `${added.length} habilidades`} para ${r.personalInfo.jobTitle || 'o seu cargo'}: ${added.join(', ')}.`, { action: { label: 'Revisar habilidades', step: 'skills', edit: true }, delay: 200 });
-      return;
-    }
-
-    if (/\b(azul|verde|roxo|rosa|cinza|cor)\b/.test(lo)) {
-      const map: Record<string, string> = { azul: '#0078e8', verde: '#065f46', roxo: '#7c3aed', rosa: '#db2777', cinza: '#374151' };
-      const c = Object.keys(map).find(x => lo.includes(x));
-      asst('Troquei a cor do seu currículo.', { action: { label: 'Mudar visual', step: 'style', edit: true } }, () => {
-        patchResume(x => ({ ...x, style: { ...x.style, color: c ? map[c] : '#065f46' } }));
-        doFlash('head');
+    // Falha do provedor não autoriza alterações inferidas por palavras soltas.
+    const legacy = () => {
+      const next = pending()[0];
+      asst('Não consegui processar esse pedido agora. Nenhuma alteração foi feita. Você pode editar pelo card.', {
+        action: { label: next ? `Preencher ${STEP_LABEL[next].toLowerCase()}` : 'Mudar visual', step: next || 'style', edit: true },
       });
-      return;
-    }
-
-    if (/trabalhei|experi|emprego|empresa/.test(lo)) {
-      const exp = r.experiences[0];
-      const needExp = !exp?.jobTitle.trim() || !exp?.company.trim();
-      if (f.bin !== 'yes') {
-        setBin('yes');
-        addDone('bin');
-      }
-      asst(needExp ? 'Anotado. Para colocar no currículo, preciso do cargo e da empresa.' : 'Anotado. Para colocar no currículo, preciso do período em que você trabalhou lá.',
-        { action: needExp ? { label: 'Preencher experiência', step: 'exp' } : { label: 'Preencher período', step: 'period' } });
-      return;
-    }
-
-    asst(next ? `Posso ajustar o resumo, as habilidades ou a cor, é só pedir. O próximo passo é ${STEP_LABEL[next].toLowerCase()}.` : 'Seu currículo está completo. Posso ajustar o resumo, as habilidades ou a cor, é só pedir.',
-      next ? { action: { label: `Preencher ${STEP_LABEL[next].toLowerCase()}`, step: next } } : {});
     };
     await askAssistant(t, history, legacy);
-  }, [askAssistant, asst, commit, doFlash, patchResume, pending, pickStart, setBin, setPersonal, user]);
+  }, [askAssistant, asst, commit, doFlash, patchResume, pending, pickStart, runAction, setBin, setPersonal, typing, user]);
 
   /* ---------------- cupom e Pix ---------------- */
 
@@ -955,6 +984,8 @@ export function useVelFlow() {
   /* ---------------- reinício, rascunho e histórico ---------------- */
 
   const hardReset = useCallback(() => {
+    chatEpoch.current++;
+    aiUndo.current = null;
     timers.current.forEach(clearTimeout);
     timers.current = [];
     try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
@@ -970,6 +1001,10 @@ export function useVelFlow() {
   const continueDraft = useCallback(() => {
     const d = resumeOffer;
     if (!d) return;
+    chatEpoch.current++;
+    aiUndo.current = null;
+    setTyping(false);
+    setToast(null);
     const next = pending(d.flow.done, d.flow.bin)[0];
     setResume(d.resume);
     resumeRef.current = d.resume;
@@ -992,6 +1027,8 @@ export function useVelFlow() {
 
   /** Card do WhatsApp, "Só quero ver o currículo": aplica o rascunho e deixa o currículo na tela. */
   const viewDraft = useCallback(() => {
+    chatEpoch.current++;
+    aiUndo.current = null;
     continueDraft();
     setFlow(f => ({ ...f, view: 'cv', open: false }));
   }, [continueDraft]);
@@ -1002,6 +1039,10 @@ export function useVelFlow() {
   }, [hardReset]);
 
   const openSaved = useCallback((saved: SavedResume) => {
+    chatEpoch.current++;
+    aiUndo.current = null;
+    setTyping(false);
+    setToast(null);
     const { savedAt: _savedAt, ...data } = saved;
     setResume(data);
     setFlow({
@@ -1025,7 +1066,7 @@ export function useVelFlow() {
 
   return {
     resume, flow, setFlow, order, pending, typing, toast, setToast, unread, setUnread, flash, intro, resumeOffer, history,
-    picker, setPicker, cropping, setCropping, periodTab, setPeriodTab,
+    picker, setPicker, cropping, setCropping, periodTab, setPeriodTab, qrEditor, setQrEditor, finishQrLink,
     importFile, importErr, importState, chooseImportFile, runImport, setImportErr,
     agree, setAgree, terms, setTerms, nudge, coupon, setCoupon, appliedCoupon, couponMsg, couponBusy, applyCoupon,
     pix, pixState, pixNote, startPix, checkPix, price, isPaid,

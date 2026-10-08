@@ -5,6 +5,9 @@ import { bytesToBase64, encodeWavPcm16, wavStats } from '../shared/voiceWav.js';
 import { Segmenter, type SegmenterEvent } from '../shared/voiceSegmenter.js';
 import { MAX_AUDIO_BASE64, handleTranscribeAudio, segmentoSuspeito, transcribeAudio } from '../server/ai/transcribe.js';
 import { exigirVivacidade } from './audit-liveness.js';
+import { dictationChange, dictationWordDelay } from '../shared/voiceReveal.js';
+import { DictationSession } from '../services/voice/dictationSession.js';
+import type { DictationCallbacks, DictationView, TranscriptionBackend } from '../services/voice/types.js';
 
 /**
  * Contrato do ditado por voz: o que o texto ditado vira na barra, o que NÃO pode ir ao provedor
@@ -106,6 +109,22 @@ test('barra: ditado entra no cursor com espaço e maiúscula certos', () => {
 });
 
 /* -------------------------------------------------------------------- WAV */
+
+test('animação: preserva os dois lados do cursor e identifica refinamentos e remoções', () => {
+  const cases: Array<[string, string, string]> = [
+    ['Atuo em São Paulo', 'Atuo como vendedora em São Paulo', 'como vendedora '],
+    ['Sei usar Exel.', 'Sei usar Excel.', 'c'],
+    ['Olá, obrigado', 'Olá,', ''],
+    ['', 'Olá 👩🏽‍💻, sou Júlia.', 'Olá 👩🏽‍💻, sou Júlia.'],
+    ['Texto igual', 'Texto igual', ''],
+  ];
+  for (const [before, after, changed] of cases) {
+    const { start, end } = dictationChange(before, after);
+    ok(after.slice(start, end) === changed, `trecho alterado incorreto: ${after.slice(start, end)}`);
+  }
+  ok(dictationWordDelay(99, 100) <= 1, 'frase longa criou espera maior que um segundo');
+  ok(dictationWordDelay(0, 1) === 0, 'uma palavra ficou esperando');
+});
 
 test('WAV: codifica, mede energia e distingue fala de silêncio', () => {
   const fala = encodeWavPcm16(tone(1.5));
@@ -246,6 +265,77 @@ test('segmentador: snapshot dá a frase em andamento (para o texto parcial) e so
 });
 
 /* ---------------------------------------------------------------- servidor */
+
+const deferred = <T>() => {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+};
+const settle = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+const fakeSession = (settleTimeoutMs = 100) => {
+  const views: DictationView[] = [];
+  const notices: string[] = [];
+  const finals: ReturnType<typeof deferred<string>>[] = [];
+  let capture!: (audio: Float32Array) => void;
+  let releases = 0;
+  const backend: TranscriptionBackend = {
+    kind: 'server', prepare: async () => undefined, dispose: () => undefined,
+    final: async () => { const task = deferred<string>(); finals.push(task); return task.promise; },
+  };
+  const callbacks: DictationCallbacks = {
+    onText: view => views.push(view), onState: () => undefined, onProgress: () => undefined,
+    onMode: () => undefined, onLevel: () => undefined, onError: text => notices.push(text), onNotice: text => notices.push(text),
+  };
+  const session = new DictationSession({
+    mode: 'server', callbacks, createBackend: async () => backend, settleTimeoutMs,
+    startCapture: async callback => { capture = callback; return { contextRate: 16000, stop: async () => { releases++; } }; },
+  });
+  const phrase = () => {
+    const audio = cat(tone(0.6), silence(1));
+    for (let i = 0; i < audio.length; i += 1024) capture(audio.subarray(i, i + 1024));
+  };
+  return { session, phrase, views, notices, finals, released: () => releases };
+};
+
+test('sessão: respostas de rede invertidas preservam a ordem das frases na barra', async () => {
+  const f = fakeSession();
+  await f.session.start();
+  try {
+    f.phrase(); f.phrase();
+    ok(f.finals.length === 2, `esperadas duas requisições: ${f.finals.length}`);
+    f.finals[1].resolve('Segunda frase.');
+    await settle();
+    ok(f.views.every(view => !view.phrases.includes('Segunda frase.')), 'a segunda frase ultrapassou a primeira');
+    f.finals[0].resolve('Primeira frase.');
+    await settle();
+    ok(f.views.at(-1)?.phrases.join(' ') === 'Primeira frase. Segunda frase.', 'ordem final incorreta');
+  } finally { f.session.cancel(); }
+});
+
+test('sessão: cancelar libera microfone e ignora texto e erro atrasados', async () => {
+  const f = fakeSession();
+  await f.session.start();
+  f.phrase(); f.phrase();
+  f.session.cancel();
+  const count = f.views.length;
+  f.finals[0].resolve('Não pode voltar ao campo.');
+  f.finals[1].reject(new Error('rede atrasada'));
+  await settle();
+  ok(f.released() === 1, 'microfone não foi liberado');
+  ok(f.views.length === count && f.notices.length === 0, 'callback escapou após cancelamento');
+});
+
+test('sessão: resposta após timeout de parada não altera o texto', async () => {
+  const f = fakeSession(1);
+  await f.session.start();
+  f.phrase();
+  await f.session.stop();
+  const count = f.views.length;
+  f.finals[0].resolve('Texto muito atrasado.');
+  await settle();
+  ok(f.views.length === count && f.released() === 1, 'resultado escapou após timeout');
+});
 
 const makeRes = () => {
   const res: any = { statusCode: 200, body: undefined };

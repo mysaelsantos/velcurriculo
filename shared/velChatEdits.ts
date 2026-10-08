@@ -1,5 +1,8 @@
 import type { ResumeData } from '../types.js';
 import { noDashes } from './velText.js';
+import { MAX_PROFESSIONAL_EXPERIENCES } from './resumeLimits.js';
+import { buildWhatsappQrUrl, getResumeQrEntries } from './qrContract.js';
+import { buildQrLinkUrl, getQrPlatform, MAX_QR_TOTAL } from './qrPlatforms.js';
 
 /**
  * Edições que o assistente da Vel (DeepSeek) pode pedir no currículo.
@@ -9,7 +12,7 @@ import { noDashes } from './velText.js';
  * de aplicar), então nem uma resposta adulterada no caminho grava campo fora do contrato.
  */
 
-export const VEL_TEXT_FIELDS = ['name', 'jobTitle', 'email', 'phone', 'address', 'age', 'maritalStatus', 'cnh', 'linkedin', 'summary'] as const;
+export const VEL_TEXT_FIELDS = ['name', 'jobTitle', 'email', 'phone', 'whatsappPhone', 'address', 'age', 'maritalStatus', 'cnh', 'linkedin', 'summary'] as const;
 export type VelTextField = typeof VEL_TEXT_FIELDS[number];
 
 /** Os três níveis de idioma da Vel (mesmos do seletor, LANG_LEVELS). Qualquer outro, como "intermediário", é descartado. */
@@ -20,10 +23,14 @@ const CNH = ['Não possuo', 'A', 'B', 'A+B', 'C', 'D', 'E'];
 
 export type VelEdit =
   | { op: 'set'; field: VelTextField; value: string }
-  | { op: 'style'; template?: keyof typeof TEMPLATES; color?: string }
+  | { op: 'style'; template?: keyof typeof TEMPLATES; color?: string; showQRCode?: boolean; showLinkedinQr?: boolean }
   | { op: 'skills'; add: string[]; remove: string[] }
   | { op: 'language'; language: string; level?: typeof LEVELS[number]; remove?: boolean }
   | { op: 'course_add'; name: string; institution: string; year: string }
+  | { op: 'course_update'; id: string; changes: Partial<Record<'name' | 'institution' | 'completionDate', string>> }
+  | { op: 'remove'; collection: 'experiences' | 'education' | 'courses'; id: string }
+  | { op: 'photo_remove' }
+  | { op: 'qr_link'; platform: string; url?: string; id?: string; remove?: boolean }
   | { op: 'experience_update'; id: string; changes: Partial<Record<ExperienceField, string>> }
   | { op: 'experience_add'; fields: Partial<Record<ExperienceField, string>> }
   | { op: 'education_update'; id: string; changes: Partial<Record<EducationField, string>> }
@@ -36,7 +43,7 @@ type EducationField = typeof EDUCATION_FIELDS[number];
 
 /** Limites de produção (CHAR_LIMITS do formulário), para a IA não estourar o layout. */
 const LIMITS: Record<string, number> = {
-  name: 70, jobTitle: 70, email: 100, phone: 20, address: 100, age: 2, maritalStatus: 20, cnh: 12, linkedin: 200, summary: 1000,
+  name: 70, jobTitle: 70, email: 100, phone: 20, whatsappPhone: 20, address: 100, age: 2, maritalStatus: 20, cnh: 12, linkedin: 200, summary: 1000,
   company: 50, location: 50, startDate: 20, endDate: 20, description: 1500,
   degree: 100, institution: 70, course: 100, skill: 60, language: 30,
 };
@@ -81,9 +88,13 @@ export function sanitizeVelEdits(raw: unknown): VelEdit[] {
         break;
       }
       case 'style': {
-        const template = typeof e.template === 'string' && e.template in TEMPLATES ? e.template as keyof typeof TEMPLATES : undefined;
+        const template = typeof e.template === 'string' && Object.prototype.hasOwnProperty.call(TEMPLATES, e.template) ? e.template as keyof typeof TEMPLATES : undefined;
         const color = typeof e.color === 'string' && isHex(e.color.trim()) ? e.color.trim().toLowerCase() : undefined;
-        if (template || color) out.push({ op: 'style', template, color });
+        const flags = {
+          ...(typeof e.showQRCode === 'boolean' ? { showQRCode: e.showQRCode } : {}),
+          ...(typeof e.showLinkedinQr === 'boolean' ? { showLinkedinQr: e.showLinkedinQr } : {}),
+        };
+        if (template || color || Object.keys(flags).length) out.push({ op: 'style', template, color, ...flags });
         break;
       }
       case 'skills': {
@@ -96,12 +107,34 @@ export function sanitizeVelEdits(raw: unknown): VelEdit[] {
         const language = text(e.language, LIMITS.language);
         if (!language) break;
         const level = LEVELS.find(l => l.toLowerCase() === String(e.level ?? '').toLowerCase());
+        if (e.level != null && !level && e.remove !== true) break;
         out.push({ op: 'language', language, level, remove: e.remove === true });
         break;
       }
       case 'course_add': {
         const name = text(e.name, LIMITS.course);
         if (name) out.push({ op: 'course_add', name, institution: text(e.institution, LIMITS.institution), year: text(e.year, 4).replace(/\D/g, '') });
+        break;
+      }
+      case 'course_update': {
+        const id = text(e.id, 80);
+        const changes = pickFields(e.changes, ['name', 'institution', 'completionDate'] as const, k => k === 'name' ? 'course' : k === 'completionDate' ? 'endDate' : k);
+        if (id && Object.keys(changes).length) out.push({ op: 'course_update', id, changes });
+        break;
+      }
+      case 'remove': {
+        const id = text(e.id, 80);
+        if (id && (e.collection === 'experiences' || e.collection === 'education' || e.collection === 'courses')) out.push({ op: 'remove', collection: e.collection, id });
+        break;
+      }
+      case 'photo_remove': out.push({ op: 'photo_remove' }); break;
+      case 'qr_link': {
+        const platform = getQrPlatform(text(e.platform, 40));
+        const id = text(e.id, 80) || undefined;
+        if (!platform) break;
+        if (e.remove === true) { if (id) out.push({ op: 'qr_link', platform: platform.id, id, remove: true }); break; }
+        const built = buildQrLinkUrl(platform.id, text(e.url, 2000));
+        if (built.url) out.push({ op: 'qr_link', platform: platform.id, url: built.url, ...(id ? { id } : {}) });
         break;
       }
       case 'experience_update': {
@@ -143,26 +176,34 @@ export function applyVelEdits(resume: ResumeData, edits: VelEdit[]): { resume: R
   let r: ResumeData = { ...resume, personalInfo: { ...resume.personalInfo }, style: { ...resume.style } };
   const changed: string[] = [];
   const label: Record<VelTextField, string> = {
-    name: 'nome', jobTitle: 'cargo', email: 'e-mail', phone: 'telefone', address: 'endereço', age: 'idade',
+    name: 'nome', jobTitle: 'cargo', email: 'e-mail', phone: 'telefone', whatsappPhone: 'WhatsApp', address: 'endereço', age: 'idade',
     maritalStatus: 'estado civil', cnh: 'CNH', linkedin: 'LinkedIn', summary: 'resumo',
   };
 
   for (const e of sanitizeVelEdits(edits)) {
+    const before = JSON.stringify(r);
+    const labelsBefore = changed.length;
     switch (e.op) {
       case 'set':
         if (e.field === 'summary') r = { ...r, summary: e.value };
-        else r = { ...r, personalInfo: { ...r.personalInfo, [e.field]: e.value } };
+        else {
+          const personalInfo = { ...r.personalInfo, [e.field]: e.value };
+          const whatsapp = buildWhatsappQrUrl(personalInfo.whatsappPhone || personalInfo.phone);
+          const previous = buildWhatsappQrUrl(r.personalInfo.whatsappPhone || r.personalInfo.phone);
+          r = { ...r, personalInfo, ...((e.field === 'phone' || e.field === 'whatsappPhone') && whatsapp && whatsapp !== previous ? { style: { ...r.style, showQRCode: true } } : {}) };
+        }
         changed.push(label[e.field]);
         break;
       case 'style':
-        r = { ...r, style: { ...r.style, ...(e.template ? { template: TEMPLATES[e.template] } : {}), ...(e.color ? { color: e.color } : {}) } };
-        changed.push('visual');
+        r = { ...r, style: { ...r.style, ...(e.template ? { template: TEMPLATES[e.template] } : {}), ...(e.color ? { color: e.color } : {}), ...(e.showQRCode !== undefined && (!e.showQRCode || buildWhatsappQrUrl(r.personalInfo.whatsappPhone || r.personalInfo.phone)) ? { showQRCode: e.showQRCode } : {}), ...(e.showLinkedinQr !== undefined && (!e.showLinkedinQr || r.personalInfo.linkedin?.trim()) ? { showLinkedinQr: e.showLinkedinQr } : {}) } };
+        changed.push(e.template || e.color ? 'visual' : 'QR Codes');
         break;
       case 'skills': {
         const lower = (s: string) => s.toLocaleLowerCase('pt-BR');
         const removed = new Set(e.remove.map(lower));
         const kept = r.skills.filter(s => !removed.has(lower(s)));
-        const added = e.add.filter(s => !kept.some(k => lower(k) === lower(s)));
+        const seen = new Set(kept.map(lower));
+        const added = e.add.filter(s => { const key = lower(s); if (seen.has(key)) return false; seen.add(key); return true; });
         r = { ...r, skills: [...kept, ...added].slice(0, MAX_SKILLS) };
         changed.push('habilidades');
         break;
@@ -181,6 +222,30 @@ export function applyVelEdits(resume: ResumeData, edits: VelEdit[]): { resume: R
           changed.push('cursos');
         }
         break;
+      case 'course_update':
+        r = { ...r, courses: r.courses.map(c => c.id === e.id ? { ...c, ...e.changes } : c) };
+        changed.push('cursos');
+        break;
+      case 'remove':
+        r = { ...r, [e.collection]: r[e.collection].filter(item => item.id !== e.id) };
+        changed.push({ experiences: 'experiência', education: 'formação', courses: 'cursos' }[e.collection]);
+        break;
+      case 'photo_remove':
+        r = { ...r, personalInfo: { ...r.personalInfo, profilePicture: '' } };
+        changed.push('foto');
+        break;
+      case 'qr_link': {
+        const links = r.qrLinks || [];
+        if (e.id && !links.some(link => link.id === e.id && link.platform === e.platform)) break;
+        const next = e.remove ? links.filter(link => link.id !== e.id)
+          : e.id ? links.map(link => link.id === e.id ? { ...link, url: e.url! } : link)
+          : getResumeQrEntries(r).length < MAX_QR_TOTAL && !links.some(link => link.platform === e.platform && link.url === e.url)
+            ? [...links, { id: newId('qr'), platform: e.platform, url: e.url! }] : links;
+        if (next.length) r = { ...r, qrLinks: next };
+        else if (r.qrLinks) { const { qrLinks: _removed, ...rest } = r; r = rest; }
+        changed.push('QR Codes');
+        break;
+      }
       case 'experience_update':
         if (r.experiences.some(x => x.id === e.id)) {
           r = { ...r, experiences: r.experiences.map(x => (x.id === e.id ? { ...x, ...e.changes } : x)) };
@@ -188,7 +253,7 @@ export function applyVelEdits(resume: ResumeData, edits: VelEdit[]): { resume: R
         }
         break;
       case 'experience_add':
-        if (r.experiences.length < 10) {
+        if (r.experiences.length < MAX_PROFESSIONAL_EXPERIENCES) {
           r = { ...r, experiences: [...r.experiences, { id: newId('exp'), jobTitle: '', company: '', location: '', startDate: '', endDate: '', description: '', ...e.fields }] };
           changed.push('experiência');
         }
@@ -204,8 +269,10 @@ export function applyVelEdits(resume: ResumeData, edits: VelEdit[]): { resume: R
         changed.push('formação');
         break;
     }
+    // Nenhuma confirmação de alteração para valores iguais, IDs ausentes ou listas sem mudança.
+    if (JSON.stringify(r) === before) changed.splice(labelsBefore);
   }
-  return { resume: r, changed: [...new Set(changed)] };
+  return { resume: r, changed: JSON.stringify(r) === JSON.stringify(resume) ? [] : [...new Set(changed)] };
 }
 
 /**
@@ -213,11 +280,12 @@ export function applyVelEdits(resume: ResumeData, edits: VelEdit[]): { resume: R
  * `button` vira um botão pílula na resposta (a Vel só sugeriu). `new` cria um item em branco
  * (só experiência e formação).
  */
-export const VEL_OPEN_STEPS = ['exp', 'edu', 'courses', 'contact', 'address', 'age', 'marital', 'cnh', 'style', 'photo', 'langs', 'skills', 'summary', 'pay'] as const;
+export const VEL_OPEN_STEPS = ['start', 'ai', 'ctps', 'name', 'role', 'bin', 'exp', 'period', 'edu', 'courses', 'contact', 'address', 'age', 'marital', 'cnh', 'style', 'photo', 'langs', 'skills', 'summary', 'qr', 'pay', 'download'] as const;
 export type VelOpenStep = typeof VEL_OPEN_STEPS[number];
 export type VelOpen = { step: VelOpenStep; mode: 'card' | 'button'; label: string; new?: boolean };
 
 const OPEN_LABEL: Record<VelOpenStep, string> = {
+  start: 'Como começar', ai: 'Importar currículo', ctps: 'Enviar carteira', name: 'Preencher nome', role: 'Escolher cargo', bin: 'Já trabalhou?', period: 'Preencher período', qr: 'Redes e QR Codes', download: 'Baixar arquivos',
   exp: 'Experiência', edu: 'Formação', courses: 'Cursos', contact: 'Contato', address: 'Endereço', age: 'Idade',
   marital: 'Estado civil', cnh: 'CNH', style: 'Mudar visual', photo: 'Foto', langs: 'Idiomas', skills: 'Habilidades',
   summary: 'Resumo', pay: 'Finalizar e baixar',
