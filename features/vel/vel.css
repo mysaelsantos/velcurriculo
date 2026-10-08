@@ -29,8 +29,17 @@
   mask-image: linear-gradient(to bottom, #000 0%, rgba(0,0,0,.92) 52%, rgba(0,0,0,.34) 82%, transparent 100%);
 }
 
-/* A prévia de produção é a mesma do app clássico; aqui só centralizamos o bloco. */
-.vel-root .preview-pagination-container { justify-content: center; margin: 0 auto; }
+/* A folha inteira cabe entre o cabeçalho e a barra. Só os cards e a conversa rolam. */
+.vel-view-layer { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .22s ease, visibility 0s linear .22s; }
+.vel-view-layer[data-active="true"] { opacity: 1; visibility: visible; pointer-events: auto; transition-delay: 0s; }
+.vel-preview-viewport { overscroll-behavior: none; }
+.vel-preview-layout { width: 100%; height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.vel-preview-sheet-slot { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.vel-preview-pagination { flex: none; display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows .4s cubic-bezier(.32,.72,0,1), opacity .25s ease, visibility .4s; }
+.vel-preview-pagination[data-visible="true"] { grid-template-rows: 1fr; opacity: 1; visibility: visible; }
+.vel-preview-pagination-inner { min-height: 0; overflow: hidden; }
+.vel-preview-pagination-buttons { display: flex; align-items: center; justify-content: safe center; gap: 8px; height: 48px; padding-top: 16px; box-sizing: border-box; overflow-x: auto; overflow-y: hidden; }
+.vel-preview-pagination .pagination-btn { flex: none; cursor: pointer; }
 
 @keyframes vpop { 0% { opacity: 0; transform: scale(.4); } 100% { opacity: 1; transform: scale(1); } }
 @keyframes vin { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }

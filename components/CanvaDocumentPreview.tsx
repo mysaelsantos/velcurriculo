@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Circle, Group, Image as KonvaImage, Layer, Line, Path, Rect, Stage, Text } from 'react-konva';
 import type {
   CanvasDocument,
@@ -15,18 +15,20 @@ interface CanvaDocumentPreviewProps {
   documentModel: CanvasDocument | null;
   currentPage: number;
   showFillHints?: boolean;
+  /** Altura real da área da prévia; omitir preserva o enquadramento do editor clássico. */
+  fitHeight?: number;
 }
 
-function usePreviewScale(containerRef: React.RefObject<HTMLDivElement>) {
+function usePreviewScale(containerRef: React.RefObject<HTMLDivElement>, fitHeight?: number) {
   const [scale, setScale] = useState(0.72);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = containerRef.current;
     if (!element) return;
 
     const update = () => {
-      const availableWidth = Math.max(280, element.clientWidth);
-      const availableHeight = Math.max(420, window.innerHeight - 190);
+      const availableWidth = Math.max(fitHeight === undefined ? 280 : 1, element.clientWidth);
+      const availableHeight = fitHeight === undefined ? Math.max(420, window.innerHeight - 190) : Math.max(1, fitHeight);
       setScale(Math.min(1, availableWidth / A4_WIDTH_PX, availableHeight / A4_HEIGHT_PX));
     };
 
@@ -38,7 +40,7 @@ function usePreviewScale(containerRef: React.RefObject<HTMLDivElement>) {
       observer.disconnect();
       window.removeEventListener('resize', update);
     };
-  }, [containerRef]);
+  }, [containerRef, fitHeight]);
 
   return scale;
 }
@@ -363,9 +365,9 @@ function FillHintsOverlay({ documentModel, page, visible }: { documentModel: Can
   );
 }
 
-const CanvaDocumentPreview: React.FC<CanvaDocumentPreviewProps> = ({ documentModel, currentPage, showFillHints = false }) => {
+const CanvaDocumentPreview: React.FC<CanvaDocumentPreviewProps> = ({ documentModel, currentPage, showFillHints = false, fitHeight }) => {
   const shellRef = useRef<HTMLDivElement>(null);
-  const scale = usePreviewScale(shellRef);
+  const scale = usePreviewScale(shellRef, fitHeight);
   const pageIndex = Math.max(0, Math.min((documentModel?.pages.length || 1) - 1, currentPage - 1));
   const page = documentModel?.pages[pageIndex] || null;
   const shouldShowFillHints = showFillHints && pageIndex === 0;

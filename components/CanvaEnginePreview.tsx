@@ -6,10 +6,11 @@ interface CanvaEnginePreviewProps {
   documentModel: CanvasDocument | null;
   currentPage: number;
   showFillHints?: boolean;
+  fitHeight?: number;
 }
 
-const CanvaEnginePreview: React.FC<CanvaEnginePreviewProps> = ({ documentModel, currentPage, showFillHints = false }) => (
-  <CanvaDocumentPreview documentModel={documentModel} currentPage={currentPage} showFillHints={showFillHints} />
+const CanvaEnginePreview: React.FC<CanvaEnginePreviewProps> = ({ documentModel, currentPage, showFillHints = false, fitHeight }) => (
+  <CanvaDocumentPreview documentModel={documentModel} currentPage={currentPage} showFillHints={showFillHints} fitHeight={fitHeight} />
 );
 
-export default CanvaEnginePreview;
+export default React.memo(CanvaEnginePreview);
