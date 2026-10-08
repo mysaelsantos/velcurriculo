@@ -8,7 +8,10 @@ import { ConfirmProvider, useConfirm } from './VelSortable';
 import GradualBlur from './GradualBlur';
 import VoiceInput from './VoiceInput';
 import { trackVisitor } from '../../services/tracker';
+import type { PageHit } from '../../services/canvaHitTest';
+import { A4_WIDTH_PX } from '../../shared/a4';
 import { FORM_STEPS, type ChatAction, type ChatMessage } from './velModel';
+import { resolveEditTarget } from './velEditTarget';
 
 /**
  * Interface Vel — fluxo "Híbrido" do Claude Design ligado ao app real.
@@ -398,7 +401,11 @@ function VelScreen() {
   }, []);
 
   // Volta ao topo da folha a cada troca de etapa.
-  useEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0; }, [flow.step, flow.list, flow.open, v.terms]);
+  useEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0; }, [flow.step, flow.list, flow.open, v.terms, v.cardNonce]);
+
+  // O foco vindo de um toque na prévia (item a expandir, QR) é lido na montagem do card; depois
+  // disso não pode sobrar, ou reabriria o mesmo item em navegações que não vieram da prévia.
+  useEffect(() => { if (v.focus) v.clearFocus(); }, [v.focus]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Conversa sempre rola para a última mensagem.
   useEffect(() => {
@@ -446,6 +453,51 @@ function VelScreen() {
   const ph = useRotatingPlaceholder(p2 ? PLACEHOLDERS_P2 : flow.step === 'name' ? PLACEHOLDERS_P1_NAME : PLACEHOLDERS_P1);
   const showToast = !!v.toast && flow.view === 'cv' && !flow.open;
   const blocked = v.typing || (flow.step === 'pix' && v.pixState === 'checking');
+
+  /**
+   * Parte do currículo tocada, em px do conteúdo rolável da prévia. O painel sobe até cobrir boa
+   * parte da folha; o efeito abaixo rola a prévia para a parte tocada não ficar atrás dele.
+   * Vale só por um instante: o painel termina de crescer em ~0,6 s, e depois a rolagem é da pessoa.
+   */
+  const revealRef = useRef<{ top: number; bottom: number; until: number } | null>(null);
+  // Cada toque reavalia a rolagem, mesmo quando o card já estava aberto e a altura do painel não muda.
+  const [revealTap, setRevealTap] = useState(0);
+
+  /** Toque numa parte do currículo: abre o card dela já em modo edição (ver `velEditTarget`). */
+  const editFromPreview = (hit: PageHit) => {
+    const target = resolveEditTarget(hit.binding, v.resume, v.order);
+    if (!target) return;
+    // Fecha o teclado, como o gesto de abrir o painel já faz, para o card não nascer sob ele.
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    const cv = cvRef.current;
+    const page = cv?.querySelector<HTMLElement>('.vel-page-frame > div > .flex > div');
+    if (cv && page) {
+      const box = page.getBoundingClientRect();
+      const origin = box.top - cv.getBoundingClientRect().top + cv.scrollTop;
+      const scale = box.width / A4_WIDTH_PX;
+      revealRef.current = { top: origin + hit.rect.top * scale, bottom: origin + hit.rect.bottom * scale, until: Date.now() + 1200 };
+      setRevealTap(n => n + 1);
+    }
+    v.openCard(target);
+  };
+
+  // Painel aberto por um toque na prévia: mostra a parte tocada acima dele, quando houver espaço.
+  useEffect(() => {
+    const reveal = revealRef.current;
+    const cv = cvRef.current;
+    if (!reveal || !cv || !flow.open || Date.now() > reveal.until) return;
+    const visibleTop = headerBlurH + 8;
+    const visibleBottom = rootH - h - 30;
+    const room = visibleBottom - visibleTop;
+    if (room < 24) return; // o card cobre quase tudo: não há onde mostrar
+    const top = reveal.top - cv.scrollTop;
+    const bottom = reveal.bottom - cv.scrollTop;
+    if (top >= visibleTop && bottom <= visibleBottom) return; // já está à vista
+    // Cabe inteira: encosta no lado de onde ela veio. Maior que o espaço: mostra o começo.
+    const wanted = reveal.bottom - reveal.top <= room && bottom > visibleBottom ? reveal.bottom - visibleBottom : reveal.top - visibleTop;
+    const next = Math.max(0, Math.min(cv.scrollHeight - cv.clientHeight, wanted));
+    if (Math.abs(next - cv.scrollTop) > 2) cv.scrollTo({ top: next, behavior: 'smooth' });
+  }, [h, rootH, headerBlurH, flow.open, v.cardNonce, revealTap]);
 
   const send = () => {
     const t = input.trim();
@@ -587,9 +639,9 @@ function VelScreen() {
         {flow.view === 'cv' && (
           <div ref={cvRef} style={{ position: 'absolute', inset: 0, overflowY: 'auto' }}>
             <div style={{ padding: `${padT}px ${desktop ? 64 : 16}px ${padB}px`, animation: 'vcvin .6s cubic-bezier(.2,.8,.2,1) both' }}>
-              <VelResumePreview resume={v.resume} isPaid={v.isPaid} showFillHints={v.pending().length > 0} />
+              <VelResumePreview resume={v.resume} isPaid={v.isPaid} showFillHints={v.pending().length > 0} onEditTarget={editFromPreview} editEnabled={v.canEditFromPreview} />
               <div style={{ textAlign: 'center', fontSize: 11.5, color: '#8a94a6', padding: '12px 0 0' }}>
-                Toque no botão de etapas, à esquerda do campo de mensagem, para editar qualquer parte
+                {desktop ? 'Clique' : 'Toque'} em qualquer parte do currículo para editar. O botão de etapas, à esquerda do campo de mensagem, lista todas
               </div>
             </div>
           </div>
@@ -652,7 +704,7 @@ function VelScreen() {
                 */}
                 <div ref={bodyRef} style={{ height: Math.max(0, h - 20), overflowY: flow.open && !drag.on && modalH > cap ? 'auto' : 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch' } as React.CSSProperties}>
                   <div ref={modalRef} style={{ padding: `2px 18px ${ctaVisible ? CTA_SPACE : 18}px`, display: 'flex', flexDirection: 'column', gap: 14, opacity: Math.min(1, p * 1.4), pointerEvents: flow.open ? 'auto' : 'none', transition: drag.on ? 'none' : `opacity .35s ease, padding-bottom .45s ${ease}` }}>
-                    <div key={`${flow.list}-${flow.step}-${v.terms}`} style={{ display: 'flex', flexDirection: 'column', gap: 4, minHeight: flow.list ? 0 : 120, opacity: v.typing && !p2 ? 0.45 : 1, transition: 'opacity .25s', animation: `${flow.dir > 0 ? 'vR' : 'vL'} .45s cubic-bezier(.2,.8,.2,1) both` }}>
+                    <div key={`${flow.list}-${flow.step}-${v.terms}-${v.cardNonce}`} style={{ display: 'flex', flexDirection: 'column', gap: 4, minHeight: flow.list ? 0 : 120, opacity: v.typing && !p2 ? 0.45 : 1, transition: 'opacity .25s', animation: `${flow.dir > 0 ? 'vR' : 'vL'} .45s cubic-bezier(.2,.8,.2,1) both` }}>
                       {flow.list ? <StepList v={v} /> : <StepBody v={v} meta={meta} />}
                     </div>
                   </div>

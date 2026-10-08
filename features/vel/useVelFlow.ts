@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Education, Experience, ResumeData } from '../../types';
+import type { Education, Experience, QrLink, ResumeData } from '../../types';
 import { getImportFileValidationError } from '../../services/importFileValidation';
 import { montarRessalvasDaImportacao } from '../../shared/importWarnings';
 import { MAX_PROFESSIONAL_EXPERIENCES } from '../../shared/resumeLimits';
@@ -14,6 +14,7 @@ import {
   rememberPaidSnapshot, savePixSession, saveResumeToHistory, sendReview, validateCoupon,
 } from './velServices';
 import { moveItem } from './VelSortable';
+import type { EditTarget } from './velEditTarget';
 import { applyVelEdits, resumeForAssistant } from '../../shared/velChatEdits';
 import { looksLikeRole, nameFromAnswer, noDashes } from '../../shared/velText';
 
@@ -139,6 +140,15 @@ export function useVelFlow() {
   const [cropping, setCropping] = useState(false);
   const [periodTab, setPeriodTab] = useState<'start' | 'end'>('start');
 
+  /*
+   * Toque na prévia do currículo (ver `openCard`). FICA FORA do `Flow` de propósito: o `Flow` vai
+   * inteiro para o rascunho (`vel:draft:v1`), e um foco guardado ali sobreviveria ao toque e
+   * reabriria o mesmo curso/QR em navegações que nada têm a ver com a prévia (Etapas → Cursos).
+   * `focus` é lido uma vez, na montagem do card, e apagado em seguida (`clearFocus`).
+   */
+  const [cardNonce, setCardNonce] = useState(0);
+  const [focus, setFocus] = useState<{ step: StepKey; id?: string } | null>(null);
+
   // Importação
   const [importFile, setImportFile] = useState<{ ai: File | null; ct: File | null }>({ ai: null, ct: null });
   const [importErr, setImportErr] = useState<{ kind: ImportKind; message: string } | null>(null);
@@ -192,6 +202,13 @@ export function useVelFlow() {
   // paidVersion força a releitura depois de um pagamento confirmado.
   const isPaid = useMemo(() => readPaidSnapshots().includes(snapshotKey), [snapshotKey, paidVersion]);
   const price = Math.max(0.01, BASE_PRICE - (appliedCoupon?.discount || 0));
+  /**
+   * A prévia aceita toque para editar? Só na fase do currículo, e nunca quando trocar de card
+   * estragaria algo em andamento: o Pix aberto (a consulta de pagamento só roda no step `pix`),
+   * o recorte de foto (perderia o enquadramento), a importação (o resultado sobrescreve tudo) e
+   * os cartões que cobrem a tela (intro, "continuar de onde parou").
+   */
+  const canEditFromPreview = flow.phase === 2 && !intro && !resumeOffer && flow.step !== 'pix' && !cropping && importState !== 'busy';
   const first = (resume.personalInfo.name || '').split(' ')[0];
 
   /* ---------------- rascunho ---------------- */
@@ -288,6 +305,20 @@ export function useVelFlow() {
   /* ---------------- edição do currículo ---------------- */
 
   const patchResume = useCallback((fn: (r: ResumeData) => ResumeData) => setResume(r => fn(r)), []);
+
+  /**
+   * Lista de QR Codes extras (`qrLinks`). Ao ficar vazia a CHAVE é apagada, não zerada: `[]` é
+   * diferente de ausente no hash de "mesma versão" (`versionId`), e um currículo já pago que
+   * ganhasse `qrLinks: []` passaria a parecer não pago.
+   */
+  const setQrLinks = useCallback((fn: (list: QrLink[]) => QrLink[]) => {
+    patchResume(r => {
+      const next = fn(r.qrLinks ?? []);
+      if (next.length) return { ...r, qrLinks: next };
+      const { qrLinks: _removed, ...rest } = r;
+      return rest;
+    });
+  }, [patchResume]);
 
   const setPersonal = useCallback((field: keyof ResumeData['personalInfo'], value: string) => {
     patchResume(r => ({ ...r, personalInfo: { ...r.personalInfo, [field]: value } }));
@@ -406,6 +437,44 @@ export function useVelFlow() {
   }, []);
 
   const close = useCallback(() => setFlow(f => ({ ...f, open: false, list: false, edit: false })), []);
+
+  /**
+   * Abre o card de uma parte do currículo tocada na prévia. Sempre em modo edição (`edit: true`):
+   * assim "Salvar" fecha o painel em vez de seguir para a próxima etapa pendente (ver `commit`).
+   */
+  const openCard = useCallback((target: EditTarget) => {
+    const f = flowRef.current;
+    const r = resumeRef.current;
+    const isExp = target.step === 'exp' || target.step === 'period';
+    const expAt = target.itemId && isExp ? r.experiences.findIndex(e => e.id === target.itemId) : -1;
+    const eduAt = target.itemId && target.step === 'edu' ? r.education.findIndex(e => e.id === target.itemId) : -1;
+    const expIdx = expAt >= 0 ? expAt : f.expIdx || 0;
+    const eduIdx = eduAt >= 0 ? eduAt : f.eduIdx || 0;
+
+    // `openStep` não zera estes: um recorte de foto ou o seletor de cor ficariam "presos" e
+    // esconderiam o botão principal do card seguinte.
+    setPicker(false);
+    setCropping(false);
+    setPeriodTab('start');
+    setToast(null);
+
+    // O card pode já estar aberto e montado. `key` só muda com step/list, e o item aberto de
+    // Experiências e Cursos é estado local lido na montagem: nesses casos, forçar a remontagem.
+    // Formação lê `eduIdx` ao vivo e os demais cards (inclusive o de QR, que guarda a plataforma
+    // que a pessoa está digitando) não têm item: com o card já aberto, tocar de novo não os refaz.
+    const sameCard = f.open && !f.list && f.step === target.step;
+    const remount = !sameCard
+      || (isExp && expIdx !== (f.expIdx || 0))
+      || target.step === 'courses';
+    setFocus(target.itemId ? { step: target.step, id: target.itemId } : null);
+    if (remount) setCardNonce(n => n + 1);
+
+    setFlow(x => ({
+      ...x, step: target.step, open: true, list: false, edit: true, dir: 1, returnStep: undefined, expIdx, eduIdx,
+      ...(expAt >= 0 ? { period: periodFromExperience(r.experiences[expAt]) } : {}),
+    }));
+  }, []);
+  const clearFocus = useCallback(() => setFocus(null), []);
 
   const toPhase2 = useCallback((done: FormStep[], bin: Bin) => {
     later(() => {
@@ -961,8 +1030,8 @@ export function useVelFlow() {
     agree, setAgree, terms, setTerms, nudge, coupon, setCoupon, appliedCoupon, couponMsg, couponBusy, applyCoupon,
     pix, pixState, pixNote, startPix, checkPix, price, isPaid,
     dl, download, rating, setRating, rateTags, setRateTags, rateText, setRateText, finishRate,
-    first, user, asst, commit, openStep, close, runAction, pickStart, handleText,
-    patchResume, setPersonal, patchExperience, setPeriod, setEducation, setBin,
+    first, user, asst, commit, openStep, close, openCard, cardNonce, focus, clearFocus, canEditFromPreview, runAction, pickStart, handleText,
+    patchResume, setQrLinks, setPersonal, patchExperience, setPeriod, setEducation, setBin,
     selectExperience, addExperience, removeExperience, reorderExperiences, updateExperience, patchEducation, selectEducation, addEducation, removeEducation, reorderEducation,
     hardReset, continueDraft, viewDraft, discardDraft, openSaved, beginIntro,
   };

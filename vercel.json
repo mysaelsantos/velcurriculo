@@ -5,7 +5,7 @@
   "functions": {
     "api/**/*.ts": {
       "maxDuration": 60,
-      "includeFiles": "{public/fonts/docx/**,public/linkedin.png,public/whatsapp.png,public/perfil.png,node_modules/@resvg/resvg-wasm/index_bg.wasm}"
+      "includeFiles": "{public/fonts/docx/**,public/qr/**,public/linkedin.png,public/whatsapp.png,public/perfil.png,node_modules/@resvg/resvg-wasm/index_bg.wasm}"
     }
   },
   "headers": [

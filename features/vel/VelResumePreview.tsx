@@ -6,6 +6,8 @@ import { buildCanvaResumeDocument } from '../../services/canvaPdfDownload';
 import { getHeaderContrastColors } from '../../services/themeContrast';
 import useSwipeNavigation from '../../hooks/useSwipeNavigation';
 import ErrorBoundary from '../../components/ErrorBoundary';
+import type { PageHit } from '../../services/canvaHitTest';
+import PreviewTargetLayer from './VelPreviewTargets';
 
 const CanvaEnginePreview = React.lazy(() => import('../../components/CanvaEnginePreview'));
 
@@ -15,8 +17,20 @@ const CanvaEnginePreview = React.lazy(() => import('../../components/CanvaEngine
  * É o mesmo bloco de produção do `App.tsx` (motor Canva, paginação, arraste entre páginas e
  * escudo contra captura antes do pagamento), reproduzido aqui sem tocar no motor nem nos
  * componentes de prévia. As classes `preview-*` e `pagination-*` são as do `index.html`.
+ *
+ * Tocar numa parte do currículo (`onEditTarget`) também não mexe neles: a camada
+ * `PreviewTargetLayer` fica na moldura desta tela e lê o documento que já temos aqui.
  */
-export default function VelResumePreview({ resume, isPaid, showFillHints }: { resume: ResumeData; isPaid: boolean; showFillHints: boolean }) {
+export default function VelResumePreview({ resume, isPaid, showFillHints, onEditTarget, editEnabled = false }: {
+  resume: ResumeData;
+  isPaid: boolean;
+  showFillHints: boolean;
+  /** Toque (ou clique) numa parte do currículo. */
+  onEditTarget?: (hit: PageHit) => void;
+  editEnabled?: boolean;
+}) {
+  const frameRef = useRef<HTMLDivElement>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
   const [canvaDocument, setCanvaDocument] = useState<CanvasDocument | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -71,6 +85,7 @@ export default function VelResumePreview({ resume, isPaid, showFillHints }: { re
     <div className="preview-pagination-container w-full lg:w-auto">
       <div id="resume-preview" className="preview-wrapper w-full">
         <div
+          ref={frameRef}
           className="vel-page-frame w-full h-full"
           style={{ position: 'relative', touchAction: 'pan-y', userSelect: 'none', ...swipeStyle }}
           onTouchStart={event => {
@@ -110,11 +125,21 @@ export default function VelResumePreview({ resume, isPaid, showFillHints }: { re
           )}
           <ErrorBoundary>
             <React.Suspense fallback={<div className="flex min-h-[420px] items-center justify-center text-sm text-gray-500">Carregando preview Canva...</div>}>
-              <div className={`transition-all duration-300 ease-out ${isTemplateTransitioning ? 'opacity-0 scale-[0.985]' : 'opacity-100 scale-100'}`}>
+              <div ref={hostRef} className={`transition-all duration-300 ease-out ${isTemplateTransitioning ? 'opacity-0 scale-[0.985]' : 'opacity-100 scale-100'}`}>
                 <CanvaEnginePreview documentModel={canvaDocument} currentPage={currentPage} showFillHints={showFillHints} />
               </div>
             </React.Suspense>
           </ErrorBoundary>
+          {onEditTarget && (
+            <PreviewTargetLayer
+              frameRef={frameRef}
+              hostRef={hostRef}
+              page={canvaDocument?.pages[currentPage - 1] ?? null}
+              enabled={editEnabled && !shield && !isTemplateTransitioning && Boolean(canvaDocument)}
+              bandIsDark={!getHeaderContrastColors(color).isLight}
+              onSelect={onEditTarget}
+            />
+          )}
         </div>
       </div>
       {previewError && (

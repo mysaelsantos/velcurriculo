@@ -173,6 +173,7 @@ O motor so vira candidato quando todos estes pontos forem verdadeiros:
 | 2026-05-23 | Correcao de textos colados no fluxo Canva | `services/canvaDocument.ts` adiciona margem de seguranca na altura de texto; `scripts/canva-engine-smoke.ts` valida gap minimo entre titulo de secao e texto anterior |
 | 2026-05-23 | Validacao visual apos colisao | `artifacts/canva-main-test-flow/main-export-page-1-after-collision-fix.png`: sem mojibake, sem sobreposicao nas secoes destacadas, A4 `1588x2246`, canto inferior direito branco |
 | 2026-05-23 | Deploy apos correcao de colisao | Deploy Vercel `dpl_CisbFZYp7erVECPTn2ZvBs3gAbxd` pronto e aliasado para `teste.velcurriculo.com.br`; HTTP publico retornou 200 |
+| 2026-10-07 | Vel: tocar no curriculo abre o card da parte | A previa Canva continua **somente leitura** (`listening={false}`, componentes compartilhados com o editor classico intactos). A interacao fica na camada da Vel: `features/vel/VelPreviewTargets.tsx` converte o ponteiro para px do A4, `services/canvaHitTest.ts` acha o campo pelo `binding` do no e `features/vel/velEditTarget.ts` mapeia `binding` -> card. `CanvasBinding.sourceId` (id do item) evita o indice da lista filtrada. `npm run test:vel:target` cobre os 3 templates, itens em branco, divisao de pagina e mutacoes |
 
 ## Proxima Frente Recomendada
 

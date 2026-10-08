@@ -52,6 +52,16 @@ export interface Style {
   showLinkedinQr?: boolean;
 }
 
+/**
+ * QR Code extra de uma plataforma (GitHub, Instagram, Behance...), alem do WhatsApp e do
+ * LinkedIn. `platform` e o id do catalogo (`shared/qrPlatforms.ts`); `url` ja vem normalizada.
+ */
+export interface QrLink {
+  id: string;
+  platform: string;
+  url: string;
+}
+
 export interface ResumeData {
   personalInfo: PersonalInfo;
   summary: string;
@@ -61,6 +71,12 @@ export interface ResumeData {
   languages: Language[];
   skills: string[];
   style: Style;
+  /**
+   * Opcional DE PROPOSITO e fora do `emptyResume()`: a chave entra no hash de "mesma versao"
+   * (`resumeSnapshotKey`), e `[]` e diferente de ausente — injetar `[]` num curriculo antigo
+   * faria uma versao ja paga parecer nao paga. Quem remove o ultimo item apaga a chave.
+   */
+  qrLinks?: QrLink[];
 }
 
 // Interface estendida para a paginação

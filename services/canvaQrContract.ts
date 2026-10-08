@@ -2,13 +2,14 @@ import QRCode from 'qrcode';
 import type { ResumeData } from '../types.js';
 import { A4_HEIGHT_PX, A4_WIDTH_PX } from '../shared/a4.js';
 import { getCanvasTemplateSpec } from './canvaTemplateSpecs.js';
-import { buildLinkedinQrUrl, buildWhatsappQrUrl, QR_ERROR_CORRECTION, QR_PIXELS_PER_MODULE, qrPngDataUrl } from '../shared/qrContract.js';
+import { buildLinkedinQrUrl, buildWhatsappQrUrl, getResumeQrEntries, QR_ERROR_CORRECTION, QR_PIXELS_PER_MODULE, qrPngDataUrl } from '../shared/qrContract.js';
 
-export type CanvasQrKind = 'linkedin' | 'whatsapp';
+/** `linkedin` e `whatsapp` sao os fixos; os extras usam o id do item de `qrLinks`. */
+export type CanvasQrKind = string;
 
 export interface CanvasQrContractItem {
   id: CanvasQrKind;
-  label: 'LinkedIn' | 'WhatsApp';
+  label: string;
   value: string;
   color: string;
   iconSrc: string;
@@ -53,14 +54,15 @@ export interface CanvasQrContract {
 export const normalizeLinkedinUrl = buildLinkedinQrUrl;
 export const normalizeWhatsappUrl = buildWhatsappQrUrl;
 
+/** Mesma lista do motor do servidor (`getResumeQrEntries`): LinkedIn, WhatsApp e os extras, no maximo `MAX_QR_TOTAL`. */
 export function getCanvasQrItems(resume: ResumeData): CanvasQrContractItem[] {
-  const items: CanvasQrContractItem[] = [];
-  const linkedin = resume.style?.showLinkedinQr !== false ? normalizeLinkedinUrl(resume.personalInfo?.linkedin) : '';
-  const whatsapp = resume.style?.showQRCode ? normalizeWhatsappUrl(resume.personalInfo?.whatsappPhone || resume.personalInfo?.phone) : '';
-
-  if (linkedin) items.push({ id: 'linkedin', label: 'LinkedIn', value: linkedin, color: '#0a66c2', iconSrc: '/linkedin.png' });
-  if (whatsapp) items.push({ id: 'whatsapp', label: 'WhatsApp', value: whatsapp, color: '#22c55e', iconSrc: '/whatsapp.png' });
-  return items;
+  return getResumeQrEntries(resume).map(entry => ({
+    id: entry.id,
+    label: entry.label,
+    value: entry.value,
+    color: entry.color,
+    iconSrc: `/${entry.icon}`,
+  }));
 }
 
 export function createCanvasQrContract(resume: ResumeData): CanvasQrContract | null {

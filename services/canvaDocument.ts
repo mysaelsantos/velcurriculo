@@ -14,6 +14,12 @@ export interface CanvasBinding {
   source: 'resume' | 'theme' | 'asset' | 'generated';
   path: string;
   label?: string;
+  /**
+   * `id` do item de origem (experiencia, formacao, curso ou idioma). O indice em `path`
+   * (`experiences.1.jobTitle`) e o da lista JA FILTRADA, sem os itens em branco que a Vel cria de
+   * proposito — nao serve para voltar ao item. O `id` serve, e sobrevive a reordenar e excluir.
+   */
+  sourceId?: string;
 }
 
 interface BaseCanvasNode {
@@ -540,6 +546,11 @@ function iconNode(input: Omit<CanvasIconNode, 'type' | 'name' | 'rotation' | 'vi
 
 const clean = (value: unknown) => String(value || '').replace(/\s+/g, ' ').trim();
 const multiline = (value: unknown) => String(value || '').replace(/\r\n/g, '\n').trim();
+
+/** Binding de um campo do curriculo. `sourceId` so entra quando o item tem `id` (rascunhos antigos podem nao ter). */
+const resumeBinding = (path: string, sourceId?: string): CanvasBinding => (
+  sourceId ? { source: 'resume', path, sourceId } : { source: 'resume', path }
+);
 
 async function withQrData(items: CanvasQrItem[]) {
   return Promise.all(items.map(async item => {
@@ -1262,7 +1273,7 @@ function makeSkillPillBlock(skills: string[], y: number, spec: CanvasTemplateSpe
   };
 }
 
-function makeLanguageInlineBlock(languages: Array<{ language?: string; proficiency?: string }>, y: number, spec: CanvasTemplateSpec): FlowBlock {
+function makeLanguageInlineBlock(languages: Array<{ id?: string; language?: string; proficiency?: string }>, y: number, spec: CanvasTemplateSpec): FlowBlock {
   const nodes: CanvasNode[] = [];
   const maxRight = A4_WIDTH_PX - spec.page.paddingX;
   let cursorX = spec.page.paddingX;
@@ -1303,7 +1314,7 @@ function makeLanguageInlineBlock(languages: Array<{ language?: string; proficien
       fill: spec.typography.body.fill,
       lineHeight: spec.typography.body.lineHeightPx / spec.typography.body.size,
       text: label,
-      binding: { source: 'resume', path: `languages.${index}.language` },
+      binding: resumeBinding(`languages.${index}.language`, language.id),
     });
     const valueX = shouldStackValue ? cursorX : sameLineValueX;
     const valueY = shouldStackValue ? cursorY + labelNode.height + 2 : cursorY;
@@ -1321,7 +1332,7 @@ function makeLanguageInlineBlock(languages: Array<{ language?: string; proficien
       fill: spec.typography.body.fill,
       lineHeight: spec.typography.body.lineHeightPx / spec.typography.body.size,
       text: value,
-      binding: { source: 'resume', path: `languages.${index}.proficiency` },
+      binding: resumeBinding(`languages.${index}.proficiency`, language.id),
     });
     nodes.push(labelNode);
     if (value) nodes.push(valueNode);
@@ -1414,7 +1425,7 @@ function buildTemplateFlow(resume: ResumeData, theme: string, startY: number, sp
         fontWeight: '700',
         fill: spec.typography.itemTitle.fill,
         lineHeight: spec.typography.itemTitle.lineHeightPx / spec.typography.itemTitle.size,
-        binding: { source: 'resume', path: clean(experience.jobTitle) ? `experiences.${index}.jobTitle` : `experiences.${index}.company` },
+        binding: resumeBinding(clean(experience.jobTitle) ? `experiences.${index}.jobTitle` : `experiences.${index}.company`, experience.id),
       });
         nodes.push(title);
         cursorY = title.y + title.height + 4;
@@ -1431,7 +1442,7 @@ function buildTemplateFlow(resume: ResumeData, theme: string, startY: number, sp
         lineHeight: spec.typography.date.lineHeightPx / spec.typography.date.size,
         align: 'right',
         preserveLineBreaks: true,
-        binding: { source: 'resume', path: `experiences.${index}.dates` },
+        binding: resumeBinding(`experiences.${index}.dates`, experience.id),
         }));
       }
 
@@ -1440,7 +1451,7 @@ function buildTemplateFlow(resume: ResumeData, theme: string, startY: number, sp
         name: 'Empresa',
         fill: spec.typography.muted.fill,
         lineHeight: spec.typography.muted.lineHeightPx / spec.typography.muted.size,
-        binding: { source: 'resume', path: `experiences.${index}.company` },
+        binding: resumeBinding(`experiences.${index}.company`, experience.id),
       });
         nodes.push(company);
         cursorY = company.y + company.height + 4;
@@ -1452,7 +1463,7 @@ function buildTemplateFlow(resume: ResumeData, theme: string, startY: number, sp
         fill: spec.typography.muted.fill,
         lineHeight: spec.typography.body.lineHeightPx / spec.typography.body.size,
         align: 'justify',
-        binding: { source: 'resume', path: `experiences.${index}.description` },
+        binding: resumeBinding(`experiences.${index}.description`, experience.id),
       });
         nodes.push(desc);
       }
@@ -1488,7 +1499,7 @@ function buildTemplateFlow(resume: ResumeData, theme: string, startY: number, sp
         fontWeight: '700',
         fill: spec.typography.itemTitle.fill,
         lineHeight: spec.typography.itemTitle.lineHeightPx / spec.typography.itemTitle.size,
-        binding: { source: 'resume', path: clean(edu.degree) ? `education.${index}.degree` : `education.${index}.institution` },
+        binding: resumeBinding(clean(edu.degree) ? `education.${index}.degree` : `education.${index}.institution`, edu.id),
       });
         nodes.push(title);
         cursorY = title.y + title.height + 5;
@@ -1504,7 +1515,7 @@ function buildTemplateFlow(resume: ResumeData, theme: string, startY: number, sp
         lineHeight: spec.typography.date.lineHeightPx / spec.typography.date.size,
         align: 'right',
         preserveLineBreaks: true,
-        binding: { source: 'resume', path: `education.${index}.dates` },
+        binding: resumeBinding(`education.${index}.dates`, edu.id),
         }));
       }
 
@@ -1513,7 +1524,7 @@ function buildTemplateFlow(resume: ResumeData, theme: string, startY: number, sp
         name: 'Instituicao',
         fill: spec.typography.muted.fill,
         lineHeight: spec.typography.muted.lineHeightPx / spec.typography.muted.size,
-        binding: { source: 'resume', path: `education.${index}.institution` },
+        binding: resumeBinding(`education.${index}.institution`, edu.id),
         }));
       }
 
@@ -1541,7 +1552,7 @@ function buildTemplateFlow(resume: ResumeData, theme: string, startY: number, sp
         fontWeight: '700',
         fill: spec.typography.itemTitle.fill,
         lineHeight: spec.typography.itemTitle.lineHeightPx / spec.typography.itemTitle.size,
-        binding: { source: 'resume', path: clean(course.name) ? `courses.${index}.name` : `courses.${index}.institution` },
+        binding: resumeBinding(clean(course.name) ? `courses.${index}.name` : `courses.${index}.institution`, course.id),
       });
         nodes.push(title);
         cursorY = title.y + title.height + 5;
@@ -1557,7 +1568,7 @@ function buildTemplateFlow(resume: ResumeData, theme: string, startY: number, sp
         lineHeight: spec.typography.date.lineHeightPx / spec.typography.date.size,
         align: 'right',
         preserveLineBreaks: true,
-        binding: { source: 'resume', path: `courses.${index}.completionDate` },
+        binding: resumeBinding(`courses.${index}.completionDate`, course.id),
         }));
       }
 
@@ -1566,7 +1577,7 @@ function buildTemplateFlow(resume: ResumeData, theme: string, startY: number, sp
         name: 'Instituicao',
         fill: spec.typography.muted.fill,
         lineHeight: spec.typography.muted.lineHeightPx / spec.typography.muted.size,
-        binding: { source: 'resume', path: `courses.${index}.institution` },
+        binding: resumeBinding(`courses.${index}.institution`, course.id),
         }));
       }
 

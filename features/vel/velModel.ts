@@ -11,7 +11,9 @@ import type { Experience, Language, ResumeData, Style } from '../../types';
 export type StepKey =
   | 'start' | 'ai' | 'ctps' | 'ctpsHelp'
   | 'name' | 'role' | 'bin' | 'exp' | 'period' | 'edu' | 'courses' | 'contact' | 'address' | 'age' | 'marital' | 'cnh' | 'style' | 'photo' | 'langs' | 'skills' | 'summary'
-  | 'pay' | 'pix' | 'download' | 'rate';
+  | 'pay' | 'pix' | 'download' | 'rate'
+  /** Card "Redes e QR Codes": FORA de `FormStep`/`FORM_STEPS` de propósito (não entra em pendentes nem no "N de 17"). */
+  | 'qr';
 
 export type FormStep = Extract<StepKey, 'name' | 'role' | 'bin' | 'exp' | 'period' | 'edu' | 'courses' | 'contact' | 'address' | 'age' | 'marital' | 'cnh' | 'style' | 'photo' | 'langs' | 'skills' | 'summary'>;
 
@@ -21,6 +23,13 @@ export const STEP_LABEL: Record<FormStep, string> = {
   name: 'Nome', role: 'Cargo', bin: 'Já trabalhou?', exp: 'Experiência', period: 'Período', edu: 'Formação', courses: 'Cursos',
   contact: 'Contato', address: 'Endereço', age: 'Idade', marital: 'Estado civil', cnh: 'CNH', style: 'Visual', photo: 'Foto', langs: 'Idiomas', skills: 'Habilidades', summary: 'Resumo',
 };
+
+/**
+ * O card de QR Codes é opcional e fica fora da lista obrigatória: uma etapa nova em `FORM_STEPS`
+ * deixaria todo rascunho antigo "pendente" — some "Baixar currículo" até para quem já pagou, e
+ * "continuar de onde parou" cairia no card em vez do pagamento.
+ */
+export const QR_STEP_LABEL = 'Redes e QR Codes';
 
 export type MonthYear = { m: number; y: number };
 export type Period = { start: MonthYear; end: MonthYear; current: boolean };

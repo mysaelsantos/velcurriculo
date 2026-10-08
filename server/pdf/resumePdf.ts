@@ -12,7 +12,7 @@ import type {
 } from '../../types.js';
 import { MAX_PROFESSIONAL_EXPERIENCES } from '../../shared/resumeLimits.js';
 import { resumeFileName } from '../../shared/resumeFileName.js';
-import { buildLinkedinQrUrl, buildWhatsappQrUrl, QR_ERROR_CORRECTION, qrPngDataUrl } from '../../shared/qrContract.js';
+import { getResumeQrEntries, QR_ERROR_CORRECTION, qrPngDataUrl } from '../../shared/qrContract.js';
 import { MAX_JSON_BODY_BYTES } from '../http/guards.js';
 import { extractPdfTextItems } from './pdfTextPositions.js';
 import { pdfFontDescriptors, pdfFontFamilyFor } from './pdfFonts.js';
@@ -157,22 +157,9 @@ function normalizeTemplate(value: unknown): TemplateName {
   return 'template-modern';
 }
 
-function whatsappLink(phone: string): string | null {
-  return buildWhatsappQrUrl(phone) || null;
-}
-
-function linkedinLink(linkedin?: string): string | null {
-  return buildLinkedinQrUrl(text(linkedin)) || null;
-}
-
+/** LinkedIn, WhatsApp e os extras: a mesma lista do motor Canva (`shared/qrContract.ts`). */
 function getQrItems(resume: ResumeData) {
-  const phone = text(resume.personalInfo?.whatsappPhone || resume.personalInfo?.phone);
-  const items: Array<{ label: string; value: string; icon: string }> = [];
-  const whatsapp = resume.style?.showQRCode ? whatsappLink(phone) : null;
-  const linkedin = resume.style?.showLinkedinQr !== false ? linkedinLink(resume.personalInfo?.linkedin) : null;
-  if (linkedin) items.push({ label: 'LinkedIn', value: linkedin, icon: 'linkedin.png' });
-  if (whatsapp) items.push({ label: 'WhatsApp', value: whatsapp, icon: 'whatsapp.png' });
-  return items;
+  return getResumeQrEntries(resume).map(({ label, value, icon }) => ({ label, value, icon }));
 }
 
 /**

@@ -17,6 +17,9 @@
  * A mensagem pre-preenchida custava a legibilidade do proprio QR: um codigo que a camera nao
  * le nao tem valor nenhum. Por isso a URL vai limpa.
  */
+import type { ResumeData } from '../types.js';
+import { getQrPlatform, MAX_QR_TOTAL, normalizeQrUrl, qrPlatformIconFile } from './qrPlatforms.js';
+
 export const QR_ERROR_CORRECTION = 'M' as const;
 
 /**
@@ -56,4 +59,46 @@ export function buildWhatsappQrUrl(phone?: string): string {
   const digits = String(phone || '').replace(/\D/g, '');
   if (digits.length < 10 || digits.length > 11) return '';
   return `https://wa.me/55${digits}`;
+}
+
+/** Um QR do curriculo, pronto para qualquer motor desenhar. */
+export interface QrEntry {
+  id: string;
+  label: string;
+  value: string;
+  color: string;
+  /** Arquivo do selo, relativo a `public/` (sem barra inicial). */
+  icon: string;
+}
+
+/**
+ * Os QRs que o curriculo tem, na ordem em que aparecem no cartao: LinkedIn, WhatsApp e depois os
+ * extras (`qrLinks`) na ordem da pessoa. UMA lista para o motor Canva (cliente) e o pdfmake
+ * (servidor): antes cada um montava a sua e so conhecia dois QRs.
+ *
+ * Teto de `MAX_QR_TOTAL` no total — o excedente (sempre os extras do fim) e ignorado, porque o
+ * cartao cresce 87 px por QR e passa a esmagar o texto da pagina 1. Extra com plataforma
+ * desconhecida ou URL que nao passa na normalizacao tambem fica de fora: melhor sem o QR do que
+ * um QR ilegivel ou apontando para `javascript:` num arquivo pago.
+ *
+ * Curriculo sem `qrLinks` (todos os antigos) devolve exatamente o que os dois motores
+ * devolviam antes.
+ */
+export function getResumeQrEntries(resume: ResumeData): QrEntry[] {
+  const entries: QrEntry[] = [];
+  const linkedin = resume.style?.showLinkedinQr !== false ? buildLinkedinQrUrl(resume.personalInfo?.linkedin) : '';
+  const whatsapp = resume.style?.showQRCode ? buildWhatsappQrUrl(resume.personalInfo?.whatsappPhone || resume.personalInfo?.phone) : '';
+  if (linkedin) entries.push({ id: 'linkedin', label: 'LinkedIn', value: linkedin, color: '#0a66c2', icon: 'linkedin.png' });
+  if (whatsapp) entries.push({ id: 'whatsapp', label: 'WhatsApp', value: whatsapp, color: '#22c55e', icon: 'whatsapp.png' });
+
+  const seen = new Set<string>(entries.map(entry => entry.id));
+  for (const link of resume.qrLinks ?? []) {
+    const platform = getQrPlatform(link?.platform);
+    const normalized = normalizeQrUrl(link?.url ?? '');
+    if (!platform || !normalized.url) continue;
+    const id = link.id && !seen.has(link.id) ? link.id : `${platform.id}-${entries.length}`;
+    seen.add(id);
+    entries.push({ id, label: platform.name, value: normalized.url, color: platform.hex, icon: qrPlatformIconFile(platform.id) });
+  }
+  return entries.slice(0, MAX_QR_TOTAL);
 }

@@ -65,6 +65,24 @@
   filter: drop-shadow(0 1px 1px rgba(15, 23, 41, .06)) drop-shadow(0 10px 24px rgba(15, 23, 41, .08));
 }
 
+/* Tocar numa parte do currículo abre o card dela (VelPreviewTargets.tsx).
+   O contorno é filho direto da moldura e NÃO tem a classe .flex: os seletores acima não o pegam.
+   Uma linha fina de uma cor só: azul no papel, branca sobre a faixa escura do cabeçalho — a cor
+   (borda e fundo) vem do componente, que sabe o que está por baixo. */
+.vel-target-outline {
+  position: absolute;
+  z-index: 5;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 1.5px solid #2563eb;
+  border-radius: 6px;
+  background: rgba(37, 99, 235, .06);
+  opacity: 0;
+  transition: opacity .15s ease;
+}
+/* A moldura já define `cursor` em linha (grab / default), por isso o !important. */
+.vel-page-frame.vel-target-hover { cursor: pointer !important; }
+
 /* Blur atrás do painel: a opacidade (prop do GradualBlur) acompanha a abertura do painel com a
    mesma curva da altura dele; durante o arrasto segue o dedo, sem transição. */
 .vel-dock-blur .gradual-blur-inner > div { transition: opacity .5s cubic-bezier(.32,.72,0,1); }
