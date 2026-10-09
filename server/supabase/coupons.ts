@@ -116,9 +116,12 @@ export async function requestAffiliateWithdraw(input: { code?: unknown; pin?: un
   return data;
 }
 
-export async function validateCoupon(code: string, email?: string): Promise<CouponValidationResult> {
+export async function validateCoupon(code: unknown, email?: unknown): Promise<CouponValidationResult> {
+  if (typeof code !== 'string' || code.length > 120) return { valid: false, message: 'Código de cupom inválido.' };
+  if (email !== undefined && email !== null && typeof email !== 'string') return { valid: false, message: 'E-mail inválido.' };
   const cleanCode = code.toUpperCase().trim();
-  const userEmail = email?.toLowerCase().trim();
+  const userEmail = typeof email === 'string' ? email.toLowerCase().trim() : undefined;
+  if (userEmail && (userEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(userEmail))) return { valid: false, message: 'E-mail inválido.' };
 
   if (!cleanCode) return { valid: false, message: 'Digite um código de cupom' };
   if (!hasSupabaseServerConfig()) return { valid: false, message: 'Supabase não configurado.' };

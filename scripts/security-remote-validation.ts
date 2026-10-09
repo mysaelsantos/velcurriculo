@@ -63,7 +63,7 @@ if(sqlVerification&&sqlAudit){
    if(name==='no_browser_truncate_trigger_references'&&passed===false){
     const remaining=audit.grants.filter((entry:any)=>['TRUNCATE','TRIGGER','REFERENCES'].includes(entry.privilege_type));
     if(!remaining.length||remaining.some((entry:any)=>entry.table_schema!=='storage'))blockingFindings.push('Residual broad privileges outside managed storage');
-    report.limitations.push('Managed storage tables retain provider-owned TRUNCATE/TRIGGER/REFERENCES grants; the project postgres role cannot revoke grants made by supabase_storage_admin. Provider intervention remains pending.');
+    report.limitations.push('Managed storage tables retain provider-owned TRUNCATE/TRIGGER/REFERENCES grants; these were not revoked. Storage is not exposed through the Data API; residual internal grants alone do not demonstrate browser access.');
    }else if(passed!==true)blockingFindings.push('Effective SQL permission check failed: '+name);
   }
   report.checks.push({kind:'effective-sql-metadata',checkedAt:verification.checkedAt,policies:audit.policies.length,grants:audit.grants.length,checks:verification.checks,appliedMigrations:verification.history.length,checksumsMatch:hashesMatch});
