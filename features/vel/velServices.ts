@@ -37,14 +37,14 @@ export const BASE_PRICE = 5;
 
 export type CouponResult = { ok: true; code: string; discount: number } | { ok: false; message: string };
 
-export async function validateCoupon(code: string, email: string): Promise<CouponResult> {
+export async function validateCoupon(code: string, email: string, resume?:ResumeData): Promise<CouponResult> {
   const clean = code.trim().toUpperCase();
   if (!clean) return { ok: false, message: 'Digite um código de cupom' };
   try {
     const response = await fetch('/api/coupons/validate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code: clean, email: email.toLowerCase().trim() }),
+      body: JSON.stringify({ code: clean, email: email.toLowerCase().trim(),resume:resume?{...resume,personalInfo:{...resume.personalInfo,profilePicture:''}}:undefined }),
     });
     const data = await response.json();
     if (!response.ok || !data.valid) return { ok: false, message: data.message || 'Cupom não encontrado' };

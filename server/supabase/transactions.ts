@@ -1,4 +1,5 @@
 import { logServerError } from '../http/safeLogging.js';
+import { RequestSecurityError } from '../http/requestSecurity.js';
 import { getSupabaseServerClient, hasSupabaseServerConfig } from './serverClient.js';
 import { statusSecretMatches } from '../security/resumeAuthorization.js';
 import { provisionProfileFromTransaction } from './profiles.js';
@@ -16,6 +17,16 @@ export async function createPendingTransaction(input: {
 }) {
   if (!hasSupabaseServerConfig()) return null;
   const supabase = getSupabaseServerClient();
+  if(input.couponCode){
+    const {data,error}=await supabase.rpc('create_coupon_payment_intent',{input_value:{
+      external_reference:input.externalReference,amount:input.amount,customer_name:input.customerName||null,
+      customer_email:input.customerEmail||null,coupon_code:input.couponCode,resume_snapshot:input.resumeSnapshot||null,
+      resume_hash:input.resumeHash||null,status_secret_hash:input.statusSecretHash||null,product:input.product||'pdf_only',
+    }});
+    if(error)throw error;
+    if(!data)throw new RequestSecurityError(400,'Este cupom não está disponível para este currículo.');
+    return data;
+  }
   const { data, error } = await supabase
     .from('transactions')
     .upsert({

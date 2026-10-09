@@ -224,7 +224,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (route === 'coupons-validate') {
       if (req.method !== 'POST') return res.status(405).json({ message: 'Method not allowed.' });
-      const result = await validateCoupon(req.body?.code ?? '', req.body?.email);
+      if(req.body?.resume!==undefined&&!isValidResumePayload(req.body.resume))return res.status(400).json({message:'Currículo inválido.'});
+      const result = await validateCoupon(req.body?.code ?? '', req.body?.email,req.body?.resume);
       if (!result.valid) return res.status(400).json({ message: result.message || 'Cupom invalido.' });
       return res.status(200).json(result);
     }

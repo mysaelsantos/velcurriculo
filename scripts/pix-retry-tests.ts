@@ -6,7 +6,7 @@ process.env.PAYMENT_REQUEST_ENCRYPTION_KEY='controlled-payment-key-never-used-re
 process.env.MERCADO_PAGO_ACCESS_TOKEN='controlled-provider-token';
 process.env.APP_BASE_URL='https://controlled.example.invalid';
 process.env.NODE_ENV='test';
-let request:any, transaction:any, couponReads=0, finalizeFails=true;
+let request:any, transaction:any, couponReads=0, finalizeFails=true,reservationDenied=false;
 const providerCalls:any[]=[];
 globalThis.fetch=(async(input:any,init:RequestInit={})=>{
   const url=new URL(String(input)),method=init.method||'GET';
@@ -34,6 +34,11 @@ globalThis.fetch=(async(input:any,init:RequestInit={})=>{
     couponReads++;
     // The coupon has become unavailable by the time the request is retried.
     return json(couponReads===1?[{code:'CONTROLLED',type:'fixed',value:1,is_active:true,max_uses:100,usage_count:0,max_uses_per_user:1,used_by:[]}]:[]);
+  }
+  if(url.pathname.endsWith('/rpc/check_coupon_resume'))return json(true);
+  if(url.pathname.endsWith('/rpc/create_coupon_payment_intent')){
+    if(reservationDenied)return json(null);
+    transaction ||= {...body.input_value,id:'controlled-transaction'};return json(transaction);
   }
   if(url.pathname.endsWith('/transactions')) {
     if(method==='GET')return json(transaction?[transaction]:[]);
@@ -76,4 +81,8 @@ assert.equal(providerCalls.length,2);
 process.env.PAYMENT_REQUEST_ENCRYPTION_KEY=dedicatedKey;
 assert.equal((await call({product:'unrecognized'})).statusCode,400);
 assert.equal((await call({resume:{...resume,experiences:[null]}})).statusCode,400);
+request=null;transaction=null;couponReads=0;reservationDenied=true;
+const deniedReservation=await call();assert.equal(deniedReservation.statusCode,400);
+assert.equal(deniedReservation.body.message,'Este cupom não está disponível para este currículo.');
+assert.equal(providerCalls.length,2,'An atomic identity/capacity denial must happen before calling the payment provider');
 console.log('pix-retry: interrupted checkout, original offer, provider idempotency, new/legacy cached responses, missing-key denial and malformed requests PASS');

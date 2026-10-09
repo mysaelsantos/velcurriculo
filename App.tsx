@@ -2381,7 +2381,8 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     code: cleanCode,
-                    email: resumeData.personalInfo.email?.toLowerCase().trim()
+                    email: resumeData.personalInfo.email?.toLowerCase().trim(),
+                    resume:{...resumeData,personalInfo:{...resumeData.personalInfo,profilePicture:''}}
                 })
             });
             const validation = await response.json();

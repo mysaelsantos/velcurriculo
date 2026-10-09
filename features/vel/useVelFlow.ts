@@ -826,7 +826,7 @@ export function useVelFlow() {
   const applyCoupon = useCallback(async () => {
     if (couponBusy || !coupon.trim()) return;
     setCouponBusy(true);
-    const result = await validateCoupon(coupon, resumeRef.current.personalInfo.email);
+    const result = await validateCoupon(coupon, resumeRef.current.personalInfo.email,resumeRef.current);
     setCouponBusy(false);
     if (result.ok) {
       setAppliedCoupon({ code: result.code, discount: result.discount });

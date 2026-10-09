@@ -116,7 +116,7 @@ export async function requestAffiliateWithdraw(input: { code?: unknown; pin?: un
   return data;
 }
 
-export async function validateCoupon(code: unknown, email?: unknown): Promise<CouponValidationResult> {
+export async function validateCoupon(code: unknown, email?: unknown, snapshot?: unknown): Promise<CouponValidationResult> {
   if (typeof code !== 'string' || code.length > 120) return { valid: false, message: 'Código de cupom inválido.' };
   if (email !== undefined && email !== null && typeof email !== 'string') return { valid: false, message: 'E-mail inválido.' };
   const cleanCode = code.toUpperCase().trim();
@@ -135,7 +135,8 @@ export async function validateCoupon(code: unknown, email?: unknown): Promise<Co
   const coupon = mapCoupon(data);
 
   if (!coupon.isActive) return { valid: false, message: 'Este cupom não está mais ativo' };
-  if (coupon.usageCount >= coupon.maxUses) return { valid: false, message: 'Este cupom atingiu o limite de usos' };
+  const unavailable = 'Este cupom não está disponível para este currículo.';
+  if (coupon.usageCount >= coupon.maxUses) return { valid: false, message: unavailable };
 
   if (userEmail && Array.isArray(coupon.usedBy)) {
     const userUsageCount = coupon.usedBy.filter(item => item === userEmail).length;
@@ -143,11 +144,17 @@ export async function validateCoupon(code: unknown, email?: unknown): Promise<Co
     if (userUsageCount >= maxUsesPerUser) {
       return {
         valid: false,
-        message: maxUsesPerUser === 1
-          ? 'Você já utilizou este cupom'
-          : `Você já utilizou este cupom ${userUsageCount} vez(es). Limite: ${maxUsesPerUser}`
+        message: unavailable
       };
     }
+  }
+
+  if (snapshot !== undefined) {
+    const {data: eligible,error: identityError}=await supabase.rpc('check_coupon_resume',{
+      code_value:cleanCode,email_value:userEmail||'',snapshot_value:snapshot,
+    });
+    if(identityError)throw identityError;
+    if(eligible!==true)return {valid:false,message:unavailable};
   }
 
   const discount = Number(calculateDiscount(coupon).toFixed(2));

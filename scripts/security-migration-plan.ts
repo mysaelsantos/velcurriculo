@@ -11,6 +11,7 @@ export const SECURITY_MIGRATIONS=[
  '202610090001_internal_trigger_permissions.sql',
  '202610090002_private_admin_helper.sql',
  '202610090003_pg_net_private_registration.sql',
+ '202610090004_coupon_resume_identity.sql',
 ] as const;
 export type SecurityMigration={version:string;checksum:string;sql:string};
 export function readSecurityMigrations(directory=path.join('supabase','migrations')):SecurityMigration[] {

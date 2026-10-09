@@ -8,7 +8,7 @@ $runStatus = 'running'
 $reportPath = Join-Path $validationDirectory 'postgres-concurrency.json'
 @{ checkedAt = [DateTime]::UtcNow.ToString('o'); status = $runStatus; results = $results } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $reportPath
 try {
-    $suites = @('security-hardening-tests.ts', 'payment-reconciliation-tests.ts', 'security-schema-integration-tests.ts')
+    $suites = @('security-hardening-tests.ts', 'payment-reconciliation-tests.ts', 'security-schema-integration-tests.ts', 'coupon-identity-tests.ts')
     if ($OnlySuite -and $OnlySuite -notin $suites) { throw 'Suite de validação desconhecida.' }
     foreach ($suite in $suites) {
         if ($OnlySuite -and $OnlySuite -ne $suite) { continue }

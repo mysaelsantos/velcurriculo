@@ -79,7 +79,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       finalAmount = Number(existing.amount);
       couponCode = existing.coupon_code || null;
     } else if (requestedCoupon) {
-      const validation = await validateCoupon(body.coupon, userEmail);
+      const validation = await validateCoupon(body.coupon, userEmail,resumeSnapshot);
       if (!validation.valid || !validation.amount || !validation.coupon) {
         return res.status(400).json({ message: validation.message || 'Cupom invalido.' });
       }
