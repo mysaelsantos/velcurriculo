@@ -45,6 +45,10 @@
 /* O contorno de foco entra ao focar e sai ao desfocar: a transição mora no estado base. */
 .vel-input { transition: background-color .2s ease, box-shadow .2s ease; }
 .vel-input:focus { background: #fff !important; box-shadow: inset 0 0 0 2px #0056d6; }
+.vel-checkout-price { color: #0056d6; }
+@supports ((background-clip: text) or (-webkit-background-clip: text)) {
+  .vel-checkout-price { background: linear-gradient(110deg, #0056d6, #1769df); background-clip: text; -webkit-background-clip: text; color: transparent; }
+}
 .vel-education-suggestions { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; pointer-events: none; margin-bottom: -12px; transition: grid-template-rows .28s cubic-bezier(.32,.72,0,1), opacity .2s ease, margin-bottom .28s cubic-bezier(.32,.72,0,1), visibility 0s linear .28s; }
 .vel-education-suggestions[data-visible="true"] { grid-template-rows: 1fr; opacity: 1; visibility: visible; pointer-events: auto; margin-bottom: 0; transition-delay: 0s; }
 .vel-education-suggestions-inner { min-height: 0; overflow: hidden; }
@@ -59,8 +63,8 @@
 .vel-sticky-title::before {
   content: '';
   position: absolute; left: -18px; right: -18px; top: -24px; bottom: -12px; z-index: -1; pointer-events: none;
-  background: linear-gradient(180deg, rgba(255,255,255,.96) 0%, rgba(255,255,255,.88) 55%, rgba(255,255,255,.4) 82%, rgba(255,255,255,0) 100%);
-  backdrop-filter: blur(2px) saturate(1.02); -webkit-backdrop-filter: blur(2px) saturate(1.02);
+  background: linear-gradient(180deg, rgba(255,255,255,.82) 0%, rgba(255,255,255,.65) 55%, rgba(255,255,255,.25) 82%, rgba(255,255,255,0) 100%);
+  opacity: 0; transition: opacity .25s ease;
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgba(0,0,0,.92) 52%, rgba(0,0,0,.34) 82%, transparent 100%);
   mask-image: linear-gradient(to bottom, #000 0%, rgba(0,0,0,.92) 52%, rgba(0,0,0,.34) 82%, transparent 100%);
 }
@@ -90,6 +94,14 @@
   .vel-steps-sidebar .vel-branched-menu__head { padding-block: 6px; }
   .vel-steps-download { margin-top: 12px; padding-block: 8px; }
 }
+.vel-title-scroll-blur { position: absolute; inset: -24px -18px -12px; z-index: -1; pointer-events: none; opacity: 0; transition: opacity .25s ease; }
+.vel-step-scroll[data-scrollable="true"] .vel-sticky-title::before,
+.vel-step-scroll[data-scrollable="true"] .vel-title-scroll-blur { opacity: 1; }
+.vel-text-editor { overflow: hidden; isolation: isolate; }
+.vel-text-actions { position: absolute; bottom: 0; left: 0; right: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 8px 18px; }
+.vel-text-actions > :not(.vel-text-actions-blur) { position: relative; z-index: 1; }
+.vel-text-actions-blur { position: absolute; inset: -20px 0 0; z-index: 0; border-radius: 0 0 22px 22px; pointer-events: none; opacity: 0; transition: opacity .25s ease; }
+.vel-text-actions[data-scrollable="true"] .vel-text-actions-blur { opacity: 1; }
 
 @media (min-width: 768px) {
   .vel-preview-layout { position: relative; }

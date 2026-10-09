@@ -647,7 +647,7 @@ export function useVelFlow() {
       setResume(merged);
       const bin: Bin = merged.experiences.length ? 'yes' : null;
       const covered = stepsCoveredBy(merged);
-      setFlow(f => ({ ...f, bin, done: covered, period: periodFromExperience(merged.experiences[0]) }));
+      setFlow(f => ({ ...f, bin, done: covered, period: periodFromExperience(merged.experiences[0]), returnStep: undefined }));
       setImportState('done');
 
       const shortName = file.name.length > 26 ? `${file.name.slice(0, 23)}…` : file.name;

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { formatBRL } from './velModel';
 
 /**
  * Abertura com o carrossel 3D dos três modelos (porta fiel do protótipo).
@@ -21,8 +22,8 @@ const wrap3 = (x: number) => ((((x + 1.5) % 3) + 3) % 3) - 1.5;
 type Rect = { l: number; t: number; w: number; h: number };
 type Viewer = { idx: number; phase: 'from' | 'open' | 'back'; from: Rect; to: Rect & { pillTop: number } };
 
-export const VelLogo = ({ style }: { style?: React.CSSProperties }) => (
-  <svg width="108" height="20" viewBox="0 0 108 20" role="img" aria-label="Vel currículo" style={{ display: 'block', overflow: 'visible', ...style }}>
+export const VelLogo = ({ style, logoRef }: { style?: React.CSSProperties; logoRef?: React.Ref<SVGSVGElement> }) => (
+  <svg ref={logoRef} width="108" height="20" viewBox="0 0 108 20" role="img" aria-label="Vel currículo" style={{ display: 'block', overflow: 'visible', ...style }}>
     <text x="0" y="16.1" textLength={108} lengthAdjust="spacingAndGlyphs" fill="#0075e3" fontFamily="Poppins, system-ui, sans-serif" fontSize="19.5">
       <tspan fontWeight="700" letterSpacing="-0.9">Vel</tspan>
       <tspan dx="3.4" fontWeight="400">currículo</tspan>
@@ -30,7 +31,7 @@ export const VelLogo = ({ style }: { style?: React.CSSProperties }) => (
   </svg>
 );
 
-export default function VelIntro({ leaving, onBegin, rootRef, desktop = false }: { leaving: boolean; onBegin: (idx: number) => void; rootRef: React.RefObject<HTMLDivElement>; desktop?: boolean }) {
+export default function VelIntro({ leaving, onBegin, rootRef, headerLogoRef, desktop = false, price }: { leaving: boolean; onBegin: (idx: number) => void; rootRef: React.RefObject<HTMLDivElement>; headerLogoRef: React.RefObject<SVGSVGElement>; desktop?: boolean; price: number }) {
   const [inn, setInn] = useState(false);
   const [settled, setSettled] = useState(false);
   const [idx, setIdx] = useState(1);
@@ -38,7 +39,26 @@ export default function VelIntro({ leaving, onBegin, rootRef, desktop = false }:
   const [dragging, setDragging] = useState(false);
   const [wrapI, setWrapI] = useState(-1);
   const [viewer, setViewer] = useState<Viewer | null>(null);
+  const [logoTarget, setLogoTarget] = useState<Rect | null>(null);
   const drag = useRef<{ x0: number; id: number; moved: boolean; ci: number | null; s: Array<{ x: number; t: number }> } | null>(null);
+
+  // A logo termina no slot real do cabeçalho, incluindo margens e área segura.
+  useEffect(() => {
+    const root = rootRef.current, logo = headerLogoRef.current;
+    if (!root || !logo) return;
+    const measure = () => {
+      const r = root.getBoundingClientRect(), target = logo.getBoundingClientRect();
+      const next = { l: target.left - r.left, t: target.top - r.top, w: target.width, h: target.height };
+      setLogoTarget(previous => previous && Object.keys(next).every(key => previous[key as keyof Rect] === next[key as keyof Rect]) ? previous : next);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    observer.observe(logo);
+    if (logo.parentElement) observer.observe(logo.parentElement);
+    window.addEventListener('resize', measure);
+    return () => { observer.disconnect(); window.removeEventListener('resize', measure); };
+  }, [rootRef, headerLogoRef, desktop]);
 
   useEffect(() => {
     const a = setTimeout(() => setInn(true), 120);
@@ -119,7 +139,7 @@ export default function VelIntro({ leaving, onBegin, rootRef, desktop = false }:
 
   return (
     <>
-      <div style={{ position: 'absolute', top: 0, left: desktop ? 70 : 0, right: desktop ? undefined : 0, height: 54, zIndex: 31, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', opacity: inn ? 1 : 0, transformOrigin: desktop ? 'left center' : 'center', transform: leaving ? 'none' : 'translateY(36px) scale(1.5)', transition: 'opacity .8s ease .2s, transform .85s cubic-bezier(.65,0,.35,1)' }}>
+      <div className="vel-intro-logo" style={{ position: 'absolute', top: logoTarget?.t ?? 0, left: logoTarget?.l ?? 0, width: logoTarget?.w ?? 108, height: logoTarget?.h ?? 20, zIndex: 31, pointerEvents: 'none', opacity: inn && logoTarget ? 1 : 0, transformOrigin: desktop ? 'left center' : 'center', transform: leaving ? 'none' : 'translateY(36px) scale(1.5)', transition: 'opacity .8s ease .2s, transform .85s cubic-bezier(.65,0,.35,1)' }}>
         <VelLogo />
       </div>
       <div className={desktop ? 'vel-intro-content is-desktop' : 'vel-intro-content'} style={{ position: 'absolute', inset: 0, zIndex: 30, background: '#fff', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 40, padding: '70px 24px 48px', boxSizing: 'border-box', opacity: leaving ? 0 : 1, transform: leaving ? 'scale(.97)' : 'none', transition: 'opacity .55s ease, transform .7s cubic-bezier(.16,1,.3,1)', pointerEvents: leaving ? 'none' : 'auto' }}>
@@ -147,7 +167,10 @@ export default function VelIntro({ leaving, onBegin, rootRef, desktop = false }:
           <span style={{ fontSize: 'var(--vel-intro-title-size, 24px)', fontWeight: 600, letterSpacing: '-.02em', lineHeight: 1.2, color: '#0f1729', textWrap: 'balance' } as React.CSSProperties}>Seu currículo pronto em poucos minutos</span>
           <span style={{ fontSize: 'var(--vel-intro-description-size, 14.5px)', lineHeight: 1.55, color: '#5f6b7f' }}>Escolha entre 3 modelos profissionais. A Vel monta tudo com você, passo a passo.</span>
         </div>
-        <button onClick={() => { if (!viewer) onBegin(idx); }} className="vel-hover-primary vel-press" style={{ height: 54, minWidth: 220, flexShrink: desktop ? 0 : 1, marginTop: 'var(--vel-intro-button-gap, 0px)', border: 'none', borderRadius: 999, background: '#0056d6', color: '#fff', fontSize: 16, fontWeight: 500, padding: '0 36px', cursor: 'pointer', ...txt, transition: 'opacity .8s ease 1.1s, transform .9s cubic-bezier(.16,1,.3,1) 1.1s, background .2s' }}>Começar</button>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, flexShrink: 0, marginTop: 'var(--vel-intro-button-gap, 0px)', ...txt, transition: 'opacity .8s ease 1.1s, transform .9s cubic-bezier(.16,1,.3,1) 1.1s' }}>
+          <button onClick={() => { if (!viewer) onBegin(idx); }} className="vel-hover-primary vel-press" style={{ height: 54, minWidth: 220, border: 'none', borderRadius: 999, background: '#0056d6', color: '#fff', fontSize: 16, fontWeight: 500, padding: '0 36px', cursor: 'pointer', transition: 'background .2s' }}>Começar</button>
+          <span style={{ fontSize: 12.5, lineHeight: 1.4, color: '#5f6b7f', textAlign: 'center' }}>Baixe por <strong style={{ color: '#0056d6', fontWeight: 600 }}>{formatBRL(price)}</strong> · pagamento único</span>
+        </div>
       </div>
 
       {viewer && (

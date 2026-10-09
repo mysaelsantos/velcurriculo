@@ -342,6 +342,7 @@ function VelScreen({ active }: { active: boolean }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
+  const headerLogoRef = useRef<SVGSVGElement>(null);
   const [drawer, setDrawer] = useState(false);
   const [rootH, setRootH] = useState(760);
   const [rootW, setRootW] = useState(390);
@@ -421,9 +422,8 @@ function VelScreen({ active }: { active: boolean }) {
     };
   }, [flow.step, flow.list, flow.open, v.terms, v.cardNonce, v.qrEditor.view, v.picker, v.cropping, viewport.height, ctaVisible, drag.on]);
 
-  // Barra de status do celular (meta theme-color) acompanha o fundo da tela, como o App
-  // clássico faz com o próprio cromo — branco na conversa, cinza claro na fase do currículo.
-  const chromeColor = active && v.flow.phase === 2 ? '#eef0f4' : '#ffffff';
+  // Após a abertura, conversa e currículo compartilham o mesmo fundo do cabeçalho.
+  const chromeColor = active && !v.intro ? '#eef0f4' : '#ffffff';
   useEffect(() => {
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta && meta.getAttribute('content') !== chromeColor) meta.setAttribute('content', chromeColor);
@@ -514,7 +514,7 @@ function VelScreen({ active }: { active: boolean }) {
   const previewBottom = keyboardOpen
     ? coll + KB_PAD + (desktop ? 24 : 12)
     : `calc(${coll + (desktop ? 48 : 22)}px + env(safe-area-inset-bottom))`;
-  const rgb = p2 ? '238,240,244' : '255,255,255';
+  const rgb = v.intro ? '255,255,255' : '238,240,244';
   const doneN = v.order.filter(k => flow.done.includes(k)).length;
   const hidePlaceholder = inputFocused || voiceActive || input.length > 0;
   const ph = useRotatingPlaceholder(p2 ? PLACEHOLDERS_P2 : flow.step === 'name' ? PLACEHOLDERS_P1_NAME : PLACEHOLDERS_P1, hidePlaceholder);
@@ -613,20 +613,20 @@ function VelScreen({ active }: { active: boolean }) {
   const ctaLabel = meta.label || (flow.edit ? 'Salvar' : 'Continuar');
 
   return (
-    <div className="vel-root" ref={rootRef} style={{ position: 'fixed', left: 0, right: 0, top: viewport.top, height: viewport.height, display: 'flex', flexDirection: 'column', background: p2 ? '#eef0f4' : '#fff', overflow: 'clip', transition: 'background .5s ease' }}>
+    <div className="vel-root" ref={rootRef} style={{ position: 'fixed', left: 0, right: 0, top: viewport.top, height: viewport.height, display: 'flex', flexDirection: 'column', background: v.intro ? '#fff' : '#eef0f4', overflow: 'clip', transition: 'background .5s ease' }}>
 
       {/* Cabeçalho */}
       <div ref={headerRef} style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 8, pointerEvents: 'none', paddingTop: desktop ? 'calc(16px + env(safe-area-inset-top))' : 'env(safe-area-inset-top)' }}>
         <div style={{ height: 54, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: desktop ? '0 24px' : '0 10px' }}>
-          <button aria-label="Menu" onClick={() => setDrawer(true)} className="vel-hover-ghost" style={{ pointerEvents: 'auto', width: 44, height: 44, border: 'none', background: '#f2f4f7', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
+          <button aria-label="Menu" onClick={() => setDrawer(true)} className="vel-hover-gray" style={{ pointerEvents: 'auto', width: 44, height: 44, border: 'none', background: '#fff', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
             <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#0f1729" strokeWidth="1.8" strokeLinecap="round"><path d="M3.5 7h13M3.5 13h8" /></svg>
           </button>
-          <VelLogo style={{ visibility: v.intro ? 'hidden' : 'visible', ...(desktop ? { position: 'absolute', left: 84 } : {}) }} />
+          <VelLogo logoRef={headerLogoRef} style={{ visibility: v.intro ? 'hidden' : 'visible', ...(desktop ? { position: 'absolute', left: 84 } : {}) }} />
           <button
             aria-label="Novo currículo"
             onClick={() => { void novoCurriculo(); }}
-            className="vel-hover-ghost"
-            style={{ pointerEvents: 'auto', width: 44, height: 44, border: 'none', background: '#f2f4f7', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+            className="vel-hover-gray"
+            style={{ pointerEvents: 'auto', width: 44, height: 44, border: 'none', background: '#fff', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
           >
             <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#0f1729" strokeWidth="1.8" strokeLinecap="round"><path d="M10 4v12M4 10h12" /></svg>
           </button>
@@ -645,7 +645,7 @@ function VelScreen({ active }: { active: boolean }) {
         )}
       </div>
 
-      {v.intro && <VelIntro leaving={v.intro === 'leaving'} onBegin={v.beginIntro} rootRef={rootRef} desktop={desktop} />}
+      {v.intro && <VelIntro leaving={v.intro === 'leaving'} onBegin={v.beginIntro} rootRef={rootRef} headerLogoRef={headerLogoRef} desktop={desktop} price={v.price} />}
       <ResumeDialog v={v} />
       <Drawer v={v} open={drawer} onClose={() => setDrawer(false)} />
 
@@ -750,7 +750,7 @@ function VelScreen({ active }: { active: boolean }) {
                   ao rodapé do painel: antes ele era `sticky` dentro da área que rola e, no fim da
                   rolagem (e no "quique" do iOS), andava junto com o conteúdo.
                 */}
-                <div ref={bodyRef} style={{ height: Math.max(0, h - 20), overflowY: flow.open && !drag.on && modalH > cap ? 'auto' : 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch' } as React.CSSProperties}>
+                <div ref={bodyRef} className="vel-step-scroll" data-scrollable={flow.open && !drag.on && modalH > cap} style={{ height: Math.max(0, h - 20), overflowY: flow.open && !drag.on && modalH > cap ? 'auto' : 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch' } as React.CSSProperties}>
                   <div ref={modalRef} style={{ padding: `2px 18px ${ctaVisible ? CTA_SPACE : 18}px`, display: 'flex', flexDirection: 'column', gap: 14, opacity: Math.min(1, p * 1.4), pointerEvents: flow.open ? 'auto' : 'none', transition: drag.on ? 'none' : `opacity .35s ease, padding-bottom .45s ${ease}` }}>
                     <div key={`${flow.list}-${flow.step}-${v.terms}-${v.cardNonce}`} onPointerDown={onTitlePointerDown} onPointerMove={onDragMove} onPointerUp={onTitlePointerUp} onPointerCancel={onDragCancel} style={{ display: 'flex', flexDirection: 'column', gap: 4, minHeight: flow.list ? 0 : 120, opacity: v.typing && !p2 ? 0.45 : 1, transition: 'opacity .25s', animation: `${flow.dir > 0 ? 'vR' : 'vL'} .45s cubic-bezier(.2,.8,.2,1) both` }}>
                       {flow.list ? <StepList v={v} /> : <StepBody v={v} meta={meta} />}

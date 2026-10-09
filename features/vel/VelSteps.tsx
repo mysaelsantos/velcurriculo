@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ClipboardCheck, UserRoundPlus } from 'lucide-react';
 import QRCode from 'qrcode';
 import VoiceInput from './VoiceInput';
+import GradualBlur from './GradualBlur';
 import type { Education, Experience } from '../../types';
 import type { VelFlow } from './useVelFlow';
 import { improveSummary } from './useVelFlow';
@@ -76,7 +77,7 @@ export function useStepMeta(v: VelFlow): StepMeta {
         go: () => {
           if (v.importState) return;
           if (file) void v.runImport(kind);
-          else { v.setImportErr(null); v.setFlow(f => ({ ...f, step: 'start', dir: -1 })); }
+          else { v.setImportErr(null); v.setFlow(f => ({ ...f, step: f.returnStep ?? 'start', returnStep: undefined, dir: -1 })); }
         },
       };
     }
@@ -162,8 +163,30 @@ const pill = (primary: boolean): React.CSSProperties => ({
 export function StepTitle({ title, meta }: { title: string; meta: Pick<StepMeta, 'sub' | 'subColor'> }) {
   return (
     <div className="vel-sticky-title" style={{ position: 'sticky', top: 0, zIndex: 3, display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'center', textAlign: 'center', paddingBottom: 4 }}>
+      <div className="vel-title-scroll-blur" aria-hidden="true"><GradualBlur target="parent" position="top" height="100%" strength={2} divCount={5} curve="bezier" exponential={true} /></div>
       <span style={{ fontSize: 17, fontWeight: 400 }}>{title}</span>
       {meta.sub && <span style={{ fontSize: 13, color: meta.subColor }}>{meta.sub}</span>}
+    </div>
+  );
+}
+
+/** Rodapé de texto: o blur só entra quando o próprio campo tem rolagem vertical. */
+function TextActions({ textareaRef, value, children }: { textareaRef: React.RefObject<HTMLTextAreaElement>; value: string; children: React.ReactNode }) {
+  const [scrollable, setScrollable] = useState(false);
+  useEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    const measure = () => setScrollable(textarea.scrollHeight > textarea.clientHeight + 1);
+    const frame = requestAnimationFrame(measure);
+    const observer = new ResizeObserver(measure);
+    observer.observe(textarea);
+    textarea.addEventListener('input', measure);
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); textarea.removeEventListener('input', measure); };
+  }, [textareaRef, value]);
+  return (
+    <div className="vel-text-actions" data-scrollable={scrollable}>
+      <div className="vel-text-actions-blur" aria-hidden="true"><GradualBlur target="parent" position="bottom" height="100%" strength={2} divCount={5} curve="bezier" exponential={true} /></div>
+      {children}
     </div>
   );
 }
@@ -509,7 +532,7 @@ function ExperienceFields({ v, exp, onEnter, onPeriod }: { v: VelFlow; exp: Expe
     const ta = descRef.current;
     if (!ta) return;
     ta.style.height = 'auto';
-    ta.style.height = `${Math.min(ta.scrollHeight, 200)}px`;
+    ta.style.height = `${Math.min(ta.scrollHeight, 244)}px`;
   }, [exp.description]);
 
   const hasContext = !!(exp.jobTitle.trim() || exp.company.trim());
@@ -540,9 +563,9 @@ function ExperienceFields({ v, exp, onEnter, onPeriod }: { v: VelFlow; exp: Expe
         <span style={{ fontSize: 14, color: exp.startDate ? '#0f1729' : MUTED }}>{periodText(exp) || 'Período'}</span>
         <span style={{ height: 34, borderRadius: 999, background: '#fff', color: BLUE, padding: '0 12px', fontSize: 12.5, fontWeight: 500, display: 'flex', alignItems: 'center' }}>{exp.startDate ? 'Alterar' : 'Escolher'}</span>
       </button>
-      <div style={{ position: 'relative', background: '#f5f7fa', borderRadius: 22, ...col(0) }}>
-        <textarea ref={descRef} value={exp.description} maxLength={CHAR_LIMITS.expDescription} onChange={e => v.updateExperience(exp.id, { description: e.target.value })} placeholder="O que você fazia lá? (opcional)" style={{ width: '100%', minHeight: 72, maxHeight: 200, border: 'none', outline: 'none', background: 'transparent', padding: '14px 18px 4px', fontSize: 14, lineHeight: 1.5, color: '#0f1729', resize: 'none', boxSizing: 'border-box', display: 'block', opacity: busy ? 0.4 : 1 }} />
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 8px 8px 18px' }}>
+      <div className="vel-text-editor" style={{ position: 'relative', background: '#f5f7fa', borderRadius: 22, ...col(0) }}>
+        <textarea ref={descRef} value={exp.description} maxLength={CHAR_LIMITS.expDescription} onChange={e => v.updateExperience(exp.id, { description: e.target.value })} placeholder="O que você fazia lá? (opcional)" style={{ width: '100%', minHeight: 116, maxHeight: 244, overflowY: 'auto', border: 'none', outline: 'none', background: 'transparent', padding: '14px 18px 52px', fontSize: 14, lineHeight: 1.5, color: '#0f1729', resize: 'none', boxSizing: 'border-box', display: 'block', opacity: busy ? 0.4 : 1 }} />
+        <TextActions textareaRef={descRef} value={exp.description}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
             <VoiceInput size={32} label="Ditar a descrição" value={exp.description} maxLength={CHAR_LIMITS.expDescription} textareaRef={descRef} onChange={text => v.updateExperience(exp.id, { description: text })} />
             <span style={{ fontSize: 11.5, color: fail ? ERR : MUTED }}>{fail || `${exp.description.length}/${CHAR_LIMITS.expDescription}`}</span>
@@ -551,7 +574,7 @@ function ExperienceFields({ v, exp, onEnter, onPeriod }: { v: VelFlow; exp: Expe
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke={BLUE} strokeWidth="1.8" strokeLinejoin="round"><path d="M8 2.5l1.4 4.1 4.1 1.4-4.1 1.4L8 13.5l-1.4-4.1L2.5 8l4.1-1.4z" /></svg>
             {busy ? 'Escrevendo…' : exp.description.trim() ? 'Melhorar com IA' : 'Escrever com IA'}
           </button>
-        </div>
+        </TextActions>
       </div>
     </>
   );
@@ -568,6 +591,7 @@ function StepExp({ v, meta, onEnter }: { v: VelFlow; meta: StepMeta; onEnter: (e
   const [openId, setOpenId] = useExpanded(ids, list[idx]?.id ?? null);
   const current = list[idx];
   const canAdd = !list.length || (list.length < MAX_PROFESSIONAL_EXPERIENCES && !!(current?.jobTitle.trim() || current?.company.trim()));
+  const empty = !list.some(exp => [exp.jobTitle, exp.company, exp.location, exp.startDate, exp.endDate, exp.description].some(value => value.trim()));
 
   return (
     <div style={col(12)}>
@@ -596,6 +620,14 @@ function StepExp({ v, meta, onEnter }: { v: VelFlow; meta: StepMeta; onEnter: (e
         )}
       />
       {canAdd && <button onClick={v.addExperience} style={{ ...linkBtn(), alignSelf: 'flex-start' }}>{list.length ? '+ Outra experiência' : '+ Adicionar experiência'}</button>}
+      {empty && (
+        <OptionCard
+          icon={<Ico d={ICON_BOOK} />}
+          title="Importar da carteira de trabalho"
+          subtitle="Use o PDF da Carteira de Trabalho Digital"
+          onClick={() => v.setFlow(f => ({ ...f, step: 'ctps', returnStep: 'exp', open: true, list: false, dir: 1 }))}
+        />
+      )}
     </div>
   );
 }
@@ -1658,7 +1690,7 @@ function StepSummary({ v, meta }: { v: VelFlow; meta: StepMeta }) {
     const ta = ref.current;
     if (!ta) return;
     ta.style.height = 'auto';
-    ta.style.height = `${Math.min(ta.scrollHeight, 240)}px`;
+    ta.style.height = `${Math.min(ta.scrollHeight, 284)}px`;
   }, [summary]);
 
   const improve = async () => {
@@ -1677,16 +1709,16 @@ function StepSummary({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   return (
     <div style={col(14)}>
       <StepTitle title="Fale um pouco sobre você" meta={meta} />
-      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', columnGap: 8, rowGap: 10, padding: '4px 0' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', width: '100%', maxWidth: 328, alignSelf: 'center', columnGap: 8, rowGap: 10, padding: '4px 0' }}>
         {SUMMARY_EXAMPLES.map((x, i) => (
-          <button key={x.label} onClick={() => setSummary(x.text)} style={{ flex: '0 0 clamp(96px, calc(20% - 6.4px), 104px)', height: 36, padding: '0 10px', boxSizing: 'border-box', border: 'none', borderRadius: 999, background: x.color, color: '#fff', boxShadow: summary === x.text ? `0 0 0 2px #fff, 0 0 0 4px ${x.color}` : 'none', cursor: 'pointer', overflow: 'hidden', transform: `rotate(${x.r}deg)`, animation: `vbub .6s ${(i * 0.09).toFixed(2)}s cubic-bezier(.34,1.56,.64,1) both` }}>
+          <button key={x.label} onClick={() => setSummary(x.text)} style={{ gridColumn: `${i < 3 ? i * 2 + 1 : (i - 3) * 2 + 2} / span 2`, gridRow: i < 3 ? 1 : 2, minWidth: 0, height: 36, padding: '0 6px', boxSizing: 'border-box', border: 'none', borderRadius: 999, background: x.color, color: '#fff', boxShadow: summary === x.text ? `0 0 0 2px #fff, 0 0 0 4px ${x.color}` : 'none', cursor: 'pointer', overflow: 'hidden', transform: `rotate(${x.r}deg)`, animation: `vbub .6s ${(i * 0.09).toFixed(2)}s cubic-bezier(.34,1.56,.64,1) both` }}>
             <span style={{ fontSize: 12.5, whiteSpace: 'nowrap', display: 'inline-block', animation: `vlab .55s ${(i * 0.09 + 0.08).toFixed(2)}s cubic-bezier(.2,.8,.2,1) both` }}>{x.label}</span>
           </button>
         ))}
       </div>
-      <div style={{ position: 'relative', background: '#f5f7fa', borderRadius: 22, ...col(0) }}>
-        <textarea ref={ref} value={summary} onChange={e => setSummary(e.target.value)} placeholder="Ou escreva do seu jeito…" style={{ width: '100%', minHeight: 96, maxHeight: 240, overflowY: 'auto', border: 'none', outline: 'none', background: 'transparent', padding: '14px 18px 4px', fontSize: 14, lineHeight: 1.55, color: '#0f1729', resize: 'none', boxSizing: 'border-box', display: 'block', overflowWrap: 'anywhere', opacity: busy ? 0.4 : 1, transition: 'opacity .2s' }} />
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 8px 8px 18px' }}>
+      <div className="vel-text-editor" style={{ position: 'relative', background: '#f5f7fa', borderRadius: 22, ...col(0) }}>
+        <textarea ref={ref} value={summary} onChange={e => setSummary(e.target.value)} placeholder="Ou escreva do seu jeito…" style={{ width: '100%', minHeight: 140, maxHeight: 284, overflowY: 'auto', border: 'none', outline: 'none', background: 'transparent', padding: '14px 18px 52px', fontSize: 14, lineHeight: 1.55, color: '#0f1729', resize: 'none', boxSizing: 'border-box', display: 'block', overflowWrap: 'anywhere', opacity: busy ? 0.4 : 1, transition: 'opacity .2s' }} />
+        <TextActions textareaRef={ref} value={summary}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
             <VoiceInput size={32} label="Ditar o resumo" value={summary} maxLength={CHAR_LIMITS.summary} textareaRef={ref} onChange={setSummary} />
             <span style={{ fontSize: 11.5, color: fail ? ERR : MUTED, fontVariantNumeric: 'tabular-nums' }}>{fail || `${summary.length}/${CHAR_LIMITS.summary}`}</span>
@@ -1695,7 +1727,7 @@ function StepSummary({ v, meta }: { v: VelFlow; meta: StepMeta }) {
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke={BLUE} strokeWidth="1.8" strokeLinejoin="round"><path d="M8 2.5l1.4 4.1 4.1 1.4-4.1 1.4L8 13.5l-1.4-4.1L2.5 8l4.1-1.4z" /></svg>
             {busy ? 'Melhorando…' : 'Melhorar com IA'}
           </button>
-        </div>
+        </TextActions>
       </div>
     </div>
   );
@@ -1706,13 +1738,13 @@ function StepSummary({ v, meta }: { v: VelFlow; meta: StepMeta }) {
 function StepPay({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   const email = v.resume.personalInfo.email;
   const needsEmail = !isEmailValid(email);
-  const perks = ['PDF, Word (.docx) e Imagem (PNG)', 'Leitura por sistemas de triagem (ATS)', 'Baixe de novo quando quiser neste aparelho'];
+  const perks = ['PDF, Word e Imagem', 'Leitura por sistemas de triagem ATS', 'Baixe de novo quando quiser neste aparelho'];
   return (
     <div style={col(10)}>
       <StepTitle title="Seu currículo está pronto" meta={meta} />
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-          <span style={{ fontSize: 32, fontWeight: 600, letterSpacing: '-.03em', color: '#0f1729' }}>{formatBRL(v.price)}</span>
+          <span className="vel-checkout-price" style={{ fontSize: 32, fontWeight: 600, letterSpacing: '-.03em' }}>{formatBRL(v.price)}</span>
           {v.appliedCoupon && <span style={{ fontSize: 13, color: MUTED, textDecoration: 'line-through' }}>{formatBRL(BASE_PRICE)}</span>}
         </div>
         <span style={{ fontSize: 12, color: MUTED }}>Pix · pagamento único · sem assinatura</span>
@@ -1732,7 +1764,7 @@ function StepPay({ v, meta }: { v: VelFlow; meta: StepMeta }) {
       )}
       <div style={col(6)}>
         <div style={{ display: 'flex', gap: 8, background: '#f5f7fa', borderRadius: 999, padding: '4px 4px 4px 18px', alignItems: 'center' }}>
-          <input value={v.coupon} onChange={e => v.setCoupon(e.target.value.toUpperCase())} onKeyDown={e => { if (e.key === 'Enter') void v.applyCoupon(); }} placeholder="Cupom de desconto" style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', fontSize: 14, color: '#0f1729', textTransform: 'uppercase' }} />
+          <input value={v.coupon} onChange={e => v.setCoupon(e.target.value.toUpperCase())} onKeyDown={e => { if (e.key === 'Enter') void v.applyCoupon(); }} placeholder="Cupom de desconto" style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', fontSize: 14, color: '#0f1729' }} />
           <button onClick={() => void v.applyCoupon()} style={{ height: 38, border: 'none', borderRadius: 999, background: '#fff', color: '#0f1729', padding: '0 16px', fontSize: 13, fontWeight: 500, cursor: 'pointer' }}>{v.couponBusy ? 'Aplicando…' : 'Aplicar'}</button>
         </div>
         {v.couponMsg && <span style={{ fontSize: 12, color: v.couponMsg.ok ? '#067647' : ERR, paddingLeft: 18 }}>{v.couponMsg.text}</span>}
