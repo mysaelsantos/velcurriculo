@@ -139,7 +139,7 @@ function PortalContent() {
           {selectedJob&&dashboard&&account&&<ApplicationForm key={selectedJob+dashboard.profile.id} dashboard={dashboard} busy={session.busy} error={session.error} onCancel={()=>setSelectedJob(null)} onSubmit={async(resumeId,coverNote,status)=>{
             const result=await session.run((token,signal)=>startPortalJobApplication(token,{jobId:selectedJob,resumeId,coverNote,status},signal));
             if(result){session.setDashboard(old=>old?{...old,applications:[...old.applications.filter(item=>item.jobId!==result.application.jobId),result.application]}:old);setSelectedJob(null);setNotice('Registro salvo no seu perfil.');}
-          }}/>
+          }}/>}
         </>}
         {active==='planos'&&<><h1>Avisos</h1>{!account?<Empty title="Seus avisos">Entre com sua conta para acompanhar os avisos.<button onClick={requireAccount}>Entrar</button></Empty>:dashboard.notifications.length?dashboard.notifications.map(item=><Panel key={item.id}><h2>{item.title}</h2><p>{item.message}</p><small>{formatDate(item.createdAt)}</small>{!item.read&&<button disabled={session.busy} onClick={async()=>{
           const result=await session.run((token,signal)=>markPortalNotificationRead(token,item.id,signal));
@@ -172,7 +172,7 @@ function PortalContent() {
           {/^[+\d ()-]{8,24}$/.test(g('footer.whatsapp'))&&<a href={'https://wa.me/'+g('footer.whatsapp').replace(/\D/g,'')} target="_blank" rel="noopener noreferrer">WhatsApp</a>}</div>
         </footer>}
       </main>
-      {g('sections.navbar_visible','true')!=='false'&&<MobileBottomNav tabs={tabs} active={active} onChange={changeTab} activeColor={color('navbar.active_color',accent)} showLabels={g('navbar.show_labels','true')!=='false'} liquidGlass={g('navbar.liquid_glass','false')==='true'}/>
+      {g('sections.navbar_visible','true')!=='false'&&<MobileBottomNav tabs={tabs} active={active} onChange={changeTab} activeColor={color('navbar.active_color',accent)} showLabels={g('navbar.show_labels','true')!=='false'} liquidGlass={g('navbar.liquid_glass','false')==='true'}/>}
     </div>
   </div>;
 }
