@@ -1,0 +1,29 @@
+{
+  "verifiedAt": "2026-10-09T17:13:31.262Z",
+  "deploymentId": "dpl_68cddi3BEk1V5fcLGH4c4ih2XRUz",
+  "deploymentUrl": "https://velcurriculo-1suxjqz2b-marcos-mj-santos-projects.vercel.app",
+  "productionUrl": "https://velcurriculo.com.br",
+  "testUrl": "https://velcurriculo.com.br/?ui=vel",
+  "model": "ptbr-minilm-32768-weights-94478d9af907",
+  "semanticActive": true,
+  "experimental": true,
+  "manifestCache": "no-store",
+  "versionedAssetCache": "public, max-age=31536000, immutable",
+  "modelAndTokenizerAndBankBytes": 40758402,
+  "notes": [
+    "Chrome desktop; 390px viewport is not physical Android.",
+    "Live production workspace entry and HttpOnly Secure SameSite=Strict session. Provider/payment APIs intercepted; model/tokenizer/WASM served by production.",
+    "Developer test works without intentTest URL parameter. Codes do not enter chat, model or trial records.",
+    "Legacy canva smoke assertion of fixed password 2707 remains obsolete; workspace authorization and 42 server export checks passed.",
+    "All current workspace source included; existing concurrent changes preserved. No Git commit or push performed.",
+    "Template alias fix verified in canonical production: 4 visual edits and undo on each of 390/1440; skills preserved; no model downloads or provider calls. Workspace authentication was live-verified in the previous deployment; its server implementation and secrets are unchanged."
+  ],
+  "workspaceDiagnostics": true,
+  "workspaceServerConfigured": true,
+  "workspaceLiveAuthenticationPassed": true,
+  "sourceFilesIncluded": 598,
+  "workspaceAuthenticationDeploymentId": "dpl_DyVRTu9YJ1CHqxpzFGCDRMxb4AN3",
+  "templateRegressionPassed": true,
+  "templateEditsVerified": 8,
+  "templateRegressionModelDownloads": 0
+}

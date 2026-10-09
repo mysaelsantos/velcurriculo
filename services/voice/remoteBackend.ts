@@ -6,12 +6,14 @@ import { VoiceError, type TranscriptionBackend } from './types';
  * base64, bem abaixo dos 4,5 MB da Vercel) e segue para `POST /api/enhance-text` com a tarefa
  * `transcribe_audio`. Não há texto parcial: o texto da frase aparece quando ela termina.
  */
-export type RemoteOptions = { endpoint?: string; language?: string; fetchImpl?: typeof fetch; retryDelayMs?: number };
+export type RemoteOptions = { endpoint?: string; language?: string; fetchImpl?: typeof fetch; retryDelayMs?: number; requestTimeoutMs?: number };
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export class RemoteBackend implements TranscriptionBackend {
   readonly kind = 'server' as const;
+  private disposed = false;
+  private requests = new Set<AbortController>();
 
   constructor(private readonly options: RemoteOptions = {}) {}
 
@@ -30,8 +32,12 @@ export class RemoteBackend implements TranscriptionBackend {
 
     let lastError: VoiceError = new VoiceError('Não consegui transcrever agora.', true);
     for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (this.disposed) throw new VoiceError('A sessão de voz foi encerrada.');
+      const controller = new AbortController();
+      this.requests.add(controller);
+      const timer = setTimeout(() => controller.abort(), this.options.requestTimeoutMs ?? 12_000);
       try {
-        const response = await fetchImpl(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+        const response = await fetchImpl(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: controller.signal });
         const data = (await response.json().catch(() => ({}))) as { text?: string; message?: string };
         if (response.ok) return typeof data.text === 'string' ? data.text : '';
         const message = typeof data.message === 'string' && data.message ? data.message : 'Não consegui transcrever agora.';
@@ -39,8 +45,12 @@ export class RemoteBackend implements TranscriptionBackend {
         lastError = new VoiceError(message, response.status >= 500);
         if (response.status < 500) throw lastError;
       } catch (error) {
+        if (this.disposed) throw new VoiceError('A sessão de voz foi encerrada.');
         if (error instanceof VoiceError && !error.retryable) throw error;
-        if (!(error instanceof VoiceError)) lastError = new VoiceError('Sem conexão para transcrever o áudio.', true);
+        if (!(error instanceof VoiceError)) lastError = new VoiceError(controller.signal.aborted ? 'A transcrição demorou demais. Tente falar novamente.' : 'Sem conexão para transcrever o áudio.', true);
+      } finally {
+        clearTimeout(timer);
+        this.requests.delete(controller);
       }
       if (attempt === 0) await wait(retryDelayMs);
     }
@@ -48,6 +58,8 @@ export class RemoteBackend implements TranscriptionBackend {
   }
 
   dispose() {
-    /* sem recursos */
+    this.disposed = true;
+    for (const request of this.requests) request.abort();
+    this.requests.clear();
   }
 }

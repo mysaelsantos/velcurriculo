@@ -7,6 +7,8 @@ import { MAX_AUDIO_BASE64, handleTranscribeAudio, segmentoSuspeito, transcribeAu
 import { exigirVivacidade } from './audit-liveness.js';
 import { dictationChange, dictationWordDelay } from '../shared/voiceReveal.js';
 import { DictationSession } from '../services/voice/dictationSession.js';
+import { RemoteBackend } from '../services/voice/remoteBackend.js';
+import { LocalBackend } from '../services/voice/localBackend.js';
 import type { DictationCallbacks, DictationView, TranscriptionBackend } from '../services/voice/types.js';
 
 /**
@@ -273,29 +275,32 @@ const deferred = <T>() => {
   return { promise, resolve, reject };
 };
 const settle = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
-const fakeSession = (settleTimeoutMs = 100) => {
+const fakeSession = (settleTimeoutMs = 100, onUtterance?: (text: string) => void) => {
   const views: DictationView[] = [];
   const notices: string[] = [];
   const finals: ReturnType<typeof deferred<string>>[] = [];
   let capture!: (audio: Float32Array) => void;
+  let interrupted: (() => void) | undefined;
   let releases = 0;
+  const mutes: boolean[] = [];
   const backend: TranscriptionBackend = {
     kind: 'server', prepare: async () => undefined, dispose: () => undefined,
     final: async () => { const task = deferred<string>(); finals.push(task); return task.promise; },
   };
   const callbacks: DictationCallbacks = {
+    onUtterance,
     onText: view => views.push(view), onState: () => undefined, onProgress: () => undefined,
     onMode: () => undefined, onLevel: () => undefined, onError: text => notices.push(text), onNotice: text => notices.push(text),
   };
   const session = new DictationSession({
     mode: 'server', callbacks, createBackend: async () => backend, settleTimeoutMs,
-    startCapture: async callback => { capture = callback; return { contextRate: 16000, stop: async () => { releases++; } }; },
+    startCapture: async (callback, _url, onInterrupted) => { capture = callback; interrupted = onInterrupted; return { contextRate: 16000, setMuted: muted => mutes.push(muted), stop: async () => { releases++; } }; },
   });
-  const phrase = () => {
-    const audio = cat(tone(0.6), silence(1));
+  const phrase = (seconds = 0.6, pause = 1) => {
+    const audio = cat(tone(seconds), silence(pause));
     for (let i = 0; i < audio.length; i += 1024) capture(audio.subarray(i, i + 1024));
   };
-  return { session, phrase, views, notices, finals, released: () => releases };
+  return { session, phrase, views, notices, finals, mutes, released: () => releases, interrupt: () => interrupted?.() };
 };
 
 test('sessão: respostas de rede invertidas preservam a ordem das frases na barra', async () => {
@@ -335,6 +340,125 @@ test('sessão: resposta após timeout de parada não altera o texto', async () =
   f.finals[0].resolve('Texto muito atrasado.');
   await settle();
   ok(f.views.length === count && f.released() === 1, 'resultado escapou após timeout');
+});
+
+test('conversa: entrega cada fala uma vez, em ordem, e segue capturando', async () => {
+  const delivered: string[] = [];
+  const f = fakeSession(100, text => delivered.push(text));
+  await f.session.start();
+  try {
+    f.phrase(); f.phrase();
+    f.finals[1].resolve('Segunda fala.'); await settle();
+    ok(delivered.length === 0, 'segunda fala ultrapassou a primeira');
+    f.finals[0].resolve('Primeira fala.'); await settle();
+    ok(delivered.join('|') === 'Primeira fala.|Segunda fala.', 'ordem ou quantidade incorreta');
+    ok(f.views.at(-1)?.phrases.length === 0 && f.released() === 0, 'sessão encerrou ou acumulou texto já entregue');
+    f.phrase(); f.finals[2].resolve('Segunda fala.'); await settle();
+    ok(delivered.length === 3, 'uma nova fala idêntica foi indevidamente deduplicada');
+  } finally { f.session.cancel(); }
+});
+
+test('conversa: corte de áudio longo espera a pausa e concatena todos os fragmentos', async () => {
+  const delivered: string[] = [];
+  const f = fakeSession(100, text => delivered.push(text));
+  await f.session.start();
+  try {
+    f.phrase(16, 0);
+    f.finals[0].resolve('Altere o meu cargo'); await settle();
+    ok(delivered.length === 0, 'executou um comando antes do fim da fala');
+    f.phrase(0, 1);
+    ok(f.finals.length === 2, 'continuação não foi transcrita');
+    f.finals[1].resolve('para auxiliar administrativo.'); await settle();
+    ok(delivered.join('|') === 'Altere o meu cargo para auxiliar administrativo.', 'fala longa foi separada em ações');
+  } finally { f.session.cancel(); }
+});
+
+test('conversa: pausa logo depois do limite técnico encerra a fala anterior', async () => {
+  const delivered: string[] = [];
+  const f = fakeSession(100, text => delivered.push(text));
+  await f.session.start();
+  try {
+    f.phrase(15.04, 1);
+    ok(f.finals.length === 1, `fragmentos inesperados: ${f.finals.length}`);
+    f.finals[0].resolve('Fala completa no limite.'); await settle();
+    ok(delivered[0] === 'Fala completa no limite.', 'ficou esperando outra fala para encerrar');
+  } finally { f.session.cancel(); }
+});
+
+test('conversa: falha em um fragmento invalida o comando inteiro e não bloqueia a próxima fala', async () => {
+  const delivered: string[] = [];
+  const f = fakeSession(100, text => delivered.push(text));
+  await f.session.start();
+  try {
+    f.phrase(16); f.phrase();
+    f.finals[0].resolve('Remova'); f.finals[1].reject(new Error('falhou'));
+    f.finals[2].resolve('Mude a cor para azul.'); await settle();
+    ok(delivered.join('|') === 'Mude a cor para azul.', 'executou parte de um comando que falhou');
+  } finally { f.session.cancel(); }
+});
+
+test('conversa: cancelamento ignora ações atrasadas e fila de transcrição tem limite', async () => {
+  const delivered: string[] = [];
+  const f = fakeSession(100, text => delivered.push(text));
+  await f.session.start();
+  for (let i = 0; i < 9; i++) f.phrase();
+  ok(f.released() === 1 && f.notices.length === 1, 'fila cresceu sem limite ou não avisou');
+  f.finals.forEach(task => task.resolve('Não executar.')); await settle();
+  ok(delivered.length === 0, 'ação escapou depois de encerrar por sobrecarga');
+});
+
+test('chamada: silenciar desativa a trilha, descarta fala incompleta e retoma sem reabrir microfone', async () => {
+  const delivered: string[] = [];
+  const f = fakeSession(100, text => delivered.push(text));
+  await f.session.start();
+  try {
+    f.phrase(16, 0);
+    f.session.setMuted(true);
+    f.finals[0].resolve('Comando incompleto'); await settle();
+    f.phrase();
+    ok(delivered.length === 0 && f.finals.length === 1, 'silenciado recebeu fala ou executou fragmento incompleto');
+    f.session.setMuted(false); f.phrase();
+    f.finals[1].resolve('Fala após reativar.'); await settle();
+    ok(delivered.join('|') === 'Fala após reativar.' && f.released() === 0, 'retomada misturou fala antiga ou reabriu microfone');
+    ok(f.mutes.join('|') === 'false|true|false', 'trilha não acompanhou o mute');
+  } finally { f.session.cancel(); }
+});
+
+test('conversa: desconectar microfone encerra captura e ignora ações pendentes', async () => {
+  const delivered: string[] = [];
+  const f = fakeSession(100, text => delivered.push(text));
+  await f.session.start(); f.phrase(); f.interrupt();
+  f.finals[0].resolve('Não executar.'); await settle();
+  ok(f.released() === 1 && f.notices[0]?.includes('desconectado') && delivered.length === 0, 'desconexão deixou sessão ativa');
+});
+
+test('voz local: worker sem resposta tem timeout e ignora resultados tardios', async () => {
+  let message: { id: number } | undefined;
+  let terminated = false;
+  const worker = { onmessage: null as ((event: MessageEvent) => void) | null, onerror: null, postMessage: (next: { id: number }) => { message = next; }, terminate: () => { terminated = true; } };
+  const backend = new LocalBackend({ workerFactory: () => worker as unknown as Worker, transcriptionTimeoutMs: 1 });
+  let failed = false;
+  try { await backend.final(tone(0.6)); } catch { failed = true; }
+  worker.onmessage?.({ data: { id: message!.id, type: 'result', text: 'Atrasado' } } as MessageEvent);
+  backend.dispose();
+  ok(failed && terminated, 'worker travado não foi encerrado');
+});
+
+test('rede: timeout aborta a transcrição e dispose aborta todas as requisições', async () => {
+  const signals: AbortSignal[] = [];
+  const fakeFetch = (async (_url: unknown, init: RequestInit) => {
+    const signal = init.signal as AbortSignal; signals.push(signal);
+    return new Promise<Response>((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('abort')), { once: true }));
+  }) as typeof fetch;
+  const backend = new RemoteBackend({ fetchImpl: fakeFetch, requestTimeoutMs: 2, retryDelayMs: 0 });
+  let failed = false;
+  try { await backend.final(tone(0.6)); } catch { failed = true; }
+  ok(failed && signals.length === 2 && signals.every(signal => signal.aborted), 'timeout não encerrou as tentativas');
+  const next = new RemoteBackend({ fetchImpl: fakeFetch });
+  const tasks = [next.final(tone(0.6)), next.final(tone(0.6))];
+  next.dispose();
+  const results = await Promise.allSettled(tasks);
+  ok(results.every(result => result.status === 'rejected') && signals.length === 4 && signals.every(signal => signal.aborted), 'dispose deixou requisição ativa ou repetiu após encerrar');
 });
 
 const makeRes = () => {

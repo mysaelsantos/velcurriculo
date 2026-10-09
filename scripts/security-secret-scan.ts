@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { loadEnv } from 'vite';
 const env=loadEnv('development',process.cwd(),'');
-const secrets=Object.entries({...env,...process.env}).filter(([key,value])=>/SECRET|TOKEN|SERVICE_ROLE|DATABASE_URL|ENCRYPTION_KEY|API_KEY/.test(key)&&value&&value.length>=20&&!key.startsWith('VITE_')) as Array<[string,string]>;
+const secrets=Object.entries({...env,...process.env}).filter(([key,value])=>/SECRET|TOKEN|SERVICE_ROLE|DATABASE_URL|ENCRYPTION_KEY|API_KEY|INTERNAL_WORKSPACE_CODE_HASH/.test(key)&&value&&value.length>=20&&!key.startsWith('VITE_')) as Array<[string,string]>;
 const hits:Array<{file:string;kind:string}>=[];
 function scan(bytes:Buffer,label:string){
  const value=bytes.toString('utf8');

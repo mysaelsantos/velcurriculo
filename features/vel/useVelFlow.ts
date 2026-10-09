@@ -1,9 +1,11 @@
 import { rememberDownloadProof } from '../../services/paidDownloads';
+import {tryWorkspaceEntry,type WorkspaceEntry} from '../../services/workspaceTools';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Education, Experience, QrLink, ResumeData } from '../../types';
 import { getImportFileValidationError } from '../../services/importFileValidation';
 import { montarRessalvasDaImportacao } from '../../shared/importWarnings';
 import { MAX_PROFESSIONAL_EXPERIENCES } from '../../shared/resumeLimits';
+import {COMMERCIAL_NOTICE_VERSION,type CommercialResumeOrigin} from '../../shared/commercialResume';
 import {
   type ChatAction, type ChatMessage, type FormStep, type Period, type StepKey,
   CHAR_LIMITS, FORM_STEPS, STEP_LABEL, TEMPLATES, createId, emptyExperience, emptyResume, fmtName,
@@ -16,7 +18,13 @@ import {
 } from './velServices';
 import { moveItem } from './VelSortable';
 import type { EditTarget } from './velEditTarget';
-import { applyVelEdits, resumeForAssistant } from '../../shared/velChatEdits';
+import { resumeForAssistant, type VelEdit } from '../../shared/velChatEdits';
+import { executeVelGroups } from '../../packages/intent-engine/src/execution';
+import {activeIntentTrial,beginIntentTrial,finishIntentTrial,markIntentResponseVisible,updateIntentTrial} from '../../services/velIntentTelemetry';
+import {isAiSessionBlockedError} from '../../services/velAiSession';
+import { cardFor, resolveDescriptionTarget, VEL_CATALOG_VERSION } from '../../packages/intent-engine/src/vel';
+import { interpretLocally, disposeIntentEngine } from '../../services/velIntentEngine';
+import { captureExecutionFlow, executionFlow, restoreExecutionFlow, undoExecutionResume, type ExecutionFlow } from './velEditExecution';
 import { looksLikeRole, nameFromAnswer, noDashes } from '../../shared/velText';
 import { buildQrLinkUrl, MAX_QR_TOTAL } from '../../shared/qrPlatforms';
 import { buildWhatsappQrUrl, getResumeQrEntries } from '../../shared/qrContract';
@@ -41,6 +49,7 @@ type Draft = {
   t: number; resume: ResumeData; flow: Flow; pix?: PixSession | null; fromClassic?: boolean; fromWhatsapp?: boolean;
   /** Pagamento no WhatsApp: 'pago' = ja pagou la (o card avisa, para nao pagar de novo aqui). */
   whatsappPagamento?: 'aberto' | 'pix_aberto' | 'pago';
+  commercial?: CommercialResumeOrigin;
 };
 
 const DRAFT_KEY = 'vel:draft:v1';
@@ -119,7 +128,11 @@ export function useVelFlow() {
   const [unread, setUnread] = useState(0);
   const [flash, setFlash] = useState<string | null>(null);
   const [resumeOffer, setResumeOffer] = useState<Draft | null>(null);
+  const [commercialOrigin,setCommercialOrigin]=useState<CommercialResumeOrigin|null>(null);
+  const incomingLink=useRef<AbortController|null>(null),incomingCode=useRef<string|null>(null);
   const [intro, setIntro] = useState<'show' | 'leaving' | null>('show');
+  const [workspace,setWorkspace]=useState<WorkspaceEntry|null>(null);
+  const workspaceAttempt=useRef(0);
   const [history, setHistory] = useState<SavedResume[]>(readSavedResumes);
 
   // Subestados de etapa que mudam o botão principal (seletor de cor, recorte de foto).
@@ -171,6 +184,21 @@ export function useVelFlow() {
   const resumeRef = useRef(resume);
   flowRef.current = flow;
   resumeRef.current = resume;
+  const draftState=useRef({resume,flow,pix,resumeOffer,commercialOrigin});
+  draftState.current={resume,flow,pix,resumeOffer,commercialOrigin};
+  const persistDraft=useCallback(()=>{
+    const {resume,flow,pix,resumeOffer,commercialOrigin}=draftState.current;
+    if(resumeOffer||!flow.done.length)return;
+    try{
+      const msgs=flow.msgs.map(({role,text,action})=>({role,text,action}));
+      localStorage.setItem(DRAFT_KEY,JSON.stringify({t:Date.now(),resume,flow:{...flow,msgs},pix,...(commercialOrigin?{commercial:commercialOrigin}:{})}));
+    }catch{/* Sem espaço ou acesso ao armazenamento: a edição continua. */}
+  },[]);
+  useEffect(()=>{
+    const hidden=()=>{if(document.visibilityState==='hidden')persistDraft();};
+    window.addEventListener('pagehide',persistDraft);document.addEventListener('visibilitychange',hidden);
+    return()=>{window.removeEventListener('pagehide',persistDraft);document.removeEventListener('visibilitychange',hidden);};
+  },[persistDraft]);
 
   const later = useCallback((fn: () => void, ms: number) => {
     const t = window.setTimeout(fn, ms);
@@ -209,26 +237,44 @@ export function useVelFlow() {
     if (draft) {
       setResumeOffer(draft);
       setIntro(null);
+      if(draft.commercial){setCommercialOrigin(draft.commercial);setResume(draft.resume);resumeRef.current=draft.resume;setFlow({...draft.flow,view:'cv',phase:2,open:false,list:false,edit:false});}
     }
 
     // Link do WhatsApp (?continuar=CODIGO): o que o cliente preencheu la vence o rascunho local,
     // porque ele clicou no link de proposito. O codigo sai da URL na hora (nao fica no historico).
     // O codigo vem no FRAGMENTO (#continuar=) e e enviado por POST: assim nunca aparece em log de
     // servidor. `?continuar=` ainda e aceito (os primeiros links de teste foram assim).
-    const codigo = window.location.hash.match(/^#continuar=([A-Za-z0-9_-]+)/)?.[1]
+    const codigo = incomingCode.current||window.location.hash.match(/^#continuar=([A-Za-z0-9_-]+)/)?.[1]
       || new URLSearchParams(window.location.search).get('continuar');
     if (codigo) {
+      incomingCode.current=codigo;
+      const request=new AbortController();incomingLink.current=request;
       window.history.replaceState(null, '', window.location.pathname);
-      fetch('/api/continuar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo }) })
+      setResumeOffer(null);setIntro(null);setTyping(true);
+      // Let an effect cleanup cancel the request before it starts (including StrictMode's rehearsal).
+      Promise.resolve().then(()=>request.signal.aborted?null:fetch('/api/continuar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo }),signal:request.signal }))
         .then(async (resposta) => {
+          if(!resposta||request.signal.aborted)return;
           const corpo = await resposta.json().catch(() => ({}));
-          const doWhatsapp = resposta.ok ? draftFromWhatsapp(corpo.resume, corpo.etapas) : null;
+          if(request.signal.aborted)return;
+          incomingCode.current=null;
+          let doWhatsapp = resposta.ok ? draftFromWhatsapp(corpo.resume, corpo.etapas) : null;
+          const commercial=corpo.commercial?.noticeVersion===COMMERCIAL_NOTICE_VERSION&&/^[a-f0-9]{64}$/.test(corpo.commercial?.id||'')?corpo.commercial as CommercialResumeOrigin:null;
           if (doWhatsapp) {
-            doWhatsapp.whatsappPagamento = corpo.situacao;
-            rememberDownloadProof(doWhatsapp.resume, { whatsappCode: codigo });
-            if (corpo.downloadAuthorized === true) {
-              rememberPaidSnapshot(versionId(doWhatsapp.resume));
-              setPaidVersion(v => v + 1);
+            if(commercial){
+              // The immutable proposal never overwrites this customer's local edits on reopening.
+              if(draft?.commercial?.id===commercial.id)doWhatsapp={...draft};
+              doWhatsapp.commercial=commercial;doWhatsapp.fromWhatsapp=false;
+              delete doWhatsapp.whatsappPagamento;
+              setCommercialOrigin(commercial);
+            }else{
+              setCommercialOrigin(null);
+              doWhatsapp.whatsappPagamento = corpo.situacao;
+              rememberDownloadProof(doWhatsapp.resume, { whatsappCode: codigo });
+              if (corpo.downloadAuthorized === true) {
+                rememberPaidSnapshot(versionId(doWhatsapp.resume));
+                setPaidVersion(v => v + 1);
+              }
             }
           }
           if (doWhatsapp) {
@@ -240,12 +286,13 @@ export function useVelFlow() {
             setResumeOffer(doWhatsapp);
             setIntro(null);
           } else {
-            // Na conversa (o toast so aparece na tela do curriculo, e aqui o cliente esta no inicio).
+            // A falha precisa aparecer também quando há uma prévia comercial salva neste navegador.
             setIntro(null);
-            setFlow(f => ({ ...f, open: true, msgs: [...f.msgs, { role: 'asst', text: 'Esse link do WhatsApp venceu ou já não vale mais. Peça um novo por lá, ou comece por aqui mesmo.', born: Date.now() }] }));
+            setFlow(f => ({ ...f, view:'chat',open:true,list:false,edit:false, msgs: [...f.msgs, { role: 'asst', text: resposta.status===404?'Esse link para o currículo venceu ou já não vale mais. Peça um novo a quem enviou, ou comece por aqui mesmo.':'Não foi possível abrir o currículo agora. Tente abrir o link novamente em instantes.', born: Date.now() }] }));
           }
+          setTyping(false);
         })
-        .catch(() => undefined);
+        .catch(() => {if(request.signal.aborted)return;incomingCode.current=null;setTyping(false);setFlow(f=>({...f,view:'chat',open:true,list:false,edit:false,msgs:[...f.msgs,{role:'asst',text:'Não foi possível abrir o currículo agora. Tente abrir o link novamente em instantes.',born:Date.now()}]}));});
     }
 
     // Cupom de link de parceiro (#/?cupom=CODIGO ou ?cupom=CODIGO), como em produção:
@@ -260,18 +307,14 @@ export function useVelFlow() {
         window.history.replaceState(null, '', window.location.pathname);
       }
     }
+    return()=>incomingLink.current?.abort();
   }, []);
 
   useEffect(() => {
     if (resumeOffer || !flow.done.length) return;
-    const t = window.setTimeout(() => {
-      try {
-        const msgs = flow.msgs.map(({ role, text, action }) => ({ role, text, action }));
-        localStorage.setItem(DRAFT_KEY, JSON.stringify({ t: Date.now(), resume, flow: { ...flow, msgs }, pix }));
-      } catch { /* sem espaço: segue sem rascunho */ }
-    }, 400);
+    const t = window.setTimeout(persistDraft,400);
     return () => clearTimeout(t);
-  }, [resume, flow, pix, resumeOffer]);
+  }, [resume, flow, pix, resumeOffer,commercialOrigin,persistDraft]);
 
   /* ---------------- conversa ---------------- */
 
@@ -302,7 +345,9 @@ export function useVelFlow() {
 
   /* ---------------- edição do currículo ---------------- */
 
-  const patchResume = useCallback((fn: (r: ResumeData) => ResumeData) => setResume(r => fn(r)), []);
+  const patchResume = useCallback((fn: (r: ResumeData) => ResumeData) => {
+    const next = fn(resumeRef.current); resumeRef.current = next; setResume(next);
+  }, []);
 
   /**
    * Lista de QR Codes extras (`qrLinks`). Ao ficar vazia a CHAVE é apagada, não zerada: `[]` é
@@ -565,15 +610,26 @@ export function useVelFlow() {
       const prev = aiUndo.current;
       if (!prev) { asst('Não há alteração da IA para desfazer.', { delay: 100 }); return; }
       if (a.undoId && a.undoId !== prev.id) { asst('Esse botão pertence a uma alteração anterior. Use o Desfazer da última alteração.', { delay: 100 }); return; }
-      if (JSON.stringify(resumeRef.current) !== JSON.stringify(prev.after)) {
+      const current = resumeRef.current;
+      const restored = undoExecutionResume(current,prev.before,prev.after);
+      if (!restored.changed.length) {
         aiUndo.current = null;
         asst('Você fez outras edições depois dessa alteração. Abra o card para ajustar sem perder o que preencheu.', { delay: 100 });
         return;
       }
       aiUndo.current = null;
-      resumeRef.current = prev.before;
-      setResume(prev.before);
-      setFlow(f => ({ ...f, expIdx: 0, eduIdx: 0, period: periodFromExperience(prev.before.experiences[0]), bin: prev.before.experiences.length ? 'yes' : f.bin === 'yes' ? 'no' : f.bin }));
+      resumeRef.current = restored.resume;
+      setResume(restored.resume);
+      setFlow(f => {
+        const reconciled = executionFlow(f,current,restored.resume,restored.changed);
+        const state = restoreExecutionFlow(reconciled,prev.flowBefore,restored.changed);
+        // A manual selection made after the request also survives undo.
+        if (f.expIdx!==prev.flowAfter.expIdx || JSON.stringify(f.period)!==JSON.stringify(prev.flowAfter.period)) {
+          state.expIdx=reconciled.expIdx;state.period=reconciled.period;state.bin=reconciled.bin;
+        }
+        if (f.eduIdx!==prev.flowAfter.eduIdx) state.eduIdx=reconciled.eduIdx;
+        return {...f,...state};
+      });
       asst('Pronto, desfiz a alteração.', { delay: 100 });
       return;
     }
@@ -677,51 +733,52 @@ export function useVelFlow() {
   /* ---------------- texto livre na conversa ---------------- */
 
   /** Currículo antes da última edição feita pela IA — o "Desfazer" da resposta volta para ele. */
-  const aiUndo = useRef<{ before: ResumeData; after: ResumeData; id: string } | null>(null);
+  const aiUndo = useRef<{ before: ResumeData; after: ResumeData; id: string; flowBefore: ExecutionFlow; flowAfter: ExecutionFlow; changed: string[] } | null>(null);
   const chatEpoch = useRef(0);
+  useEffect(() => () => { chatEpoch.current++; disposeIntentEngine(); }, []);
+  const executeEdits = useCallback((groups: VelEdit[][], extendUndo = false) => {
+    const before = resumeRef.current, flowBefore = captureExecutionFlow(flowRef.current);
+    const result = executeVelGroups(before, groups);
+    if (result.changed.length) {
+      const previous = extendUndo && aiUndo.current && JSON.stringify(aiUndo.current.after) === JSON.stringify(before) ? aiUndo.current : null;
+      const patch = executionFlow(flowBefore, before, result.resume, result.changed);
+      aiUndo.current = { before: previous?.before || before, after: result.resume, id: previous?.id || createId(), flowBefore: previous?.flowBefore || flowBefore, flowAfter:patch, changed: [...new Set([...(previous?.changed || []), ...result.changed])] };
+      resumeRef.current = result.resume; setResume(result.resume);
+      flowRef.current = { ...flowRef.current, ...patch };
+      setFlow(x => ({ ...x, ...patch }));
+    }
+    return result;
+  }, []);
 
   /**
    * Manda a mensagem ao DeepSeek. Ele responde, pode editar o currículo (lista fechada de
    * operações, ver shared/velChatEdits.ts) e sugere próximos pedidos. Se a chamada falhar,
    * oferece um card sem fingir sucesso nem inferir alterações a partir de palavras soltas.
    */
-  const askAssistant = useCallback(async (message: string, history: Array<{ role: 'user' | 'assistant'; text: string }>, fallback: () => void | Promise<void>) => {
+  const askAssistant = useCallback(async (message: string, history: Array<{ role: 'user' | 'assistant'; text: string }>, fallback: () => void | Promise<void>, generation?: { target: 'summary' | 'description'; id?: string }, extendUndo = false) => {
     const epoch = chatEpoch.current;
+    const attempt = workspaceAttempt.current;
     const requestedResume = resumeRef.current;
     setTyping(true);
     if (flowRef.current.view === 'cv') setToast({ typing: true });
     try {
-      const result = await askVel(message, history, resumeForAssistant(resumeRef.current), flowRef.current.step);
-      if (epoch !== chatEpoch.current) return;
+      const measuredTrial=activeIntentTrial();
+      const result = await askVel(message, history, resumeForAssistant(resumeRef.current), flowRef.current.step, generation);
+      if (epoch !== chatEpoch.current || attempt !== workspaceAttempt.current) return;
       setTyping(false);
       if (JSON.stringify(requestedResume) !== JSON.stringify(resumeRef.current)) {
+        updateIntentTrial(measuredTrial,{cancelled:true});
         asst('Você editou o currículo enquanto eu respondia. Não apliquei o pedido para preservar suas alterações. Pode enviar novamente.', { delay: 120 });
         return;
       }
       let action: ChatAction | undefined;
       let changed: string[] = [];
-      // Nome e cargo na conversa inicial precisam constar explicitamente no pedido.
-      const asking = flowRef.current.phase === 1 ? flowRef.current.step : null;
-      const normalize = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-      const edits = result.edits.filter(e => !(e.op === 'set' && ((asking === 'name' && e.field === 'name') || (asking === 'role' && e.field === 'jobTitle')) && !normalize(message).includes(normalize(e.value))));
+      const edits = result.edits.filter(e => generation && (generation.target === 'summary' ? e.op === 'set' && e.field === 'summary' : e.op === 'experience_update' && e.id === generation.id && Object.keys(e.changes).every(k => k === 'description')));
       if (edits.length) {
-        const before = resumeRef.current;
-        const applied = applyVelEdits(before, edits);
-        const next = applied.resume;
+        const applied = executeEdits([edits], extendUndo);
         changed = applied.changed;
         if (changed.length) {
-          aiUndo.current = { before, after: next, id: createId() };
-          resumeRef.current = next;
-          setResume(next);
-          const covered = stepsCoveredBy(next);
-          setFlow(x => {
-            const expIdx = Math.max(0, Math.min(x.expIdx, next.experiences.length - 1));
-            return { ...x, done: [...new Set([...x.done, ...covered])] as FormStep[], expIdx,
-              eduIdx: Math.max(0, Math.min(x.eduIdx, next.education.length - 1)),
-              ...(changed.includes('experiência') ? { bin: next.experiences.length ? 'yes' : 'no', period: periodFromExperience(next.experiences[expIdx]) } : {}),
-            };
-          });
-          action = { label: 'Desfazer', undo: true, undoId: aiUndo.current.id };
+          action = { label: 'Desfazer', undo: true, undoId: aiUndo.current!.id };
         }
       }
       // Nome, cargo e demais cards também funcionam durante a conversa inicial.
@@ -730,24 +787,47 @@ export function useVelFlow() {
         ? (o.new ? { label: o.label, add: o.step as 'exp' | 'edu' } : { label: o.label, step: o.step, edit: true })
         : undefined;
       // "card" abre na hora e deixa o botão para reabrir; "button" só mostra o botão.
-      const reply = velReplyAfterExecution(result.reply, message, result.edits, changed, o);
+      const reply = velReplyAfterExecution(result.reply, message, edits, changed, o);
       asst(reply, { action: action || openAction, extra: action ? openAction : undefined, suggestions: result.suggestions, delay: 120 },
         o?.mode === 'card' && openAction ? () => runAction(openAction) : undefined);
     } catch (error) {
-      if (epoch !== chatEpoch.current) return;
+      if (epoch !== chatEpoch.current || attempt !== workspaceAttempt.current) return;
       setTyping(false);
+      if(isAiSessionBlockedError(error)){
+        updateIntentTrial(activeIntentTrial(),{providerBlocked:true});
+        const step=generation?.target==='summary'?'summary':generation?.target==='description'?'exp':undefined;
+        asst(error.message,{action:step?{label:'Editar pelo card',step,edit:true}:undefined,delay:120});return;
+      }
       console.warn('[Vel] IA indisponível, usando respostas fixas.', error);
       await fallback();
     }
-  }, [asst, runAction]);
+  }, [asst, runAction, executeEdits]);
 
-  const handleText = useCallback(async (raw: string, fromSuggestion = false) => {
+  const handleTextImpl = useCallback(async (raw: string, fromSuggestion = false) => {
     const t = raw.trim();
     if (!t || typing) return;
+    const workspaceRequest=++workspaceAttempt.current;
+    if(/^\d{6}$/.test(t)){
+      try{
+        const access=await tryWorkspaceEntry(t);
+        if(workspaceRequest!==workspaceAttempt.current)return;
+        if(access){setWorkspace(access);return;}
+        asst('Acesso indisponível. Confira o código e tente novamente.');return;
+      }catch{
+        if(workspaceRequest===workspaceAttempt.current){
+          const message='Não foi possível acessar. Tente novamente.';
+          if(flowRef.current.view==='cv'&&!flowRef.current.open)setToast({text:message});
+          else asst(message);
+        }
+        return;
+      }
+    }
     const lo = t.toLowerCase();
     const f = flowRef.current;
     const r = resumeRef.current;
+    const resolutionStart=performance.now();
     const intent = resolveVelChatIntent(t, r, fromSuggestion);
+    if(intent)updateIntentTrial(activeIntentTrial(),{source:'rule',interpretationMs:performance.now()-resolutionStart,kinds:[intent.kind],targets:intent.kind==='edits'?Array.from(new Set(intent.edits.flatMap(e=>'field' in e?[e.field]:'collection' in e?[e.collection]:e.op==='style'?['style']:e.op==='photo_remove'?['photo']:e.op.startsWith('experience')?['experiences']:e.op.startsWith('education')?['education']:e.op.startsWith('language')?['languages']:e.op.startsWith('course')?['courses']:e.op.startsWith('skill')?['skills']:e.op.startsWith('qr')?['qr']:[]))):[]});
     if (intent?.kind === 'steps') { setFlow(x => ({ ...x, open: true, list: true })); return; }
     if (intent?.kind === 'next') {
       runAction({ label: 'Próxima etapa', step: pending()[0] || 'pay', edit: f.phase === 2 });
@@ -762,14 +842,14 @@ export function useVelFlow() {
     if (intent?.kind === 'undo') { runAction({ label: 'Desfazer', undo: true }); return; }
     if (intent?.kind === 'edits') {
       user(t);
-      const applied = applyVelEdits(r, intent.edits);
+      const applied = executeEdits([intent.edits]);
       if (applied.changed.length) {
-        aiUndo.current = { before: r, after: applied.resume, id: createId() };
-        resumeRef.current = applied.resume;
-        setResume(applied.resume);
         doFlash('head');
+        if (f.phase === 1 && ((f.step === 'name' && applied.changed.includes('nome')) || (f.step === 'role' && applied.changed.includes('cargo')))) {
+          commit(f.step, true); return;
+        }
       }
-      asst(applied.changed.length ? velReplyAfterExecution('', t, intent.edits, applied.changed, null) : 'O currículo já está assim.', {
+      asst(applied.rejected.length ? applied.rejected.map(x => x.reason).join(' ') : applied.changed.length ? velReplyAfterExecution('', t, intent.edits, applied.changed, null) : 'O currículo já está assim.', {
         action: applied.changed.length ? { label: 'Desfazer', undo: true, undoId: aiUndo.current!.id } : undefined, delay: 120,
       });
       return;
@@ -777,6 +857,32 @@ export function useVelFlow() {
     // Conversa até aqui (sem a mensagem nova), para a IA ter contexto.
     const history = f.msgs.slice(-12).map(m => ({ role: m.role === 'user' ? 'user' as const : 'assistant' as const, text: m.text }));
     user(t);
+
+    const epoch = chatEpoch.current;
+    const measuredTrial=activeIntentTrial();
+    const local = await interpretLocally({ message:t,domain:'vel.resume',context:r,catalogVersion:VEL_CATALOG_VERSION });
+    if (workspaceRequest !== workspaceAttempt.current || epoch !== chatEpoch.current || JSON.stringify(r) !== JSON.stringify(resumeRef.current)) {updateIntentTrial(measuredTrial,{cancelled:true});return;}
+    const actionable = local.segments.filter(s => s.kind !== 'conversation');
+    if (actionable.length) {
+      const applied = executeEdits(local.segments.filter(s => s.kind === 'edit').map(s => s.operations));
+      const remaining = local.segments.filter(s => s.kind === 'generate' || s.kind === 'conversation');
+      const pendingLocal = local.segments.filter(s => s.kind === 'clarify' || s.kind === 'open');
+      const card = cardFor(pendingLocal[0]?.target);
+      const reply = [applied.changed.length ? velReplyAfterExecution('',t,local.segments.filter(s=>s.kind==='edit').flatMap(s=>s.operations),applied.changed,null) : '', ...applied.rejected.map(x=>x.reason), ...pendingLocal.map(s=>s.reason || 'Complete os dados no card correspondente.')].filter(Boolean).join(' ');
+      if (reply || !remaining.length) asst(reply || 'Nenhuma alteração foi feita.', { action: applied.changed.length ? {label:'Desfazer',undo:true,undoId:aiUndo.current!.id} : card ? {label:STEP_LABEL[card as FormStep] || 'Editar',step:card,edit:true} : undefined, extra:applied.changed.length && card ? {label:STEP_LABEL[card as FormStep] || 'Editar',step:card,edit:true} : undefined, delay:120 });
+      if (pendingLocal.length && card) runAction({label:'Editar',step:card,edit:f.phase===2});
+      let groupStarted = applied.changed.length > 0;
+      for (const s of remaining) {
+        const id = s.target === 'experiences' ? resolveDescriptionTarget(s.text,resumeRef.current,flowRef.current.expIdx) : undefined;
+        if (s.kind === 'generate' && s.target === 'experiences' && !id) { runAction({label:'Experiência',step:'exp',edit:true}); continue; }
+        const generation = s.kind === 'generate' ? { target: s.target === 'summary' ? 'summary' as const : 'description' as const, ...(id ? {id} : {}) } : undefined;
+        const beforeGeneration = JSON.stringify(resumeRef.current);
+        await askAssistant(s.text,history,()=>asst('Não consegui responder agora. Use o card para continuar.'),generation,groupStarted);
+        if (JSON.stringify(resumeRef.current) !== beforeGeneration) groupStarted = true;
+        if (workspaceRequest !== workspaceAttempt.current || epoch !== chatEpoch.current) return;
+      }
+      return;
+    }
 
     if (f.phase === 1) {
       if (f.step === 'start') {
@@ -819,7 +925,22 @@ export function useVelFlow() {
       });
     };
     await askAssistant(t, history, legacy);
-  }, [askAssistant, asst, commit, doFlash, patchResume, pending, pickStart, runAction, setBin, setPersonal, typing, user]);
+  }, [askAssistant, asst, commit, doFlash, patchResume, pending, pickStart, runAction, setBin, setPersonal, typing, user, executeEdits]);
+
+  const textInFlight = useRef(false);
+  const [processingText, setProcessingText] = useState(false);
+  const handleText=useCallback(async(raw:string,fromSuggestion=false): Promise<boolean>=>{
+    if(!raw.trim()||typing||textInFlight.current)return false;
+    textInFlight.current=true;setProcessingText(true);
+    try {
+      if(/^\d{6}$/.test(raw.trim())){await handleTextImpl(raw,fromSuggestion);return true;}
+      const id=beginIntentTrial(),before=JSON.stringify(resumeRef.current);
+      try{await handleTextImpl(raw,fromSuggestion);finishIntentTrial(id,before!==JSON.stringify(resumeRef.current));}
+      catch(error){finishIntentTrial(id,false,true);throw error;}
+      return true;
+    } finally {textInFlight.current=false;setProcessingText(false);}
+  },[handleTextImpl,typing]);
+  useEffect(()=>{if(flow.msgs.at(-1)?.role==='asst')markIntentResponseVisible();},[flow.msgs]);
 
   /* ---------------- cupom e Pix ---------------- */
 
@@ -975,6 +1096,9 @@ export function useVelFlow() {
   /* ---------------- reinício, rascunho e histórico ---------------- */
 
   const hardReset = useCallback(() => {
+    incomingLink.current?.abort();incomingLink.current=null;incomingCode.current=null;setResumeOffer(null);
+    setCommercialOrigin(null);
+    workspaceAttempt.current++;setWorkspace(null);
     chatEpoch.current++;
     aiUndo.current = null;
     timers.current.forEach(clearTimeout);
@@ -992,6 +1116,7 @@ export function useVelFlow() {
   const continueDraft = useCallback(() => {
     const d = resumeOffer;
     if (!d) return;
+    setCommercialOrigin(d.commercial||null);
     chatEpoch.current++;
     aiUndo.current = null;
     setTyping(false);
@@ -1030,6 +1155,8 @@ export function useVelFlow() {
   }, [hardReset]);
 
   const openSaved = useCallback((saved: SavedResume) => {
+    incomingLink.current?.abort();incomingLink.current=null;incomingCode.current=null;setResumeOffer(null);
+    setCommercialOrigin(null);
     chatEpoch.current++;
     aiUndo.current = null;
     setTyping(false);
@@ -1056,7 +1183,7 @@ export function useVelFlow() {
   }, [later, patchResume]);
 
   return {
-    resume, flow, setFlow, order, pending, typing, toast, setToast, unread, setUnread, flash, intro, resumeOffer, history,
+    resume, flow, setFlow, order, pending, typing, processingText, voiceContext: chatEpoch.current, toast, setToast, unread, setUnread, flash, intro, resumeOffer, history,workspace,setWorkspace,
     picker, setPicker, cropping, setCropping, periodTab, setPeriodTab, qrEditor, setQrEditor, finishQrLink,
     importFile, importErr, importState, chooseImportFile, runImport, setImportErr,
     agree, setAgree, terms, setTerms, nudge, coupon, setCoupon, appliedCoupon, couponMsg, couponBusy, applyCoupon,

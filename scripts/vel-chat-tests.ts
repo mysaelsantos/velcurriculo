@@ -161,6 +161,24 @@ test('endpoint vel_chat: mensagem vazia é 400 e não chama a IA', async () => {
   }
 });
 
+test('endpoint: conversa não edita; geração só alcança o campo autorizado', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({reply:'Texto solicitado.',edits:[
+    {op:'set',field:'age',value:'77'}, {op:'set',field:'summary',value:'Resumo solicitado.'},
+    {op:'experience_update',id:'e1',changes:{description:'Descrição solicitada.'}},
+    {op:'experience_update',id:'e1',changes:{description:'Outro texto.',company:'Empresa inventada'}},
+    {op:'experience_update',id:'e2',changes:{description:'Experiência errada.'}},
+  ],suggestions:[]})}}]}),{status:200,headers:{'content-type':'application/json'}})) as any;
+  try {
+    for (const [mode,generation,count] of [['conversation',undefined,0],['generate',{target:'summary'},1],['generate',{target:'description',id:'e1'},1]] as const) {
+      const res=makeRes();
+      await enhanceHandler({method:'POST',headers:{},body:{task:'vel_chat',message:'Teste de isolamento',mode,generation,resume:resumeForAssistant(base())}} as any,res);
+      ok(res.statusCode===200 && res.body.edits.length===count,`modo ${mode} escapou do campo autorizado`);
+      if(generation?.target==='description') ok(res.body.edits[0].id==='e1' && Object.keys(res.body.edits[0].changes).join(',')==='description','descrição alcançou outro campo');
+    }
+  } finally {globalThis.fetch=original;}
+});
+
 test('endpoint vel_chat: resposta vazia no modo JSON tenta de novo em modo texto', async () => {
   const original = globalThis.fetch;
   const formats: Array<string | undefined> = [];
@@ -272,7 +290,8 @@ test('atalhos: cada seção abre o card certo sem depender da IA', () => {
 
 test('atalhos não roubam dados completos, dúvidas ou pedidos de geração', () => {
   for (const label of ['Meu nome é Ana Silva', 'Meu cargo é Recepcionista', 'Tenho 32 anos', 'Adicione inglês avançado', 'Adicione Excel da SENAC', 'Qual cor combina com meu currículo?', 'Escreva meu resumo', 'Sugira habilidades', 'Revise meu currículo', 'Não mude a cor para verde']) {
-    ok(resolveVelChatIntent(label, base(), true) === null, `conteúdo foi tratado como atalho: ${label}`);
+    const intent = resolveVelChatIntent(label, base(), true);
+    ok(intent === null || intent.kind === 'edits', `conteúdo foi tratado como atalho: ${label}`);
   }
   const blank = base(); blank.summary = ''; blank.personalInfo.jobTitle = ''; blank.experiences = []; blank.education = [];
   const summary = resolveVelChatIntent('Escreva meu resumo', blank, true);

@@ -1,6 +1,6 @@
-import React, { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
-import { createPortal } from 'react-dom';
-import { useVoiceDictation } from '../../hooks/useVoiceDictation';
+import React, { createContext, useContext, useLayoutEffect, type CSSProperties, type RefObject } from 'react';
+import { useVoiceDictation, type VoiceDictation } from '../../hooks/useVoiceDictation';
+import { useVoiceConversation } from '../../hooks/useVoiceConversation';
 
 /**
  * Botão de microfone da Vel: toque para ditar, toque de novo para parar.
@@ -10,6 +10,8 @@ import { useVoiceDictation } from '../../hooks/useVoiceDictation';
  * mudança. Aqui só o botão renderiza.
  */
 const BLUE = '#0056d6';
+/** Evita que o ditado de um formulário capture a mesma fala que a conversa. */
+export const VoiceConversationActive = createContext(false);
 
 type Props = {
   value: string;
@@ -26,9 +28,15 @@ type Props = {
   onListeningChange?(listening: boolean): void;
   /** Atualiza o medidor no pai sem redesenhar o painel a cada mudança de volume. */
   levelRef?: { current: number };
+  /** No chat, cada fala concluída segue para a fila de ações. Nos formulários continua ditado. */
+  onUtterance?(text: string): Promise<boolean | void>;
+  responseBusy?: boolean;
+  enabled?: boolean;
+  expanded?: boolean;
+  contextKey?: number;
 };
 
-const MicIcon = () => (
+export const MicIcon = () => (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" />
     <path d="M19 11v1a7 7 0 0 1-14 0v-1" />
@@ -37,7 +45,7 @@ const MicIcon = () => (
 );
 
 /** As barras acompanham o volume captado; no silêncio, ficam pequenas e estáveis. */
-const VoiceWave = ({ level }: { level: number }) => (
+export const VoiceWave = ({ level }: { level: number }) => (
   <span aria-hidden="true" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2.5, width: 24, height: 24, color: '#8a94a6' }}>
     {[0.35, 0.7, 1, 0.7, 0.35].map((weight, i) => (
       <span key={i} className="vel-voice-wave-bar" style={{ height: 4.8 + Math.min(1, Math.max(0, level)) * 19.2 * weight }} />
@@ -45,19 +53,32 @@ const VoiceWave = ({ level }: { level: number }) => (
   </span>
 );
 
-const Spinner = ({ color, active }: { color: string; active: boolean }) => (
+export const Spinner = ({ color, active }: { color: string; active: boolean }) => (
   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.6" strokeLinecap="round" aria-hidden="true">
     <circle cx="12" cy="12" r="9" strokeOpacity=".2" />
-    <path d="M21 12a9 9 0 0 0-9-9">
-      {active && <animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur=".8s" repeatCount="indefinite" />}
-    </path>
+    <path className="vel-voice-spinner" style={{ transformOrigin: '12px 12px', animation: active ? 'vspin .8s linear infinite' : 'none' }} d="M21 12a9 9 0 0 0-9-9" />
   </svg>
 );
 
-export default function VoiceInput({ value, onChange, textareaRef, maxLength, size = 40, style, label = 'Ditar por voz', onActiveChange, onListeningChange, levelRef }: Props) {
-  const voice = useVoiceDictation({ value, onChange, textareaRef, maxLength });
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const [bubble, setBubble] = useState<{ text: string; top: number } | null>(null);
+export default function VoiceInput(props: Props) {
+  return props.onUtterance ? <ConversationInput {...props} onUtterance={props.onUtterance} /> : <DictationInput {...props} />;
+}
+
+function DictationInput(props: Props) {
+  const voice = useVoiceDictation(props);
+  const conversationActive = useContext(VoiceConversationActive);
+  useLayoutEffect(() => {
+    if (conversationActive && (voice.state === 'preparing' || voice.state === 'listening')) voice.toggle();
+  }, [conversationActive, voice.state, voice.toggle]);
+  return conversationActive ? null : <VoiceControl {...props} voice={voice} />;
+}
+
+function ConversationInput(props: Props & { onUtterance(text: string): Promise<boolean | void> }) {
+  const voice = useVoiceConversation({ busy: !!props.responseBusy, enabled: props.enabled !== false, contextKey: props.contextKey, onUtterance: props.onUtterance });
+  return <VoiceControl {...props} voice={voice} status={voice.status} />;
+}
+
+function VoiceControl({ voice, status, expanded, onUtterance, size = 40, style, label = 'Ditar por voz', onActiveChange, onListeningChange, levelRef }: Props & { voice: VoiceDictation; status?: string }) {
   const active = voice.state === 'preparing' || voice.state === 'listening' || voice.state === 'working';
   useLayoutEffect(() => { onActiveChange?.(active); }, [active, onActiveChange]);
   useLayoutEffect(() => () => { onActiveChange?.(false); }, [onActiveChange]);
@@ -66,30 +87,20 @@ export default function VoiceInput({ value, onChange, textareaRef, maxLength, si
   useLayoutEffect(() => { if (levelRef) levelRef.current = voice.state === 'listening' ? voice.level : 0; }, [levelRef, voice.level, voice.state]);
   useLayoutEffect(() => () => { if (levelRef) levelRef.current = 0; }, [levelRef]);
 
-  // Aviso/erro: balão fora do painel (que tem overflow oculto), some sozinho.
-  useEffect(() => {
-    if (!voice.notice) { setBubble(null); return; }
-    const rect = buttonRef.current?.getBoundingClientRect();
-    setBubble({ text: voice.notice, top: Math.max(8, (rect?.top ?? 120) - 64) });
-    const timer = window.setTimeout(() => { setBubble(null); voice.clearNotice(); }, 5200);
-    return () => window.clearTimeout(timer);
-  }, [voice.notice]); // eslint-disable-line react-hooks/exhaustive-deps
-
   if (!voice.supported) return null;
 
   const listening = voice.state === 'listening';
   const busy = voice.state === 'preparing' || voice.state === 'working';
   const title = voice.state === 'preparing'
     ? (voice.progress !== null ? `Baixando a voz local… ${voice.progress}%` : 'Preparando o microfone…')
-    : listening ? 'Toque para parar de ditar' : voice.state === 'working' ? 'Finalizando o texto…' : label;
+    : listening ? onUtterance ? 'Encerrar conversa por voz' : 'Toque para parar de ditar' : voice.state === 'working' ? 'Finalizando o texto…' : label;
 
   return (
     <>
       <button
-        ref={buttonRef}
         type="button"
-        aria-label={listening ? 'Parar ditado' : label}
-        aria-pressed={listening}
+        aria-label={active ? onUtterance ? 'Encerrar conversa por voz' : 'Parar ditado' : label}
+        aria-pressed={active}
         title={title}
         onPointerDown={event => event.preventDefault()}
         onClick={voice.toggle}
@@ -97,7 +108,7 @@ export default function VoiceInput({ value, onChange, textareaRef, maxLength, si
         style={{
           position: 'relative', width: size, height: size, flex: 'none', border: 'none', borderRadius: '50%', cursor: 'pointer',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
-          background: 'transparent', color: '#0f1729', boxShadow: 'none',
+          background: expanded && active ? '#fff' : 'transparent', color: '#0f1729', boxShadow: expanded && active ? '0 2px 12px rgba(15,23,41,.10)' : 'none',
           transition: 'background .2s', ...style,
         }}
       >
@@ -111,14 +122,8 @@ export default function VoiceInput({ value, onChange, textareaRef, maxLength, si
         )}
       </button>
       <span role="status" aria-live="polite" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
-        {listening ? 'Ouvindo' : ''}
+        {voice.notice ?? status ?? (listening ? 'Ouvindo' : '')}
       </span>
-      {bubble && createPortal(
-        <div role="alert" style={{ position: 'fixed', left: 12, right: 12, top: bubble.top, zIndex: 10000, display: 'flex', justifyContent: 'center', pointerEvents: 'none' }}>
-          <div style={{ maxWidth: 420, background: '#0f1729', color: '#fff', borderRadius: 14, padding: '10px 14px', fontSize: 13, lineHeight: 1.4, boxShadow: '0 10px 30px rgba(15,23,41,.25)' }}>{bubble.text}</div>
-        </div>,
-        document.body,
-      )}
     </>
   );
 }

@@ -1,0 +1,223 @@
+{
+  "version": 1,
+  "exportedAt": "2026-10-09T16:32:04.746Z",
+  "model": "ptbr-minilm-32768-weights-94478d9af907",
+  "loading": {
+    "state": "ready",
+    "started": 1791563509781.4,
+    "loadedBytes": 34966634,
+    "totalBytes": 34966634,
+    "firstRequestMs": 733.60009765625,
+    "firstByteMs": 983.199951171875,
+    "downloadMs": 10749.800048828125,
+    "readyMs": 13975.60009765625,
+    "cached": false
+  },
+  "trials": [
+    {
+      "id": 1,
+      "source": "rule",
+      "targets": [
+        "age"
+      ],
+      "kinds": [
+        "edits"
+      ],
+      "changed": true,
+      "interpretationMs": 4.5,
+      "processingMs": 9.800048828125,
+      "error": false,
+      "visibleMs": 130.599853515625
+    },
+    {
+      "id": 2,
+      "source": "rule",
+      "targets": [],
+      "kinds": [
+        "undo"
+      ],
+      "changed": true,
+      "interpretationMs": 0.10000000149011612,
+      "processingMs": 3.39990234375,
+      "error": false,
+      "visibleMs": 111.199951171875
+    },
+    {
+      "id": 3,
+      "source": "rule",
+      "targets": [
+        "age",
+        "email"
+      ],
+      "kinds": [
+        "edit",
+        "edit"
+      ],
+      "changed": true,
+      "interpretationMs": 4.199999999254942,
+      "processingMs": 8.800048828125,
+      "error": false,
+      "visibleMs": 134.5
+    },
+    {
+      "id": 4,
+      "source": "rule",
+      "targets": [
+        "experiences"
+      ],
+      "kinds": [
+        "edits"
+      ],
+      "changed": true,
+      "interpretationMs": 1.5999999977648258,
+      "processingMs": 4.800048828125,
+      "error": false,
+      "visibleMs": 132.5
+    },
+    {
+      "id": 5,
+      "source": "rule",
+      "targets": [],
+      "kinds": [
+        "undo"
+      ],
+      "changed": true,
+      "interpretationMs": 0,
+      "processingMs": 2.599853515625,
+      "error": false,
+      "visibleMs": 116.39990234375
+    },
+    {
+      "id": 6,
+      "source": "rule",
+      "targets": [
+        "age"
+      ],
+      "kinds": [
+        "ignore"
+      ],
+      "changed": false,
+      "interpretationMs": 2.300000000745058,
+      "processingMs": 4.599853515625,
+      "error": false,
+      "visibleMs": 130.300048828125
+    },
+    {
+      "id": 7,
+      "source": "provider",
+      "targets": [],
+      "kinds": [
+        "conversation"
+      ],
+      "changed": false,
+      "interpretationMs": 2.100000001490116,
+      "processingMs": 16.5,
+      "error": false,
+      "visibleMs": 148
+    },
+    {
+      "id": 8,
+      "source": "mixed",
+      "targets": [
+        "age",
+        "summary"
+      ],
+      "kinds": [
+        "edit",
+        "generate"
+      ],
+      "changed": true,
+      "interpretationMs": 3.2999999970197678,
+      "processingMs": 17.5,
+      "error": false,
+      "visibleMs": 130.099853515625
+    },
+    {
+      "id": 9,
+      "source": "rule",
+      "targets": [],
+      "kinds": [
+        "undo"
+      ],
+      "changed": true,
+      "interpretationMs": 0,
+      "processingMs": 3,
+      "error": false,
+      "visibleMs": 113
+    },
+    {
+      "id": 10,
+      "source": "rule",
+      "targets": [],
+      "kinds": [
+        "open"
+      ],
+      "changed": false,
+      "interpretationMs": 2.199999999254942,
+      "processingMs": 8.800048828125,
+      "error": false
+    },
+    {
+      "id": 11,
+      "source": "provider",
+      "targets": [
+        "summary"
+      ],
+      "kinds": [
+        "generate"
+      ],
+      "changed": false,
+      "interpretationMs": 2.699999999254942,
+      "cancelled": true,
+      "processingMs": 30.2001953125,
+      "error": false,
+      "visibleMs": 155.400146484375
+    },
+    {
+      "id": 12,
+      "source": "rule",
+      "targets": [
+        "age"
+      ],
+      "kinds": [
+        "edits"
+      ],
+      "changed": true,
+      "interpretationMs": 0.30000000074505806,
+      "processingMs": 3.300048828125,
+      "error": false,
+      "visibleMs": 126.5
+    },
+    {
+      "id": 13,
+      "source": "rule",
+      "targets": [],
+      "kinds": [
+        "undo"
+      ],
+      "changed": true,
+      "interpretationMs": 0,
+      "processingMs": 3.5,
+      "error": false,
+      "visibleMs": 112.300048828125
+    },
+    {
+      "id": 14,
+      "source": "semantic",
+      "targets": [
+        "name"
+      ],
+      "kinds": [
+        "edit"
+      ],
+      "changed": true,
+      "inferenceMs": 248.39999999850988,
+      "interpretationMs": 14234.300000000745,
+      "processingMs": 14236.400146484375,
+      "error": false,
+      "visibleMs": 14368.10009765625,
+      "rating": "correct"
+    }
+  ],
+  "note": "Manual ratings; no messages or resume values. Load times start at preparation request. Cache means no model fetch in this worker. Observed accuracy is not a probability."
+}

@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+import { interpret, interpretVelSegment, splitVelMessage, resolveDescriptionTarget, VEL_CATALOG_VERSION, velCatalog, velEditableFields } from '../packages/intent-engine/src/vel.js';
+import { executeVelGroups } from '../packages/intent-engine/src/execution.js';
+import { rank } from '../packages/intent-engine/src/index.js';
+import { readAssignment, semanticQuery, blockedSemanticMessage } from '../packages/intent-engine/src/semantic.js';
+import { canUseSemanticModel } from '../packages/intent-engine/src/modelPolicy.js';
+import { sanitizeVelEdits } from '../shared/velChatEdits.js';
+import { executionFlow, restoreExecutionFlow, undoExecutionResume } from '../features/vel/velEditExecution.js';
+import { emptyResume, periodFromExperience } from '../features/vel/velModel.js';
+import type { ResumeData } from '../types.js';
+const base=():ResumeData=>({...emptyResume(),personalInfo:{...emptyResume().personalInfo,name:'Ana Silva',age:'30'},languages:[{id:'l1',language:'Inglês',proficiency:'Fluente'}],experiences:[{id:'e1',company:'Empresa A',jobTitle:'Vendedora',description:'',location:'',startDate:'Jan 2020',endDate:'Dez 2021'},{id:'e2',company:'Empresa B',jobTitle:'Caixa',description:'',location:'',startDate:'Jan 2022',endDate:'Atual'}]});
+let checks=0;
+const check=(name:string,run:()=>void)=>{run();checks++;console.log('PASS',name);};
+check('idade completa e extenso, sem truncamento',()=>{
+ for(const text of ['Coloque a idade como 23 anos.','tenho vinte e três anos','Atualize minha idade para vinte e três','Minha idade é 23']) {
+  assert.deepEqual(interpretVelSegment(text,base()).operations,[{op:'set',field:'age',value:'23'}]);
+ }
+ for(let n=14;n<=99;n++) assert.equal(interpretVelSegment(`Tenho ${n} anos`,base()).operations[0]?.op,'set');
+ for(const value of ['100','1990','abc','idade 23','-23','23.5','13','0',null,{},'anos']) assert.deepEqual(sanitizeVelEdits([{op:'set',field:'age',value}]),[],String(value));
+ assert.deepEqual(sanitizeVelEdits([{op:'set',field:'age',value:'32 anos'}]),[{op:'set',field:'age',value:'32'}]);
+});
+check('negação, terceiros, duração e perguntas não editam',()=>{
+ for(const text of ['Meu irmão tem 23 anos','Trabalhei 23 anos','23 é uma boa idade?','Não altere minha idade','Não mude a cor para verde','Se eu adicionar espanhol, fica melhor?','Tenho 23 anos de experiência','Qual cor combina comigo?']) assert.equal(interpretVelSegment(text,base()).operations.length,0,text);
+ assert.deepEqual(interpretVelSegment('Não tenho CNH',base()).operations,[{op:'set',field:'cnh',value:'Não possuo'}]);
+ for(const value of ['A','B','C','D','E','A e B']) assert.equal(interpretVelSegment(`Tenho CNH categoria ${value}`,base()).operations.length,1,value);
+});
+check('valores originais e conjunções preservados',()=>{
+ assert.equal((interpretVelSegment('Meu nome é João e Maria Santos',base()).operations[0] as any).value,'João e Maria Santos');
+ assert.equal((interpretVelSegment('Meu endereço é Rua São José e João, 25',base()).operations[0] as any).value,'Rua São José e João, 25');
+ assert.equal(splitVelMessage('Meu endereço é Rua São José e João, 25').length,1);
+ assert.equal(splitVelMessage('Coloque a idade como 23 anos e altere meu email para ana@example.com').length,2);
+ assert.equal(splitVelMessage('Meu resumo é "Sou organizado e altere apenas quando solicitado"').length,1);
+ assert.equal(splitVelMessage('Meu nome é João D\'Ávila e altere meu email para joao@example.com').length,2);
+});
+check('valores inválidos não apagam nem cortam campos',()=>{
+ for(const text of ['Coloque idade como 100 anos','Meu email é inválido','Meu nome é '+ 'A'.repeat(71),'Meu telefone é 123','Meu LinkedIn é https://evil.example/in/ana']) assert.equal(interpretVelSegment(text,base()).operations.length,0,text);
+ assert.deepEqual(interpretVelSegment('Remova minha idade',base()).operations,[{op:'set',field:'age',value:''}]);
+ assert.equal(interpretVelSegment('Remova meu nome',base()).kind,'clarify');
+ assert.equal(interpretVelSegment('Adicione experiência: cargo=Vendedor; empresa='+ 'A'.repeat(51),base()).kind,'clarify');
+ assert.equal(interpretVelSegment('Altere a descrição da primeira experiência para '+ 'A'.repeat(1501),base()).kind,'clarify');
+ const r=base();r.courses=[{id:'c1',name:'Excel',institution:'',completionDate:''}];
+ const course=interpretVelSegment('Mude o curso do primeiro curso para '+ 'A'.repeat(90),r);
+ assert.equal(executeVelGroups(r,[course.operations]).rejected.length,0);
+ assert.equal(executeVelGroups(r,[course.operations]).resume.courses[0].name.length,90);
+});
+check('substituição de idiomas atômica',()=>{
+ const operations=interpretVelSegment('Substitua inglês por espanhol',base()).operations;
+ const result=executeVelGroups(base(),[operations]);assert.equal(result.rejected.length,0);assert.deepEqual(result.resume.languages.map(l=>l.language),['Espanhol']);
+ const invalid=executeVelGroups(base(),[[{op:'language',language:'Inglês',remove:true},{op:'language',language:'Espanhol',level:'Intermediário'} as any]]);
+ assert.equal(invalid.rejected.length,1);assert.deepEqual(invalid.resume,base());
+});
+check('referências por posição e duplicatas',()=>{
+ assert.deepEqual(interpretVelSegment('Remova a primeira experiência',base()).operations,[{op:'remove',collection:'experiences',id:'e1'}]);
+ assert.equal((interpretVelSegment('Mude a empresa da última experiência para Clínica São José',base()).operations[0] as any).id,'e2');
+ const duplicate=base();duplicate.experiences[1].company='Empresa A';
+ assert.equal(interpretVelSegment('Remova experiência Empresa A',duplicate).kind,'clarify');
+ assert.equal(resolveDescriptionTarget('Melhore a descrição da primeira experiência',base(),1),'e1');
+ assert.equal(resolveDescriptionTarget('Melhore a descrição da última experiência',base(),0),'e2');
+ assert.equal(resolveDescriptionTarget('Melhore a descrição da empresa Empresa A',duplicate,0),undefined);
+});
+check('criação estruturada de experiência e formação',()=>{
+ const r=base();
+ const exp=interpretVelSegment('Adicione experiência: cargo=Recepcionista; empresa=Clínica São José; local=São Paulo; início=Jan 2023; fim=Atual; descrição=Atendimento ao público',r);
+ assert.equal(exp.kind,'edit');const next=executeVelGroups(r,[exp.operations]);assert.equal(next.rejected.length,0);assert.equal(next.resume.experiences.at(-1)?.company,'Clínica São José');
+ const edu=interpretVelSegment('Adicione formação: grau=Ensino Médio completo; instituição=Escola São José; fim=2020',r);assert.equal(edu.kind,'edit');assert.equal(executeVelGroups(r,[edu.operations]).resume.education[0].institution,'Escola São José');
+ assert.equal(interpretVelSegment('Adicione experiência: empresa=Empresa X',r).kind,'clarify');
+});
+check('grupos independentes e limites explícitos',()=>{
+ const result=executeVelGroups(base(),[[{op:'set',field:'age',value:'23'}],[{op:'remove',collection:'experiences',id:'missing'}]]);
+ assert.equal(result.resume.personalInfo.age,'23');assert.equal(result.rejected.length,1);
+ const overflow=executeVelGroups(base(),[Array.from({length:13},()=>({op:'set' as const,field:'age' as const,value:'23'}))]);
+ assert.equal(overflow.rejected.length,1);assert.equal(overflow.resume.personalInfo.age,'30');
+});
+check('datas invertidas e IDs inexistentes não produzem alteração parcial',()=>{
+ const result=executeVelGroups(base(),[[{op:'set',field:'age',value:'23'},{op:'experience_update',id:'e1',changes:{startDate:'Jan 2025',endDate:'Jan 2020'}}]]);
+ assert.equal(result.rejected.length,1);assert.deepEqual(result.resume,base());
+});
+check('índice por ID, etapas e desfazer preservam etapas resolvidas',()=>{
+ const before=base(),after=executeVelGroups(before,[[{op:'remove',collection:'experiences',id:'e1'}]]).resume;
+ const flow={done:['exp','period','photo'] as any,expIdx:1,eduIdx:0,bin:'yes' as const,period:periodFromExperience(before.experiences[1])};
+ const next=executionFlow(flow,before,after,['experiência']);assert.equal(next.expIdx,0);assert(next.done.includes('photo'));
+ const restored=restoreExecutionFlow({...next,done:[...next.done,'skills']},flow,['experiência']);assert.equal(restored.expIdx,1);assert(restored.done.includes('skills'));assert(restored.done.includes('photo'));
+ assert(!('msgs' in next));
+});
+check('QR ausente continua ausente; último removido apaga a chave',()=>{
+ assert(!Object.hasOwn(executeVelGroups(base(),[[{op:'set',field:'age',value:'23'}]]).resume,'qrLinks'));
+ const r=base();r.qrLinks=[{id:'q1',platform:'github',url:'https://github.com/ana'}];
+ assert(!Object.hasOwn(executeVelGroups(r,[[{op:'qr_link',platform:'github',id:'q1',remove:true}]]).resume,'qrLinks'));
+});
+check('desfazer restaura valores sem perder edições manuais posteriores',()=>{
+ const before=base(),after=executeVelGroups(before,[[{op:'set',field:'age',value:'23'},{op:'experience_update',id:'e1',changes:{company:'Empresa Nova'}}]]).resume;
+ const manual=structuredClone(after);manual.personalInfo.email='manual@example.com';manual.experiences[0].description='Descrição manual';
+ const undone=undoExecutionResume(manual,before,after).resume;
+ assert.equal(undone.personalInfo.age,'30');assert.equal(undone.personalInfo.email,'manual@example.com');
+ assert.equal(undone.experiences[0].company,'Empresa A');assert.equal(undone.experiences[0].description,'Descrição manual');
+ manual.personalInfo.age='24';assert.equal(undoExecutionResume(manual,before,after).resume.personalInfo.age,'24');
+ const removed=executeVelGroups(before,[[{op:'remove',collection:'experiences',id:'e1'}]]).resume;
+ const edited=structuredClone(removed);edited.experiences[0].description='Manual depois da remoção';
+ const restored=undoExecutionResume(edited,before,removed).resume;
+ assert.equal(restored.experiences.length,2);assert.equal(restored.experiences[0].id,'e1');assert.equal(restored.experiences[1].description,'Manual depois da remoção');
+});
+check('ranking não soma sinônimos e recusa dimensões erradas',()=>{
+ const entry={id:'age',vectors:[[1,0],[1,0]],negatives:[[0,1]],threshold:0.8,margin:0.1};
+ assert.equal(rank([1,0],{version:'v1',model:'m',dimension:2,entries:[entry]})[0].score,1);
+ assert.equal(rank([1],{version:'v1',model:'m',dimension:2,entries:[entry]}).length,0);
+});
+check('catálogo cobre campos pessoais e coleções',()=>{for(const id of ['name','age','phone','whatsappPhone','email','address','cnh','maritalStatus','linkedin','summary','jobTitle','experiences','education','courses','languages','skills','style','photo','qr']) {const d=velCatalog.find(d=>d.id===id);assert(d?.aliases.length && d.examples.length && d.negatives.length && d.validator && d.extractor);}});
+check('tags dos subcampos resolvem o campo pai e mantêm o card correto',()=>{
+ for(const field of velEditableFields.filter(field=>field.id.includes('.')))for(const alias of field.aliases){
+  const result=interpretVelSegment(`Meu ${alias} precisa mudar`,base());
+  assert.equal(result.target,field.id.split('.')[0],alias);assert.equal(result.kind,'open',alias);
+ }
+});
+check('template clássico, moderno e minimalista mudam somente o visual',()=>{
+ const cases=[['troque o template para classico','classic'],['Troque o template para clássico.','classic'],['Meu template é clássico','classic'],['Altere o layout para moderno','modern'],['Quero mudar o template para minimalista','minimalist'],['Use o modelo clássico','classic']];
+ for(const [message,template]of cases){
+  const resume=base();resume.skills=['Atendimento','Design gráfico'];
+  resume.style.template=template==='modern'?'template-classic':'template-modern';
+  const result=interpretVelSegment(message,resume);assert.equal(result.target,'style',message);assert.equal(result.kind,'edit',message);
+  assert.deepEqual(JSON.parse(JSON.stringify(result.operations)),[{op:'style',template}],message);
+  const applied=executeVelGroups(resume,[result.operations]);assert.equal(applied.resume.style.template,`template-${template}`);assert.deepEqual(applied.resume.skills,resume.skills);assert.deepEqual(applied.changed,['visual']);
+ }
+ assert.deepEqual(JSON.parse(JSON.stringify(interpretVelSegment('Atualize a tonalidade para azul escuro',base()).operations)),[{op:'style',color:'#002e9e'}]);
+ for(const message of ['Não altere o template para clássico','Qual template clássico devo usar?','Meu irmão tem um template clássico'])assert.equal(interpretVelSegment(message,base()).operations.length,0,message);
+ assert.deepEqual(interpretVelSegment('Adicione template de apresentação às habilidades',base()).operations,[{op:'skills',add:['template de apresentação'],remove:[]}]);
+ const same=base();same.style.template='template-classic';const unchanged=executeVelGroups(same,[interpretVelSegment('Troque o template para clássico',same).operations]);assert.deepEqual(unchanged.resume,same);assert.deepEqual(unchanged.changed,[]);
+});
+check('intenção não depende do valor, e acentos ficam preservados',()=>{
+ assert.equal(semanticQuery('Atualize minha ocupação para Eletricista'),semanticQuery('No campo ocupação, use Técnico de enfermagem'));
+ assert.equal(readAssignment('Minha ocupação agora é Técnico São José')?.value,'Técnico São José');
+ for(const text of ['No campo idade, use 28','Minha idade agora é vinte e oito anos'])assert.equal((interpretVelSegment(text,base()).operations[0] as any).value,'28');
+ for(const text of ['Meu filho tem 32 anos','Altere a idade do meu pai para 32','Não registre minha idade'])assert(blockedSemanticMessage(text));
+});
+check('modelo experimental executa em ambiente local sem alegar aprovação',()=>{
+ const manifest={approved:false,experimental:true};
+ assert(canUseSemanticModel(manifest,true,true,'127.0.0.1'));
+ assert(canUseSemanticModel(manifest,true,true,'192.168.0.20'));
+ assert(!canUseSemanticModel(manifest,true,false,'localhost'));
+ assert(!canUseSemanticModel(manifest,true,true,'velcurriculo.com.br'));
+ assert(canUseSemanticModel(manifest,true,true,'velcurriculo.com.br',true));
+ assert(!canUseSemanticModel(manifest,false,true,'velcurriculo.com.br',true));
+ assert(!canUseSemanticModel(manifest,true,false,'velcurriculo.com.br',true));
+});
+check('declarações brasileiras preservam valores e alcançam as operações do domínio',()=>{
+ const cases=[['Minha identificação é Carolina Almeida; corrija o nome','name'],['No visual, use a cor laranja','style'],['Na lista de cursos, registre Excel intermediário','courses'],['Minha aptidão em vendas precisa entrar nas habilidades','skills'],['Minha certificação em primeiros socorros precisa entrar','courses'],['Minha língua estrangeira agora é espanhol avançado','languages'],['No lugar da fotografia, deixe sem imagem','photo']];
+ for(const [message,target] of cases){const result=interpretVelSegment(message,base());assert.equal(result.target,target,message);assert.equal(result.kind,'edit',message);}
+ assert.equal((interpretVelSegment(cases[0][0],base()).operations[0] as any).value,'Carolina Almeida');
+ assert.equal(interpretVelSegment('Minha imagem de perfil precisa ser trocada',base()).target,'photo');
+});
+const result=await interpret({message:'Coloque a idade como 23 anos e melhore meu resumo',domain:'vel.resume',catalogVersion:VEL_CATALOG_VERSION,context:base()});
+assert.deepEqual(result.segments.map(s=>s.kind),['edit','generate']);checks++;
+const request={message:'Ajuste minha identificação para João da Silva',domain:'vel.resume',catalogVersion:VEL_CATALOG_VERSION,context:base()};
+const bank={version:VEL_CATALOG_VERSION,model:'test-only',dimension:2,entries:[{id:'name',vectors:[[1,0]],negatives:[[0,1]],threshold:.8,margin:.1}]};
+assert.equal((await interpret(request,{bank,embed:async()=>[[1,0]]})).segments[0].operations.length,1);
+assert.equal((await interpret(request,{bank,embed:async()=>{throw new Error('Simulated interrupted download / unavailable memory');}})).segments[0].operations.length,0);
+const wrongFieldBank={version:VEL_CATALOG_VERSION,model:'test-only',dimension:2,entries:[{id:'skills',vectors:[[1,0]],negatives:[[0,1]],threshold:.8,margin:.1}]};
+for(const message of ['Troque o template para vintage','Atualize a tonalidade para invisível']){
+ const guarded=await interpret({...request,message},{bank:wrongFieldBank,embed:async()=>[[1,0]]});
+ assert.equal(guarded.segments[0].target,'style',message);assert.equal(guarded.segments[0].kind,'open',message);assert.equal(guarded.segments[0].operations.length,0,message);
+}checks++;console.log('PASS subcampo explícito não vira habilidades, mesmo com ranking favorável ao campo errado');
+const controller=new AbortController();controller.abort();let calls=0;
+assert.equal((await interpret(request,{bank,signal:controller.signal,embed:async()=>{calls++;return [[1,0]];}})).segments[0].operations.length,0);assert.equal(calls,0);checks++;
+const invalidDates=await interpret({...request,message:'Mude o início da primeira experiência para Jan 2025'});
+assert.equal(invalidDates.segments[0].kind,'clarify');checks++;
+await assert.rejects(()=>interpret({message:'oi',domain:'arbitrary',catalogVersion:VEL_CATALOG_VERSION,context:base()}));checks++;
+console.log(`intent-engine: ${checks} cenários PASS (inclui 86 idades válidas)`);

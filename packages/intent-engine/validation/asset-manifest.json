@@ -1,0 +1,24 @@
+{
+  "model": "ptbr-minilm-32768-weights-94478d9af907",
+  "catalogVersion": "vel-resume-1",
+  "queryVersion": 3,
+  "sourceRevision": "e8f8c211226b894fcb81acc59f3b34ba3efd5f42",
+  "approved": false,
+  "approvedOffline": true,
+  "experimental": true,
+  "quantizationVariant": "weights",
+  "candidateSize": 32768,
+  "reason": "Active local experiment; offline gates measured; physical-device release validation separate",
+  "assetBytes": 40758402,
+  "evaluationSha256": "d8ae543e2a4ba128838320e3686711daa159ac2159230ea06935c585739f7db8",
+  "files": {
+    "bank.json": "c63093f7b933fc6f2fb2f47bc1a6fa2a583a73c829d6a60a9999eb1fb75f4bef",
+    "config.json": "42fae0555957a8513db5da742a96e61dcb9543475e83df53cff7c9856c613b79",
+    "LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "NOTICE.json": "cee3342254abf80e9ea0c8cd6f5fbeba20144d5044a2dc02f88c6e5d534bd3ff",
+    "special_tokens_map.json": "66715ae6a0dd4aff4fe228bcaaccac6e52c83fd0ba80992c2be7d0e43b362307",
+    "tokenizer.json": "09d31c961bf01224d44d19abfc1e0b116d80debf1614b16b8c88e8dca42df29c",
+    "tokenizer_config.json": "09202f92597826004426d5d01b570cb3acb22dd56e0fc088800a67b27191bb1c",
+    "onnx/model_quantized.onnx": "91e08258858d8ec2718c559e9bbe271fad5c93ef4dffc4edee3b70c295abac86"
+  }
+}

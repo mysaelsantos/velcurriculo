@@ -3,6 +3,7 @@ import { noDashes } from './velText.js';
 import { MAX_PROFESSIONAL_EXPERIENCES } from './resumeLimits.js';
 import { buildWhatsappQrUrl, getResumeQrEntries } from './qrContract.js';
 import { buildQrLinkUrl, getQrPlatform, MAX_QR_TOTAL } from './qrPlatforms.js';
+import { parseVelAge } from './velAge.js';
 
 /**
  * Edições que o assistente da Vel (DeepSeek) pode pedir no currículo.
@@ -20,6 +21,8 @@ const LEVELS = ['Básico', 'Avançado', 'Fluente'] as const;
 const TEMPLATES = { classic: 'template-classic', modern: 'template-modern', minimalist: 'template-minimalist' } as const;
 const MARITAL = ['Solteiro(a)', 'Casado(a)', 'Divorciado(a)', 'Viúvo(a)'];
 const CNH = ['Não possuo', 'A', 'B', 'A+B', 'C', 'D', 'E'];
+export const VEL_CLEAR_COLLECTIONS = ['experiences', 'education', 'courses', 'languages', 'skills'] as const;
+export type VelClearCollection = typeof VEL_CLEAR_COLLECTIONS[number];
 
 export type VelEdit =
   | { op: 'set'; field: VelTextField; value: string }
@@ -29,6 +32,7 @@ export type VelEdit =
   | { op: 'course_add'; name: string; institution: string; year: string }
   | { op: 'course_update'; id: string; changes: Partial<Record<'name' | 'institution' | 'completionDate', string>> }
   | { op: 'remove'; collection: 'experiences' | 'education' | 'courses'; id: string }
+  | { op: 'collection_clear'; collection: VelClearCollection }
   | { op: 'photo_remove' }
   | { op: 'qr_link'; platform: string; url?: string; id?: string; remove?: boolean }
   | { op: 'experience_update'; id: string; changes: Partial<Record<ExperienceField, string>> }
@@ -79,7 +83,11 @@ export function sanitizeVelEdits(raw: unknown): VelEdit[] {
         const field = e.field as VelTextField;
         if (!VEL_TEXT_FIELDS.includes(field)) break;
         let value = text(field === 'summary' ? noDashes(String(e.value ?? '')) : e.value, LIMITS[field]);
-        if (field === 'age') value = value.replace(/\D/g, '').slice(0, 2);
+        if (field === 'age') {
+          const age = parseVelAge(e.value);
+          if (age === null) break;
+          value = age;
+        }
         if (field === 'maritalStatus' && value && !MARITAL.includes(value)) break;
         if (field === 'cnh' && value && !CNH.includes(value)) break;
         if (field === 'email' && value && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value)) break;
@@ -125,6 +133,10 @@ export function sanitizeVelEdits(raw: unknown): VelEdit[] {
       case 'remove': {
         const id = text(e.id, 80);
         if (id && (e.collection === 'experiences' || e.collection === 'education' || e.collection === 'courses')) out.push({ op: 'remove', collection: e.collection, id });
+        break;
+      }
+      case 'collection_clear': {
+        if (VEL_CLEAR_COLLECTIONS.includes(e.collection as VelClearCollection)) out.push({ op: 'collection_clear', collection: e.collection as VelClearCollection });
         break;
       }
       case 'photo_remove': out.push({ op: 'photo_remove' }); break;
@@ -229,6 +241,10 @@ export function applyVelEdits(resume: ResumeData, edits: VelEdit[]): { resume: R
       case 'remove':
         r = { ...r, [e.collection]: r[e.collection].filter(item => item.id !== e.id) };
         changed.push({ experiences: 'experiência', education: 'formação', courses: 'cursos' }[e.collection]);
+        break;
+      case 'collection_clear':
+        r = { ...r, [e.collection]: [] };
+        changed.push({ experiences: 'experiência', education: 'formação', courses: 'cursos', languages: 'idiomas', skills: 'habilidades' }[e.collection]);
         break;
       case 'photo_remove':
         r = { ...r, personalInfo: { ...r.personalInfo, profilePicture: '' } };

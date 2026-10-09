@@ -8,7 +8,7 @@ import { VoiceError } from './types';
  * do microfone nela —, refaz o contexto na taxa padrão e reamostra em software: um Firefox/Safari que
  * não aceite 16 kHz continua funcionando em vez de quebrar (risco não verificado em aparelho real).
  */
-export type CaptureHandle = { stop(): Promise<void>; contextRate: number };
+export type CaptureHandle = { stop(): Promise<void>; contextRate: number; setMuted?(muted: boolean): void };
 
 const micErrorMessage = (error: unknown) => {
   const name = (error as { name?: string } | null)?.name ?? '';
@@ -26,7 +26,7 @@ export const captureSupported = () => (
   && typeof AudioWorkletNode !== 'undefined'
 );
 
-export async function startCapture(onChunk: (pcm16k: Float32Array) => void, workletUrl = '/pcm-worklet.js'): Promise<CaptureHandle> {
+export async function startCapture(onChunk: (pcm16k: Float32Array) => void, workletUrl = '/pcm-worklet.js', onInterrupted?: () => void): Promise<CaptureHandle> {
   if (!captureSupported()) throw new VoiceError('Este navegador não permite ditar por voz (precisa de HTTPS e microfone).');
 
   let stream: MediaStream;
@@ -72,9 +72,18 @@ export async function startCapture(onChunk: (pcm16k: Float32Array) => void, work
     }
   }
 
+  let stopped = false;
+  const onEnded = () => { if (!stopped) onInterrupted?.(); };
+  stream.getAudioTracks().forEach(track => track.addEventListener('ended', onEnded));
   return {
     contextRate: parts.ctx.sampleRate,
+    setMuted(muted) {
+      if (!stopped) stream.getAudioTracks().forEach(track => { track.enabled = !muted; });
+    },
     async stop() {
+      if (stopped) return;
+      stopped = true;
+      stream.getAudioTracks().forEach(track => track.removeEventListener('ended', onEnded));
       parts.node.port.onmessage = null;
       try {
         parts.node.disconnect();

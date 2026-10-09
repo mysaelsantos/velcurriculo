@@ -24,3 +24,9 @@ whisper-lab/
 
 # Runtime WASM do ditado por voz (21 MB): copiado do node_modules por scripts/copy-ort.mjs (predev/prebuild).
 public/ort/
+public/models/vel-intent/
+
+# Temporários do pip durante a preparação local do modelo.
+/pip-metadata-*/
+/pip-unpack-*/
+__pycache__/

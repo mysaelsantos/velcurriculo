@@ -1,4 +1,5 @@
 import type { Experience, ResumeData } from '../types';
+import {runWithAiSession,isAiSessionBlockedError} from './velAiSession';
 
 export type EnhanceTextRequest =
   | {
@@ -42,13 +43,16 @@ async function handleResponse(response: Response, context: string) {
 }
 
 export const enhanceText = async (request: EnhanceTextRequest | string): Promise<string> => {
+  return runWithAiSession(async signal=>{
   const response = await fetch('/api/enhance-text', {
+    signal,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(typeof request === 'string' ? { prompt: request } : request),
   });
   const data = await handleResponse(response, 'enhanceText');
   return data.text;
+  });
 };
 
 export type ExperienceBatchItem = Pick<Experience, 'id' | 'jobTitle' | 'company' | 'startDate' | 'endDate' | 'description'>;
@@ -76,7 +80,8 @@ export const enhanceExperiencesBatch = async (
           : { task: 'experience_description', text: exp.description, context },
       );
       results.push({ id: exp.id, description: enhanced });
-    } catch {
+    } catch (error) {
+      if(isAiSessionBlockedError(error))throw error;
       // On individual failure, keep original description (enhance) or leave empty (generate)
       results.push({ id: exp.id, description: mode === 'enhance' ? exp.description : '' });
     }
@@ -93,14 +98,16 @@ export const suggestSkills = async (
   existingSkills: string[] = [],
 ): Promise<string[]> => {
   if (!jobTitle.trim()) return [];
-
+  return runWithAiSession(async signal=>{
   const response = await fetch('/api/suggest-skills', {
+    signal,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ jobTitle, experience, existingSkills }),
   });
   const data = await handleResponse(response, 'suggestSkills');
   return Array.isArray(data.skills) ? data.skills : [];
+  });
 };
 
 // --- Full resume review types and function ---
@@ -376,7 +383,9 @@ export const reviewFullResume = async (
   resumeData: Partial<ResumeData>,
 ): Promise<FullReviewResult> => {
   const reviewContext = buildReviewContext(resumeData);
+  const data=await runWithAiSession(async signal=>{
   const response = await fetch('/api/enhance-text', {
+    signal,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -385,7 +394,8 @@ export const reviewFullResume = async (
       context: reviewContext,
     }),
   });
-  const data = await handleResponse(response, 'reviewFullResume');
+  return handleResponse(response, 'reviewFullResume');
+  });
 
   // Parse the JSON response from the AI
   let parsed: {

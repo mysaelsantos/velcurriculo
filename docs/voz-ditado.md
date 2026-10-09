@@ -31,8 +31,8 @@ a tempo; `tiny`/`base` escrevem "corrículo"; o `large-v3-turbo` acerta e custa 
 
 Ativar o local: abra o site com `?voz=local` (a escolha fica salva no aparelho); `?voz=servidor` volta ao padrão.
 Se o modelo local não carregar (rede, memória, GPU) ou falhar numa frase, a sessão **cai sozinha para o servidor** e
-avisa. **No `npm run dev` o modo local não carrega** (o Vite reescreve o `import()` do ONNX Runtime com `?import`);
-use `npm run build && npm run preview` para testar o local.
+avisa. No `npm run dev`, `ortAssetsPlugin` serve os dois assets do ONNX sem transformação, inclusive quando
+o import dinâmico acrescenta `?import`. O modelo ainda depende de download, memória e suporte do aparelho.
 
 ## Peças
 

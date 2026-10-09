@@ -1,0 +1,253 @@
+{
+  "reviewedAt": "2026-10-09T19:07:20.379Z",
+  "scope": "Automatic intent model preparation, lifecycle and recovery",
+  "reproducedBefore": {
+    "lifecycle": {
+      "reports": [
+        {
+          "name": "slow-bank",
+          "passed": false,
+          "error": "A valid bank arriving after 6 seconds must still prepare\n+ actual - expected\n\n+ 'rejected'\n- 'ready'\n     ^\n"
+        },
+        {
+          "name": "late-manifest-after-disposal",
+          "passed": false,
+          "error": "A stale bank response must not change the disposed state\n\n'loading' !== 'idle'\n"
+        },
+        {
+          "name": "reset-and-new-preparation",
+          "passed": false,
+          "error": "Loading measurements must reset with the engine\n\n'ready' !== 'idle'\n"
+        },
+        {
+          "name": "worker-constructor-failure",
+          "passed": false,
+          "error": "Expected values to be strictly equal:\n\n'loading' !== 'error'\n"
+        },
+        {
+          "name": "stale-worker-telemetry",
+          "passed": false,
+          "error": "Terminated workers cannot mark a new preparation ready\n\n'ready' !== 'loading'\n"
+        },
+        {
+          "name": "nonfatal-job-preserves-ready-model",
+          "passed": false,
+          "error": "A rejected input does not invalidate the loaded model\n\n'error' !== 'ready'\n"
+        }
+      ]
+    },
+    "corruptCache": {
+      "origin": "http://127.0.0.1:3006",
+      "before": true,
+      "physicalAndroid": false,
+      "cachedAfterFailure": true,
+      "stateAfterRetry": "error",
+      "modelDownloads": 1,
+      "voiceCachePreserved": true,
+      "passed": false,
+      "error": "Manual retry must recover from a previously cached corrupt model\n\n'error' !== 'ready'\n"
+    },
+    "eligibilityMicrotaskRace": true
+  },
+  "corrected": {
+    "lifecycle": {
+      "reports": [
+        {
+          "name": "slow-bank",
+          "passed": true
+        },
+        {
+          "name": "late-manifest-after-disposal",
+          "passed": true
+        },
+        {
+          "name": "reset-and-new-preparation",
+          "passed": true
+        },
+        {
+          "name": "worker-constructor-failure",
+          "passed": true
+        },
+        {
+          "name": "stale-worker-telemetry",
+          "passed": true
+        },
+        {
+          "name": "nonfatal-job-preserves-ready-model",
+          "passed": true
+        },
+        {
+          "name": "postMessage-failure-retry",
+          "passed": true
+        },
+        {
+          "name": "fatal-runtime-failure-creates-new-worker",
+          "passed": true
+        },
+        {
+          "name": "timeout-preserves-diagnostic-and-recovers",
+          "passed": true
+        }
+      ]
+    },
+    "corruptCache": {
+      "origin": "http://127.0.0.1:3006",
+      "before": false,
+      "physicalAndroid": false,
+      "cachedAfterFailure": false,
+      "stateAfterRetry": "ready",
+      "modelDownloads": 2,
+      "preparationErrors": [
+        "Error: Can't create a session. ERROR_CODE: 7, ERROR_MESSAGE: Failed to load model because protobuf parsing failed."
+      ],
+      "voiceCachePreserved": true,
+      "nonfatalRealWorkerPassed": true,
+      "passed": true
+    },
+    "scheduler": true
+  },
+  "checks": {
+    "typecheck": true,
+    "build": true,
+    "chat": 33,
+    "intentEngine": 24,
+    "collectionPhrases": 35,
+    "aiSession": true,
+    "voice": 37,
+    "chatBrowser": [
+      390,
+      1440
+    ],
+    "diagnosticsBrowser": [
+      390,
+      1440
+    ],
+    "automaticPreparationBrowser": {
+      "origin": "http://127.0.0.1:3006",
+      "reports": [
+        {
+          "scenario": "automatic",
+          "coldPreparationDownloadHeld": true,
+          "cold": {
+            "state": "ready",
+            "started": 1791572772577.1,
+            "trigger": "automatic",
+            "startAfterPageMs": 1315.1000000014901,
+            "loadedBytes": 34966634,
+            "totalBytes": 34966634,
+            "firstRequestMs": 358.5,
+            "firstByteMs": 1991.7998046875,
+            "downloadMs": 2387.800048828125,
+            "readyMs": 6480.2998046875,
+            "cached": false
+          },
+          "warm": {
+            "state": "ready",
+            "started": 1791572781731.5,
+            "trigger": "automatic",
+            "startAfterPageMs": 1106,
+            "loadedBytes": 34966634,
+            "totalBytes": 34966634,
+            "firstByteMs": 367.199951171875,
+            "downloadMs": 141.39990234375,
+            "readyMs": 2106.39990234375,
+            "cached": true
+          },
+          "paint": 484,
+          "modelDownloads": 1,
+          "rulesDuringDownload": true,
+          "semanticDuringPreparation": true,
+          "apiCalls": 0,
+          "errors": []
+        },
+        {
+          "scenario": "data-saver",
+          "automaticRequests": 0,
+          "manualAllowed": true
+        },
+        {
+          "scenario": "failure",
+          "automaticAttempts": 1,
+          "manualRetryReady": true
+        },
+        {
+          "scenario": "normal-url",
+          "freshBrowser": true,
+          "noClick": true,
+          "noDiagnosticParameter": true,
+          "ready": true,
+          "readyAfterPageMs": 4425.10000000149,
+          "paint": [
+            {
+              "name": "first-paint",
+              "startTime": 124
+            },
+            {
+              "name": "first-contentful-paint",
+              "startTime": 340
+            }
+          ],
+          "assets": [
+            {
+              "path": "/models/vel-intent/manifest.json",
+              "startAfterPageMs": 1108.199951171875
+            },
+            {
+              "path": "/models/vel-intent/ptbr-minilm-32768-weights-94478d9af907/bank.json",
+              "startAfterPageMs": 1117.199951171875
+            },
+            {
+              "path": "/models/vel-intent/ptbr-minilm-32768-weights-94478d9af907/tokenizer.json",
+              "startAfterPageMs": 1417.199951171875
+            },
+            {
+              "path": "/models/vel-intent/ptbr-minilm-32768-weights-94478d9af907/tokenizer_config.json",
+              "startAfterPageMs": 1419.199951171875
+            },
+            {
+              "path": "/models/vel-intent/ptbr-minilm-32768-weights-94478d9af907/config.json",
+              "startAfterPageMs": 1421.199951171875
+            },
+            {
+              "path": "/models/vel-intent/ptbr-minilm-32768-weights-94478d9af907/onnx/model_quantized.onnx",
+              "startAfterPageMs": 1452.199951171875
+            },
+            {
+              "path": "/ort/ort-wasm-simd-threaded.jsep.mjs",
+              "startAfterPageMs": 3200.199951171875
+            },
+            {
+              "path": "/ort/ort-wasm-simd-threaded.jsep.wasm",
+              "startAfterPageMs": 3214.199951171875
+            }
+          ]
+        }
+      ],
+      "physicalAndroid": false
+    },
+    "externalProvidersMocked": true,
+    "physicalAndroid": false
+  },
+  "production": {
+    "pending": false,
+    "deployment": "dpl_5iXVKum2qZkjQVemmcdFj7NhrU9G",
+    "url": "https://velcurriculo.com.br/",
+    "verifiedAt": "2026-10-09T19:11:46.040Z",
+    "preparationRecoveryVersion": 1,
+    "automaticPreparation": true,
+    "corruptCache": {
+      "origin": "https://velcurriculo.com.br",
+      "before": false,
+      "physicalAndroid": false,
+      "cachedAfterFailure": false,
+      "stateAfterRetry": "ready",
+      "modelDownloads": 2,
+      "preparationErrors": [
+        "Error: Can't create a session. ERROR_CODE: 7, ERROR_MESSAGE: Failed to load model because protobuf parsing failed."
+      ],
+      "voiceCachePreserved": true,
+      "nonfatalRealWorkerPassed": true,
+      "passed": true
+    }
+  }
+}

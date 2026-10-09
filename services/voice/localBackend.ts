@@ -8,9 +8,9 @@ import type { WorkerRequest, WorkerResponse } from '../../workers/whisperStream.
  * Esta classe só existe quando a pessoa escolheu o modo local: é importada sob demanda
  * (`import()`), então nada disto entra no pacote principal do site.
  */
-export type LocalOptions = { model?: string; language?: string; workerFactory?: () => Worker };
+export type LocalOptions = { model?: string; language?: string; workerFactory?: () => Worker; transcriptionTimeoutMs?: number };
 
-type Pending = { resolve(message: WorkerResponse): void; reject(error: Error): void; onDelta?: (text: string) => void };
+type Pending = { resolve(message: WorkerResponse): void; reject(error: Error): void; onDelta?: (text: string) => void; timer?: ReturnType<typeof setTimeout> };
 /** `Omit` comum achata a união; este distribui por cada tipo de mensagem. */
 type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never;
 
@@ -35,6 +35,7 @@ export class LocalBackend implements TranscriptionBackend {
       if (!entry) return;
       if (message.type === 'delta') return entry.onDelta?.(message.text);
       this.pending.delete(message.id);
+      clearTimeout(entry.timer);
       if (message.type === 'error') {
         // A pessoa vê uma frase simples; o motivo técnico fica no console para quem for investigar.
         console.warn(`[voz-local] ${message.stage}: ${message.message}`);
@@ -44,7 +45,7 @@ export class LocalBackend implements TranscriptionBackend {
     };
     worker.onerror = () => {
       const error = new VoiceError('O motor de voz local parou de responder.');
-      for (const entry of this.pending.values()) entry.reject(error);
+      for (const entry of this.pending.values()) { clearTimeout(entry.timer); entry.reject(error); }
       this.pending.clear();
     };
     this.worker = worker;
@@ -56,8 +57,13 @@ export class LocalBackend implements TranscriptionBackend {
     const worker = this.ensureWorker();
     const id = ++this.seq;
     return new Promise<WorkerResponse>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, onDelta });
-      worker.postMessage({ ...message, id } as WorkerRequest, transfer);
+      const timer = message.type === 'transcribe' ? setTimeout(() => {
+        this.pending.delete(id);
+        reject(new VoiceError('A transcrição no aparelho demorou demais.'));
+      }, this.options.transcriptionTimeoutMs ?? 25_000) : undefined;
+      this.pending.set(id, { resolve, reject, onDelta, timer });
+      try { worker.postMessage({ ...message, id } as WorkerRequest, transfer); }
+      catch (error) { clearTimeout(timer); this.pending.delete(id); reject(error); }
     });
   }
 
@@ -83,7 +89,7 @@ export class LocalBackend implements TranscriptionBackend {
     // Quem esperava resposta recebe um erro (e pode tentar de novo no servidor) em vez de ficar pendurado.
     this.disposed = true;
     const error = new VoiceError('A voz local foi encerrada.');
-    for (const entry of this.pending.values()) entry.reject(error);
+    for (const entry of this.pending.values()) { clearTimeout(entry.timer); entry.reject(error); }
     this.pending.clear();
     this.worker?.terminate(); // libera o modelo da memória do aparelho
     this.worker = null;

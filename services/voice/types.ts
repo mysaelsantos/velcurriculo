@@ -18,6 +18,8 @@ export type DictationView = {
 };
 
 export type DictationCallbacks = {
+  /** Fala final, uma única vez e em ordem; cortes por limite só são enviados após a pausa. */
+  onUtterance?(text: string): void;
   onState(state: DictationState): void;
   onText(view: DictationView): void;
   /** Progresso do download do modelo local (0–100) ou `null` quando não há download. */

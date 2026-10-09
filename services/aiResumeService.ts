@@ -1,4 +1,5 @@
 import type { Course, Education, Experience, Language, ResumeData } from '../types';
+import {runWithAiSession,isAiSessionBlockedError} from './velAiSession';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 // @ts-ignore
@@ -279,7 +280,9 @@ export const buildAnalyzePayload = async (file: File): Promise<AnalyzePayload> =
 };
 
 const sendAnalyzeRequest = async (file: File, mode: AnalyzeResumeMode) => {
+  return runWithAiSession(async signal=>{
   const { payload, mimeType } = await buildAnalyzePayload(file);
+  signal.throwIfAborted();
   const requestBody = JSON.stringify({ payload, mimeType, mode });
   const requestBytes = new TextEncoder().encode(requestBody).length;
 
@@ -291,15 +294,18 @@ const sendAnalyzeRequest = async (file: File, mode: AnalyzeResumeMode) => {
   let response: Response;
   try {
     response = await fetch('/api/analyze-resume-pdf', {
+      signal,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: requestBody,
     });
-  } catch {
+  } catch (error) {
+    if(isAiSessionBlockedError(error)||signal.aborted)throw error;
     throw new Error('Nao foi possivel conectar ao servidor de analise. Verifique se o localhost esta rodando com as funcoes de API.');
   }
 
   return handleResponse(response, 'analyzeResumePDF');
+  });
 };
 
 export type ImportedResume = {

@@ -1,0 +1,15 @@
+# Install CPU Torch first using https://download.pytorch.org/whl/cpu.
+torch==2.6.0
+transformers==4.48.3
+tokenizers==0.21.0
+sentence-transformers==3.4.1
+optimum==1.24.0
+onnx==1.17.0
+onnxruntime==1.22.0
+numpy==1.26.4
+datasets==3.3.2
+huggingface-hub==0.28.1
+pyarrow==19.0.1
+pandas==2.2.3
+scipy==1.15.2
+scikit-learn==1.6.1

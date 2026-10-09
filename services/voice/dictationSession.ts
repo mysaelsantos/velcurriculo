@@ -27,7 +27,7 @@ export type SessionOptions = {
   settleTimeoutMs?: number;
 };
 
-type Slot = { text: string; done: boolean };
+type Slot = { text: string; done: boolean; closesTurn: boolean; failed: boolean };
 
 const defaultBackend = async (mode: DictationMode, language?: string): Promise<TranscriptionBackend> => {
   if (mode === 'local') {
@@ -47,6 +47,7 @@ export class DictationSession {
   private tentative = '';
   private ready = false;
   private stopping = false;
+  private muted = false;
   private cancelled = false;
   private stopped: Promise<void> | null = null;
   private inflight = new Set<Promise<void>>();
@@ -71,6 +72,18 @@ export class DictationSession {
 
   private emit() {
     if (this.cancelled) return;
+    // No modo conversa, descarrega apenas falas completas. O limite de 15 s é transporte,
+    // não autorização para executar metade de um comando. Falhas invalidam a fala inteira.
+    if (this.cb.onUtterance) {
+      while (this.slots.length) {
+        const end = this.slots.findIndex(slot => slot.closesTurn);
+        if (end < 0 || this.slots.slice(0, end + 1).some(slot => !slot.done)) break;
+        const turn = this.slots.splice(0, end + 1);
+        const text = turn.map(slot => slot.text).filter(Boolean).join(' ').trim();
+        if (text && !turn.some(slot => slot.failed)) this.cb.onUtterance(text);
+        if (this.cancelled) return;
+      }
+    }
     const phrases: string[] = [];
     // Uma frase posterior não ultrapassa outra que ainda está sendo transcrita.
     for (const slot of this.slots) {
@@ -91,8 +104,10 @@ export class DictationSession {
   async start(): Promise<void> {
     this.state('preparing');
     try {
-      const capture = await (this.options.startCapture ?? startCapture)((chunk) => this.onChunk(chunk));
+      const capture = await (this.options.startCapture ?? startCapture)((chunk) => this.onChunk(chunk), undefined,
+        () => this.fail(new VoiceError('O microfone foi desconectado. Ligue novamente para continuar.')));
       this.capture = capture;
+      capture.setMuted?.(this.muted);
     } catch (error) {
       this.fail(error);
       return;
@@ -154,13 +169,15 @@ export class DictationSession {
   private fail(error: unknown) {
     if (this.cancelled) return;
     const message = error instanceof VoiceError ? error.userMessage : 'O ditado por voz falhou.';
+    this.cancelled = true;
+    this.stopping = true;
     this.cleanup();
     this.cb.onError(message);
     this.state('error');
   }
 
   private onChunk(chunk: Float32Array) {
-    if (!this.ready || this.stopping) return;
+    if (!this.ready || this.stopping || this.muted) return;
     const events = this.segmenter.push(chunk);
     this.cb.onLevel(this.segmenter.level);
     for (const event of events) this.handle(event);
@@ -174,12 +191,18 @@ export class DictationSession {
     if (event.type === 'discarded') {
       this.partialToken += 1;
       this.tentative = '';
+      // Um fragmento curto depois do limite ainda encerra a fala anterior.
+      if (this.cb.onUtterance && this.slots.length) this.slots[this.slots.length - 1].closesTurn = true;
       this.emit();
       return;
     }
 
     // Frase fechada: o parcial vira o texto provisório dela e o texto final chega em seguida.
-    const slot: Slot = { text: this.tentative.trim(), done: false };
+    if (this.cb.onUtterance && this.slots.length >= 8) {
+      this.fail(new VoiceError('A transcrição acumulou muitas frases. Ligue o microfone novamente para continuar.'));
+      return;
+    }
+    const slot: Slot = { text: this.tentative.trim(), done: false, closesTurn: event.reason !== 'limite', failed: false };
     this.slots.push(slot);
     this.tentative = '';
     this.partialToken += 1; // resultados de parciais antigos não valem mais
@@ -193,6 +216,7 @@ export class DictationSession {
     const backend = this.backend;
     if (!backend) {
       slot.done = true;
+      slot.failed = true;
       return;
     }
     // O worker local consome o buffer ao receber; guarda uma cópia para tentar de novo no servidor.
@@ -208,13 +232,18 @@ export class DictationSession {
           slot.text = cleanTranscript(await this.backend!.final(spare));
         } catch (fallbackError) {
           if (this.cancelled) return;
+          slot.failed = true;
+          slot.text = '';
           this.cb.onNotice(fallbackError instanceof VoiceError ? fallbackError.userMessage : 'Não consegui transcrever essa frase.');
         }
       } else {
+        slot.failed = true;
+        slot.text = '';
         this.cb.onNotice(error instanceof VoiceError ? error.userMessage : 'Não consegui transcrever essa frase.');
       }
     } finally {
       slot.done = true;
+      if (this.cb.onUtterance && !slot.text) slot.failed = true;
       this.emit();
     }
   }
@@ -222,7 +251,7 @@ export class DictationSession {
   /** Modo local: pede o texto parcial da frase em andamento, sem competir com a fila de finais. */
   private maybeRequestPartial() {
     const backend = this.backend;
-    if (!backend?.partial || !this.ready || this.stopping || this.partialBusy || this.inflight.size > 0) return;
+    if (!backend?.partial || !this.ready || this.stopping || this.muted || this.partialBusy || this.inflight.size > 0) return;
     if (!this.segmenter.speaking || this.segmenter.windowSeconds < 0.9) return;
     if (this.segmenter.windowSeconds - this.lastPartialSeconds < 0.5) return;
     const audio = this.segmenter.snapshot();
@@ -242,6 +271,24 @@ export class DictationSession {
       .finally(() => { this.partialBusy = false; });
   }
 
+  /** Silencia a trilha sem reabrir o dispositivo; falas já concluídas continuam na fila. */
+  setMuted(muted: boolean) {
+    if (this.cancelled || this.stopping || this.muted === muted) return;
+    this.muted = muted;
+    this.capture?.setMuted?.(muted);
+    this.segmenter.reset();
+    this.partialToken++;
+    this.tentative = '';
+    // Descarta apenas a cauda de uma fala longa ainda não encerrada pela pausa.
+    if (this.cb.onUtterance) {
+      let end = this.slots.length - 1;
+      while (end >= 0 && !this.slots[end].closesTurn) end--;
+      this.slots.splice(end + 1);
+    }
+    this.cb.onLevel(0);
+    this.emit();
+  }
+
   /** Para o microfone na hora, fecha a frase em andamento e espera as últimas frases ficarem prontas. */
   stop(): Promise<void> {
     if (this.stopped) return this.stopped;
@@ -255,6 +302,7 @@ export class DictationSession {
       if (this.cancelled) return;
       if (this.ready) {
         for (const event of this.segmenter.flush()) this.handle(event);
+        if (this.cb.onUtterance && this.slots.length) this.slots[this.slots.length - 1].closesTurn = true;
         this.state(this.inflight.size ? 'working' : 'idle');
         let timer: ReturnType<typeof setTimeout> | undefined;
         const timeout = new Promise<void>((resolve) => { timer = setTimeout(resolve, this.options.settleTimeoutMs ?? 25_000); });

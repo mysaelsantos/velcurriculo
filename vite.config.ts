@@ -2,6 +2,7 @@ import path from 'path';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { localVercelApiPlugin } from './server/dev/viteLocalApiPlugin';
+import { ortAssetsPlugin } from './server/dev/viteOrtAssetsPlugin';
 
 // REMOVEMOS A CHAVE DE API DAQUI.
 // Ela não deve ser exposta no frontend.
@@ -81,7 +82,7 @@ export default defineConfig(({ mode }) => {
       preview: {
         allowedHosts: ['teste.velcurriculo.com.br', 'nav.velcurriculo.com.br'],
       },
-      plugins: [watcherResilience(), localVercelApiPlugin(), react()],
+      plugins: [watcherResilience(), ortAssetsPlugin(), localVercelApiPlugin(), react()],
       // O Whisper roda num Web Worker `{ type: 'module' }` que importa @huggingface/transformers.
       // O padrao do Vite 8 e `iife`, que nao combina com os imports dinamicos da biblioteca.
       worker: { format: 'es' },

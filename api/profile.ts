@@ -43,6 +43,7 @@ import {
   togglePortalSavedJob
 } from '../server/supabase/profiles.js';
 import { curriculoDoWhatsapp } from '../server/supabase/whatsappLinks.js';
+import {enterWorkspace,exportWorkspace,shareWorkspaceResume} from '../server/security/workspaceTools.js';
 
 function routeName(req: VercelRequest) {
   return String(req.query.route || '').trim();
@@ -80,6 +81,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (['login', 'affiliate-login', 'affiliate-withdraw', 'setup-pin'].includes(route)) await protectLogin(req, req.body?.email || req.body?.code);
     if (route === 'whatsapp-continuar') await protectRequest(req, 'whatsapp-link', 240);
     if (route === 'coupons-validate') await protectRequest(req, 'coupons', 60);
+    if (['workspace-entry','workspace-export','workspace-share'].includes(route)) {
+      if(req.method!=='POST')return res.status(405).json({message:'Método não permitido.'});
+      const result=route==='workspace-entry'?await enterWorkspace(req,res):route==='workspace-share'?await shareWorkspaceResume(req):await exportWorkspace(req);
+      return res.status(200).json(result);
+    }
     if (route === 'download-authorize') {
       if (req.method !== 'POST') return res.status(405).json({ message: 'Método não permitido.' });
       if (!isValidResumePayload(req.body?.resume)) return res.status(400).json({ message: 'Currículo inválido.' });

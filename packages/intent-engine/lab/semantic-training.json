@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "notes": "Training descriptors only. Frozen calibration/test messages are never used as exemplars. Values stay outside semantic queries.",
+  "fields": {
+    "name": ["nome completo da pessoa", "nome e sobrenome", "identificação pessoal pelo nome", "como a pessoa se chama", "nome do candidato", "nome que aparece no currículo"],
+    "jobTitle": ["cargo profissional desejado", "profissão e ocupação", "função profissional", "objetivo de emprego", "posição de trabalho pretendida", "título profissional do candidato"],
+    "email": ["endereço de correio eletrônico", "email para contato", "contato por e-mail", "caixa de email pessoal", "endereço eletrônico para receber mensagens", "email de comunicação"],
+    "phone": ["número de telefone com DDD", "telefone celular para contato", "número para ligação telefônica", "fone pessoal", "contato telefônico", "linha de telefone móvel"],
+    "whatsappPhone": ["número de WhatsApp", "telefone usado no aplicativo WhatsApp", "contato pelo zap", "número do aplicativo de mensagens WhatsApp", "WhatsApp separado do telefone", "celular do WhatsApp"],
+    "address": ["endereço residencial", "rua e número da residência", "local onde a pessoa mora", "moradia e residência do candidato", "logradouro e bairro", "endereço pessoal"],
+    "age": ["idade da pessoa em anos", "quantidade de anos de vida", "anos de idade do candidato", "idade pessoal", "idade atual", "número inteiro de anos de idade"],
+    "maritalStatus": ["estado civil", "situação conjugal", "condição de casamento", "solteiro casado divorciado ou viúvo", "estado matrimonial", "situação civil do candidato"],
+    "cnh": ["categoria da carteira nacional de habilitação", "CNH e categoria de motorista", "carteira de motorista", "habilitação para dirigir", "categoria da habilitação", "possui ou não possui CNH"],
+    "linkedin": ["URL do perfil pessoal no LinkedIn", "link profissional do LinkedIn", "página do candidato no LinkedIn", "endereço do LinkedIn", "perfil da rede LinkedIn", "contato profissional no LinkedIn"],
+    "summary": ["resumo profissional", "texto de apresentação do candidato", "apresentação sobre mim", "perfil profissional em texto", "síntese das qualificações", "parágrafo de apresentação profissional"],
+    "experiences": ["experiência profissional", "histórico de empregos", "vínculo profissional com empresa", "cargo e empresa de um emprego", "trajetória no mercado de trabalho", "experiências de trabalho do candidato"],
+    "education": ["formação acadêmica", "escolaridade e estudos", "grau de instrução", "ensino médio técnico ou superior", "faculdade e instituição de ensino", "formação educacional"],
+    "courses": ["cursos e certificados", "certificação complementar", "curso de aperfeiçoamento", "certificado de capacitação", "cursos extracurriculares", "treinamento complementar concluído"],
+    "languages": ["idiomas e línguas estrangeiras", "proficiência em outro idioma", "língua estrangeira e nível", "inglês espanhol francês italiano", "idiomas falados pelo candidato", "nível de fluência em línguas"],
+    "skills": ["habilidades e competências profissionais", "aptidões para o trabalho", "capacidades do candidato", "lista de competências", "habilidades técnicas e comportamentais", "competências para a função"],
+    "style": ["visual e aparência do currículo", "cor e modelo do layout", "estilo gráfico do documento", "tema moderno clássico minimalista", "design do currículo", "formatação visual e cores"],
+    "photo": ["fotografia pessoal de perfil", "imagem do candidato", "foto exibida no currículo", "retrato da pessoa", "trocar ou retirar a fotografia", "imagem de perfil"],
+    "qr": ["QR code de uma rede social", "lista de links em QR codes", "QR do GitHub Instagram Behance", "código QR de contato", "QR code que abre um link", "QRs extras das redes sociais"]
+  }
+}

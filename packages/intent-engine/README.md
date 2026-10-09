@@ -1,0 +1,64 @@
+# Motor de interpretação PT-BR
+
+O núcleo de ranking (`src/index.ts`) independe do React. O adaptador `src/vel.ts` usa o contrato fechado do VelCurrículo. Regras locais funcionam sem download, DeepSeek ou servidor. O modelo opcional reconhece intenções; valores continuam sujeitos a extração literal e validação.
+
+## Uso
+
+```ts
+import { interpret, VEL_CATALOG_VERSION } from './src/vel.js';
+const result = await interpret({ message, domain: 'vel.resume', context: resume, catalogVersion: VEL_CATALOG_VERSION });
+```
+
+Cada segmento retorna `kind`, `target`, `operations`, `evidence`, `reason` e, quando usado, `similarity`. Este score não é uma probabilidade. Grupos dependentes são atômicos em `executeVelGroups`; grupos independentes têm rejeições explícitas. O motor não inventa valores nem resolve IDs duplicados por palpite. O catálogo inclui aliases e descritores dos subcampos em `velEditableFields`.
+
+## Laboratório local
+
+Na raiz do aplicativo, crie um ambiente Python 3.12 em `artifacts/intent-engine/venv`. Ative-o e execute:
+
+```powershell
+python -m pip install --no-cache-dir torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+python -m pip install --no-cache-dir -r packages/intent-engine/lab/requirements.txt
+python packages/intent-engine/lab/prepare.py --stage download
+python packages/intent-engine/lab/prepare.py --stage corpus --documents 50000
+python packages/intent-engine/lab/prepare.py --stage trim
+python packages/intent-engine/lab/prepare.py --stage evaluate
+python packages/intent-engine/lab/prepare.py --stage publish
+```
+
+`prepare.py --stage all` executa as etapas em sequência. Pesos originais: Apache-2.0, revisão fixada no script. Corpus: `wikimedia/wikipedia`, subset `20231101.pt`, revisão e URLs registradas; licença CC-BY-SA-3.0/GFDL, contribuição dos autores da Wikipedia. O corpus não é exclusivamente brasileiro; o vocabulário é complementado com exemplos PT-BR do domínio. Nenhum dado de cliente entra na preparação.
+
+O fluxo acima registra a primeira avaliação histórica. O modelo ativo usa quantização somente dos pesos: Gather e 73 matrizes MatMul em uint8, ativações em float32. Depois de preparar os candidatos, execute `lab/weight_quantization.py --size 32768` (também 49152 e 65536), `lab/evaluate_v2.py`, `lab/publish_v2.py` e `lab/parity.py`. A segunda avaliação usa `semantic-training.json` separado da calibração e do teste congelado; consultas versão 3 removem o valor literal antes dos embeddings. Execute o build, sirva o preview e rode `node scripts/intent-model-browser-tests.mjs` com `INTENT_TEST_ORIGIN` e `PLAYWRIGHT_MODULE_PATH` definidos. Falhas terminam com código diferente de zero; os critérios não são relaxados para esconder reprovações.
+
+O script preserva 12 camadas, dimensão 384, scores Unigram e normalização; remapeia tokens especiais, embeddings e pós-processamento conjuntamente. O limite semântico é 128 tokens. Exporta ONNX opset 17, quantiza MatMul/Gather e verifica embeddings uint8. Os três candidatos são 32768, 49152 e 65536 tokens. O banco de exemplos é reconstruído para cada modelo.
+
+Artefatos grandes ficam em `artifacts/intent-engine` e `public/models/vel-intent`, ignorados pelo Git. `source-manifest.json`, `corpus-manifest.json`, `trim-manifest.json` e `evaluation-report.json` registram proveniência e resultados. Não distribua um modelo sem incluir seu manifesto e licenças.
+
+`evaluation.json` mantém famílias distintas para calibração e teste. A avaliação semântica de recuperação é separada dos testes de execução do motor (`npm run test:intent-engine`); reporte as duas, com tamanho da amostra. Quantização é uma transformação com perda. Até 60 MB e as metas de precisão/latência são critérios, não promessas.
+
+## Navegador
+
+Assets próprios em `/models/vel-intent/`, manifestos versionados e worker WASM com uma thread. Transformers.js permanece em 3.8.1; `/ort/` é copiado da versão instalada pelo prebuild. Nunca misture JS/WASM de builds diferentes.
+
+O motor está ativo para testes. `VITE_VEL_INTENT_SEMANTIC=1` habilita modelos aprovados. Para executar o modelo experimental, use também `VITE_VEL_INTENT_EXPERIMENTAL=1`: hosts locais são permitidos; o teste público autorizado usa adicionalmente `VITE_VEL_INTENT_PRODUCTION_TEST=1`. Essa ativação é independente de `manifest.approved=false`, que continua registrando a falta da validação física completa. Um viewport emulado não comprova desempenho Android. Em falhas, permanecem regras e cards; respostas antigas não podem aplicar alterações tardias.
+
+No chat, envie o código do modo desenvolvedor e abra **Teste de interpretação → Preparar modelo** no card existente. Esse acesso não exige `intentTest=1`. A sessão é autenticada no servidor com `INTERNAL_WORKSPACE_CODE_HASH` e `INTERNAL_WORKSPACE_SESSION_SECRET`; ambos são segredos de servidor, configurados também em produção. Os controles respeitam a expiração do acesso. **Ir para a conversa** fecha o card e mantém as medições na aba até o prazo da sessão; envie o código novamente para conferir e avaliar o pedido. Códigos de seis dígitos não entram nas mensagens, na IA nem nas medições. O painel flutuante continua disponível pelo atalho explícito `/?ui=vel&intentTest=1`.
+
+A preparação começa automaticamente após a renderização da tela ativa, respeitando aba visível, conexão e a preferência Save-Data quando disponível. O botão “Preparar modelo” continua disponível para carregar sob demanda ou tentar novamente. O painel informa a origem da preparação e mede espera até solicitar o ONNX, receber dados, concluir sua transferência e preparar a sessão. “Modelo no aparelho” significa execução no navegador, inclusive no domínio de produção. Os tempos de transferência referem-se ao ONNX; preparação total também inclui catálogo, tokenizer e WASM. Cache é informado quando este worker não faz fetch do modelo. O primeiro carregamento admite até 120 segundos; com o modelo pronto, pedidos usam 15 segundos. “Acertou”/“Errou” são avaliações manuais, independentes do score semântico. Exportação inclui apenas tempos, campos, tipos de intenção e avaliações; não contém mensagens ou valores do currículo. Dados ficam na aba e nenhum endpoint novo de coleta é criado. Consulte [preparação automática](docs/automatic-preparation.md) para detalhes e validações.
+
+`node scripts/prepare-intent-deploy.mjs` produz uma cópia para deploy em `artifacts`, sem credenciais locais e com apenas o modelo selecionado, verificando seus hashes. Não apaga os experimentos anteriores. O manifesto usa `no-store`; arquivos com identificador de versão têm cache imutável. Transformers.js e o runtime de voz permanecem nas versões instaladas.
+
+## API própria
+
+Defina `INTENT_API_KEY` (pelo menos 24 caracteres) no ambiente do servidor e execute `npm run intent:serve`. O serviço escuta `127.0.0.1:4319` por padrão. POST `/v1/interpret`, header `Authorization: Bearer <key>`, corpo igual a `interpret(request)` acima. A API não executa as operações, não aceita catálogos/código do cliente e não registra mensagens. A chave nunca pertence ao frontend.
+
+Para ativar embeddings na API local, use `INTENT_SEMANTIC=1` e `INTENT_EXPERIMENTAL=1`. O mesmo catálogo e banco são usados no navegador e no Node; runtimes diferentes requerem teste de paridade. A API independente permanece em localhost e não é exposta pelo deploy do site.
+
+Use `contextForIntentApi(resume)` para enviar uma cópia sem o base64 da foto, mantendo o corpo abaixo de 64 KB. Essa cópia é somente para transporte: aplique as operações ao currículo original. Nunca persista a cópia nem exponha a chave da API no navegador.
+
+## Aprovação
+
+`lab/approve.py --android-report <arquivo>` registra aprovação completa, sem impedir testes experimentais ativos. O relatório físico deve identificar `model`, `physicalDevice`, `p95Ms`, `criticalErrors`, `tokenizerParityPassed` e `numericParityPassed`. Ambos os relatórios precisam de `totalMemoryMeasured=true` e `failureRecoveryPassed=true`. O teste desktop agora mede o conjunto de processos do Chrome e recuperação após download interrompido; falta real de memória e Android físico continuam pendentes. Os assets usam um identificador derivado dos hashes do modelo, tokenizer, catálogo, treinamento e implementação da consulta para impedir combinações incompatíveis.
+
+## Compatibilidade
+
+Não acrescentar metadados do motor a `ResumeData`: isso alteraria o hash de versões pagas. Manter `qrLinks` ausente quando vazio. Conversa com DeepSeek usa `mode=conversation` e descarta operações; geração usa `mode=generate`, limitada a resumo ou descrição de uma experiência existente. Chamadas antigas sem `mode` preservam o protocolo existente.

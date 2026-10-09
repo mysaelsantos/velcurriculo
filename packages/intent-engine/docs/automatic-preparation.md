@@ -1,0 +1,17 @@
+# Preparação automática no navegador
+
+A tela do currículo agenda a preparação do modelo assim que estiver ativa, sem depender de `intentTest=1`, do modo desenvolvedor, de clicar em Começar ou de enviar uma mensagem. O agendamento aguarda duas oportunidades de renderização, mais 750 ms, e usa `requestIdleCallback` com timeout de 1500 ms quando disponível. A alternativa sem essa API usa o mesmo atraso. O download e a inicialização permanecem no Web Worker existente, com os mesmos pesos, tokenizer, banco semântico e runtime.
+
+Antes de iniciar, verifica documento visível, `navigator.onLine` e `navigator.connection.saveData`. Quando a economia de dados é informada pelo navegador, a preparação permanece sob demanda. Aba oculta/offline aguarda os eventos de retorno. A tela da conta não agenda a preparação enquanto o currículo estiver oculto. Navegadores sem Network Information API não expõem essa preferência; nesses casos a preparação automática continua após a renderização.
+
+A função prepareIntentEngine compartilha a preparação pendente entre o agendamento e o botão. A pipeline do worker compartilha a inicialização com pedidos semânticos concorrentes. Um modelo já pronto não é preparado novamente. O cancelamento de montagem limpa agendamentos; uma revisão do ciclo do motor impede criar um worker após desmontagem. Preparar o modelo não lê nem grava valores do currículo e não cria pedido nas barras de uso do chat.
+
+Falhas automáticas são capturadas, exibidas no diagnóstico e não entram em repetição de downloads. Regras, cards e a preparação explícita permanecem disponíveis. O cache do modelo continua gerenciado pelo runtime existente. O teste diferencia primeiro carregamento de recarregamento na mesma sessão do navegador.
+
+A [revisão da recuperação](preparation-review.md) acrescenta cancelamento dos downloads de catálogo ao encerrar o motor, isolamento de respostas de ciclos antigos e recuperação com novo worker nas falhas fatais. Banco e manifesto compartilham um timeout de 30 s. Falha na inicialização remove apenas o cache daquele modelo; uma entrada inválida não invalida um modelo pronto. As condições do agendamento são verificadas novamente imediatamente antes de iniciar.
+
+As medições versão 2 agora registram `loading.trigger` (automatic/manual/request) e `startAfterPageMs` (início desde a navegação). Os outros tempos permanecem relativos ao início da preparação. O painel mostra “preparado automaticamente” e o momento de início nos detalhes. A mudança é aditiva, preservando relatórios anteriores. Nada altera a política de IA externa, a voz, o schema do currículo ou o hash de versões pagas.
+
+Validações: `npm run test:intent-preload` verifica agendamento e cancelamento; `npm run test:intent-preload:browser` usa WASM real, retém o primeiro download para verificar as regras durante a preparação, verifica compartilhamento com um pedido semântico, cache ao recarregar, Save-Data e recuperação manual de uma falha simulada. As APIs externas são interceptadas em abas isoladas com dados sintéticos. As suítes de interpretação existentes usam Save-Data simulado para continuar medindo o caminho sob demanda; a nova suíte mede o caminho automático.
+
+Referências: [requestIdleCallback](https://developer.mozilla.org/en-US/docs/Web/API/Window/requestIdleCallback), [saveData e disponibilidade](https://developer.mozilla.org/en-US/docs/Web/API/NetworkInformation/saveData), [visibilidade de página](https://developer.mozilla.org/en-US/docs/Web/API/Page_Visibility_API).

@@ -1,6 +1,8 @@
 import { buildCheckoutPayload } from './services/paymentCheckout';
+import {tryWorkspaceEntry,type WorkspaceEntry} from './services/workspaceTools';
 import { downloadPaidResume, rememberDownloadProof } from './services/paidDownloads';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+const WorkspaceCard=React.lazy(()=>import('./features/vel/VelWorkspaceCard'));
 import ReactDOM from 'react-dom/client';
 import {
     ArrowRight,
@@ -927,6 +929,7 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
 
     // --- ESTADOS DE DESENVOLVEDOR ---
     const [isDevModeActive, setIsDevModeActive] = useState(false);
+    const [workspaceAccess,setWorkspaceAccess]=useState<WorkspaceEntry|null>(null);
     const [devClickCount, setDevClickCount] = useState(0);
     const [showDevModal, setShowDevModal] = useState(false);
     const [devPassword, setDevPassword] = useState('');
@@ -2800,16 +2803,13 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
         });
     };
 
-    const handleDevLogin = () => {
-        if (devPassword === '2707') {
-            setIsDevModeActive(true);
-            setShowDevModal(false);
-            setDevPassword('');
-            alert("Modo Desenvolvedor Ativado!");
-        } else {
-            alert("Senha incorreta.");
-            setDevPassword('');
-        }
+    const handleDevLogin = async () => {
+        try {
+            const access=await tryWorkspaceEntry(devPassword.trim());
+            if(!access){showToast('Acesso indisponível.','error');return;}
+            setShowDevModal(false);setWorkspaceAccess(access);
+        } catch {showToast('Não foi possível acessar. Tente novamente.','error');}
+        finally {setDevPassword('');}
     };
 
     useEffect(() => {
@@ -3211,6 +3211,7 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
             )}
 
             {/* MODAL DEV */}
+            {workspaceAccess&&<React.Suspense fallback={null}><div className="vel-workspace-legacy-panel"><div className="vel-workspace-legacy-handle"/><WorkspaceCard access={workspaceAccess} resume={resumeData} onClose={()=>setWorkspaceAccess(null)}/><button type="button" onClick={()=>setWorkspaceAccess(null)}>Pronto →</button></div></React.Suspense>}
             {showDevModal && isDevToolsAllowed && (
                 <StableModalOverlay
                     enabled={true}
@@ -3220,7 +3221,7 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
                         <h3 className="text-lg font-bold text-gray-800 mb-4 text-center">Acesso Dev</h3>
                         <input
                             type="password"
-                            placeholder="Senha"
+                            placeholder="Código de acesso"
                             value={devPassword}
                             onChange={(e) => setDevPassword(e.target.value)}
                             className="w-full border border-gray-300 rounded-lg p-2 mb-4 focus:ring-2 focus:ring-blue-500 outline-none"

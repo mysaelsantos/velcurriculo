@@ -1,0 +1,80 @@
+{
+  "origin": "https://velcurriculo.com.br",
+  "liveWorkspace": true,
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "model": "ptbr-minilm-32768-weights-94478d9af907",
+  "loading": {
+    "state": "ready",
+    "started": 1791565162801.4,
+    "loadedBytes": 34966634,
+    "totalBytes": 34966634,
+    "firstRequestMs": 874.60009765625,
+    "firstByteMs": 1090.400146484375,
+    "downloadMs": 13484.199951171875,
+    "readyMs": 16947.900146484375,
+    "cached": false
+  },
+  "trials": [
+    {
+      "id": 1,
+      "source": "semantic",
+      "targets": [
+        "name"
+      ],
+      "kinds": [
+        "edit"
+      ],
+      "changed": true,
+      "inferenceMs": 106.09999999776483,
+      "interpretationMs": 116.09999999776483,
+      "processingMs": 126.699951171875,
+      "error": false,
+      "visibleMs": 255.699951171875,
+      "rating": "correct"
+    },
+    {
+      "id": 2,
+      "source": "semantic",
+      "targets": [
+        "name"
+      ],
+      "kinds": [
+        "edit"
+      ],
+      "changed": true,
+      "inferenceMs": 100.59999999776483,
+      "interpretationMs": 107.60000000149012,
+      "processingMs": 108.699951171875,
+      "error": false,
+      "visibleMs": 231.60009765625,
+      "rating": "correct"
+    },
+    {
+      "id": 3,
+      "source": "rule",
+      "targets": [
+        "age"
+      ],
+      "kinds": [
+        "edits"
+      ],
+      "changed": true,
+      "interpretationMs": 0.8000000007450581,
+      "processingMs": 4.5,
+      "error": false,
+      "visibleMs": 124,
+      "rating": "correct"
+    }
+  ],
+  "cases": 3,
+  "correct": 3,
+  "providerCalls": 0,
+  "noQueryFlag": true,
+  "httpOnlySession": true,
+  "secureSession": true,
+  "physicalAndroid": false,
+  "errors": []
+}

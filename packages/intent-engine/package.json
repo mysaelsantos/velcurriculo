@@ -1,0 +1,9 @@
+{
+  "name": "@vel/intent-engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts", "./vel": "./src/vel.ts" },
+  "scripts": { "serve": "tsx server.ts" },
+  "engines": { "node": "22.x" }
+}

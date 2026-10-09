@@ -1,0 +1,449 @@
+{
+  "verifiedAt": "2026-10-09T17:49:33.081Z",
+  "origin": "https://velcurriculo.com.br",
+  "deployment": "dpl_ADASvZVLvr7qh8e5mKV4H1g3zcHd",
+  "release": {
+    "model": "ptbr-minilm-32768-weights-94478d9af907",
+    "experimental": true,
+    "createdAt": "2026-10-09T17:45:32.774Z",
+    "measurementVersion": 2,
+    "workspaceDiagnostics": true,
+    "usagePanel": true,
+    "aiSessionToggle": true
+  },
+  "aiResponses": "Controlled fixtures; actual browser transport and cancellation are tested. Local WASM assets and workspace authentication are live.",
+  "physicalAndroid": false,
+  "checks": {
+    "twoUsageBars": true,
+    "blockedCallsNeverReachTransport": true,
+    "localSemanticWorksWithExternalAiOff": true,
+    "offOnRejectsLateResponse": true,
+    "sessionPreferenceSurvivesReload": true,
+    "reportOmitsResumeValues": true,
+    "composerAccessible": true
+  },
+  "viewports": [
+    {
+      "usage": {
+        "origin": "https://velcurriculo.com.br",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        },
+        "blockedCalls": 0,
+        "allowedCalls": 2,
+        "lateResultRejected": true,
+        "panelBounds": {
+          "x": 42,
+          "y": 148,
+          "width": 340,
+          "height": 594
+        },
+        "composerBounds": {
+          "x": 64,
+          "y": 784,
+          "width": 216,
+          "height": 42
+        },
+        "report": {
+          "version": 2,
+          "exportedAt": "2026-10-09T17:48:01.336Z",
+          "model": "ptbr-minilm-32768-weights-94478d9af907",
+          "loading": {
+            "state": "ready",
+            "started": 1791568042654.8,
+            "loadedBytes": 34966634,
+            "totalBytes": 34966634,
+            "firstRequestMs": 1584.099853515625,
+            "firstByteMs": 2718.7998046875,
+            "downloadMs": 26757.400146484375,
+            "readyMs": 35786.499755859375,
+            "cached": false
+          },
+          "usage": {
+            "total": 5,
+            "ai": 2,
+            "local": 3,
+            "aiPercent": 40,
+            "localPercent": 60
+          },
+          "trials": [
+            {
+              "id": 1,
+              "source": "rule",
+              "targets": [
+                "age"
+              ],
+              "kinds": [
+                "edits"
+              ],
+              "changed": true,
+              "interpretationMs": 9.199999999254942,
+              "processingMs": 23.2998046875,
+              "error": false,
+              "visibleMs": 149.599853515625
+            },
+            {
+              "id": 2,
+              "source": "rule",
+              "targets": [
+                "summary"
+              ],
+              "kinds": [
+                "generate"
+              ],
+              "changed": false,
+              "interpretationMs": 3.7000000029802322,
+              "providerBlocked": true,
+              "processingMs": 7.2001953125,
+              "error": false,
+              "visibleMs": 130.10009765625
+            },
+            {
+              "id": 3,
+              "source": "semantic",
+              "targets": [
+                "name"
+              ],
+              "kinds": [
+                "edit"
+              ],
+              "changed": true,
+              "inferenceMs": 241.89999999850988,
+              "interpretationMs": 487.29999999701977,
+              "processingMs": 506.60009765625,
+              "error": false,
+              "visibleMs": 633.2001953125,
+              "rating": "correct"
+            },
+            {
+              "id": 4,
+              "source": "provider",
+              "targets": [],
+              "kinds": [
+                "conversation"
+              ],
+              "changed": false,
+              "interpretationMs": 9.300000000745058,
+              "providerCalls": 1,
+              "processingMs": 47.7998046875,
+              "error": false,
+              "visibleMs": 179.699951171875
+            },
+            {
+              "id": 5,
+              "source": "provider",
+              "targets": [
+                "summary"
+              ],
+              "kinds": [
+                "generate"
+              ],
+              "changed": false,
+              "interpretationMs": 5.400000002235174,
+              "providerCalls": 1,
+              "providerBlocked": true,
+              "processingMs": 89.89990234375,
+              "error": false,
+              "visibleMs": 213.39990234375
+            }
+          ],
+          "note": "Manual ratings; no messages or resume values. Usage is participation in chat requests; mixed requests count in both paths, not confidence. Load times start at preparation request. Cache means no model fetch in this worker. Observed accuracy is not a probability.",
+          "aiAllowed": false
+        },
+        "errors": []
+      },
+      "workspace": {
+        "origin": "https://velcurriculo.com.br",
+        "liveWorkspace": true,
+        "viewport": {
+          "width": 390,
+          "height": 844
+        },
+        "model": "ptbr-minilm-32768-weights-94478d9af907",
+        "loading": {
+          "state": "ready",
+          "started": 1791568044284.4001,
+          "loadedBytes": 34966634,
+          "totalBytes": 34966634,
+          "firstRequestMs": 948.699951171875,
+          "firstByteMs": 1085,
+          "downloadMs": 28170.199951171875,
+          "readyMs": 34477.5,
+          "cached": false
+        },
+        "trials": [
+          {
+            "id": 1,
+            "source": "semantic",
+            "targets": [
+              "name"
+            ],
+            "kinds": [
+              "edit"
+            ],
+            "changed": true,
+            "inferenceMs": 241,
+            "interpretationMs": 284.19999999925494,
+            "processingMs": 311.699951171875,
+            "error": false,
+            "visibleMs": 438.5,
+            "rating": "correct"
+          },
+          {
+            "id": 2,
+            "source": "semantic",
+            "targets": [
+              "name"
+            ],
+            "kinds": [
+              "edit"
+            ],
+            "changed": true,
+            "inferenceMs": 115.30000000074506,
+            "interpretationMs": 125.5,
+            "processingMs": 127.699951171875,
+            "error": false,
+            "visibleMs": 258.599853515625,
+            "rating": "correct"
+          },
+          {
+            "id": 3,
+            "source": "rule",
+            "targets": [
+              "age"
+            ],
+            "kinds": [
+              "edits"
+            ],
+            "changed": true,
+            "interpretationMs": 3.699999999254942,
+            "processingMs": 8.599853515625,
+            "error": false,
+            "visibleMs": 131.599853515625,
+            "rating": "correct"
+          }
+        ],
+        "cases": 3,
+        "correct": 3,
+        "providerCalls": 0,
+        "noQueryFlag": true,
+        "httpOnlySession": true,
+        "secureSession": true,
+        "physicalAndroid": false,
+        "errors": []
+      }
+    },
+    {
+      "usage": {
+        "origin": "https://velcurriculo.com.br",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "blockedCalls": 0,
+        "allowedCalls": 2,
+        "lateResultRejected": true,
+        "panelBounds": {
+          "x": 1092,
+          "y": 148,
+          "width": 340,
+          "height": 650
+        },
+        "composerBounds": {
+          "x": 512,
+          "y": 826,
+          "width": 370,
+          "height": 42
+        },
+        "report": {
+          "version": 2,
+          "exportedAt": "2026-10-09T17:48:49.092Z",
+          "model": "ptbr-minilm-32768-weights-94478d9af907",
+          "loading": {
+            "state": "ready",
+            "started": 1791568087973.5,
+            "loadedBytes": 34966634,
+            "totalBytes": 34966634,
+            "firstRequestMs": 722.5,
+            "firstByteMs": 907.099853515625,
+            "downloadMs": 28517.300048828125,
+            "readyMs": 37980.599853515625,
+            "cached": false
+          },
+          "usage": {
+            "total": 5,
+            "ai": 2,
+            "local": 3,
+            "aiPercent": 40,
+            "localPercent": 60
+          },
+          "trials": [
+            {
+              "id": 1,
+              "source": "rule",
+              "targets": [
+                "age"
+              ],
+              "kinds": [
+                "edits"
+              ],
+              "changed": true,
+              "interpretationMs": 6.800000000745058,
+              "processingMs": 15.39990234375,
+              "error": false,
+              "visibleMs": 141.5
+            },
+            {
+              "id": 2,
+              "source": "rule",
+              "targets": [
+                "summary"
+              ],
+              "kinds": [
+                "generate"
+              ],
+              "changed": false,
+              "interpretationMs": 3.099999997764826,
+              "providerBlocked": true,
+              "processingMs": 7.39990234375,
+              "error": false,
+              "visibleMs": 129.89990234375
+            },
+            {
+              "id": 3,
+              "source": "semantic",
+              "targets": [
+                "name"
+              ],
+              "kinds": [
+                "edit"
+              ],
+              "changed": true,
+              "inferenceMs": 244.60000000149012,
+              "interpretationMs": 267.30000000074506,
+              "processingMs": 287.10009765625,
+              "error": false,
+              "visibleMs": 415,
+              "rating": "correct"
+            },
+            {
+              "id": 4,
+              "source": "provider",
+              "targets": [],
+              "kinds": [
+                "conversation"
+              ],
+              "changed": false,
+              "interpretationMs": 7.700000002980232,
+              "providerCalls": 1,
+              "processingMs": 33.699951171875,
+              "error": false,
+              "visibleMs": 164.5
+            },
+            {
+              "id": 5,
+              "source": "provider",
+              "targets": [
+                "summary"
+              ],
+              "kinds": [
+                "generate"
+              ],
+              "changed": false,
+              "interpretationMs": 5.099999997764826,
+              "providerCalls": 1,
+              "providerBlocked": true,
+              "processingMs": 80.10009765625,
+              "error": false,
+              "visibleMs": 204.10009765625
+            }
+          ],
+          "note": "Manual ratings; no messages or resume values. Usage is participation in chat requests; mixed requests count in both paths, not confidence. Load times start at preparation request. Cache means no model fetch in this worker. Observed accuracy is not a probability.",
+          "aiAllowed": false
+        },
+        "errors": []
+      },
+      "workspace": {
+        "origin": "https://velcurriculo.com.br",
+        "liveWorkspace": true,
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "model": "ptbr-minilm-32768-weights-94478d9af907",
+        "loading": {
+          "state": "ready",
+          "started": 1791568097572.4,
+          "loadedBytes": 34966634,
+          "totalBytes": 34966634,
+          "firstRequestMs": 2085.60009765625,
+          "firstByteMs": 2354.39990234375,
+          "downloadMs": 22693,
+          "readyMs": 30130.10009765625,
+          "cached": false
+        },
+        "trials": [
+          {
+            "id": 1,
+            "source": "semantic",
+            "targets": [
+              "name"
+            ],
+            "kinds": [
+              "edit"
+            ],
+            "changed": true,
+            "inferenceMs": 185.59999999776483,
+            "interpretationMs": 217.80000000074506,
+            "processingMs": 243.599853515625,
+            "error": false,
+            "visibleMs": 371.599853515625,
+            "rating": "correct"
+          },
+          {
+            "id": 2,
+            "source": "semantic",
+            "targets": [
+              "name"
+            ],
+            "kinds": [
+              "edit"
+            ],
+            "changed": true,
+            "inferenceMs": 136.30000000074506,
+            "interpretationMs": 146,
+            "processingMs": 148.699951171875,
+            "error": false,
+            "visibleMs": 276.800048828125,
+            "rating": "correct"
+          },
+          {
+            "id": 3,
+            "source": "rule",
+            "targets": [
+              "age"
+            ],
+            "kinds": [
+              "edits"
+            ],
+            "changed": true,
+            "interpretationMs": 3.599999997764826,
+            "processingMs": 8.89990234375,
+            "error": false,
+            "visibleMs": 131.89990234375,
+            "rating": "correct"
+          }
+        ],
+        "cases": 3,
+        "correct": 3,
+        "providerCalls": 0,
+        "noQueryFlag": true,
+        "httpOnlySession": true,
+        "secureSession": true,
+        "physicalAndroid": false,
+        "errors": []
+      }
+    }
+  ]
+}

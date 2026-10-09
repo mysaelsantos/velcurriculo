@@ -1,0 +1,17 @@
+{
+  "dataset": "wikimedia/wikipedia",
+  "subset": "20231101.pt",
+  "revision": "b04c8d1ceb2f5cd4588862100d08de323dccfbaa",
+  "documents": 50000,
+  "maxCharactersPerDocument": 2000,
+  "sha256": "9634cc0cf676e0c7dc5e7ca26a4dc3d1de5d3a6b6d7f92680f74300faee6f51b",
+  "licenses": [
+    "CC-BY-SA-3.0",
+    "GFDL"
+  ],
+  "attribution": "Wikipedia contributors; article URLs retained in corpus.jsonl.",
+  "sampling": "first nonempty documents in pinned shard order",
+  "domain": "synthetic PT-BR examples; no customer data",
+  "completeManifestSha256": "b4fb9b720fc3be98061bb56c10ad4958a858799169a184b8e188f76d81ded206",
+  "articleAttribution": "Complete article URLs retained in artifacts/intent-engine/corpus.jsonl"
+}

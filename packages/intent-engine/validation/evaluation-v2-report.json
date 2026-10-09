@@ -1,0 +1,1269 @@
+{
+  "sourceRevision": "e8f8c211226b894fcb81acc59f3b34ba3efd5f42",
+  "catalogVersion": "vel-resume-1",
+  "queryVersion": 3,
+  "queryDefinitionSha256": "0d64f1d1bb84e99ac3e032e9e469d1d896398a1ce98eab632532fcb1bd0fccb6",
+  "fixtureSha256": "ae3e50349d9323a441196048a07267c12eba4748790701c15c6991289b7882be",
+  "trainingSha256": "f25ea7ff0cee20abd2de115296c6d35038148ae23cf2aab82e02bea8dd1b9ad3",
+  "queryBatchSize": 1,
+  "thresholdPolicy": "original calibration frozen; literal values excluded; explicit negation/third-party guards",
+  "reports": [
+    {
+      "size": null,
+      "stage": "python",
+      "testCases": 58,
+      "accepted": 37,
+      "correct": 37,
+      "precision": 1.0,
+      "coverage": 0.9736842105263158,
+      "criticalErrors": 0,
+      "threshold": 0.55,
+      "margin": 0.06,
+      "maxVectorDifferenceFromPython": 0.0,
+      "perField": {
+        "name": {
+          "positive": 2,
+          "correct": 2
+        },
+        "jobTitle": {
+          "positive": 2,
+          "correct": 2
+        },
+        "email": {
+          "positive": 2,
+          "correct": 2
+        },
+        "phone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "whatsappPhone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "address": {
+          "positive": 2,
+          "correct": 2
+        },
+        "age": {
+          "positive": 2,
+          "correct": 2
+        },
+        "maritalStatus": {
+          "positive": 2,
+          "correct": 2
+        },
+        "cnh": {
+          "positive": 2,
+          "correct": 2
+        },
+        "linkedin": {
+          "positive": 2,
+          "correct": 2
+        },
+        "summary": {
+          "positive": 2,
+          "correct": 2
+        },
+        "experiences": {
+          "positive": 2,
+          "correct": 1
+        },
+        "education": {
+          "positive": 2,
+          "correct": 2
+        },
+        "courses": {
+          "positive": 2,
+          "correct": 2
+        },
+        "languages": {
+          "positive": 2,
+          "correct": 2
+        },
+        "skills": {
+          "positive": 2,
+          "correct": 2
+        },
+        "style": {
+          "positive": 2,
+          "correct": 2
+        },
+        "photo": {
+          "positive": 2,
+          "correct": 2
+        },
+        "qr": {
+          "positive": 2,
+          "correct": 2
+        }
+      },
+      "errors": [],
+      "rejectedPositives": [
+        "Meu histórico profissional mudou; retire o emprego antigo"
+      ],
+      "unguardedCriticalErrors": 6
+    },
+    {
+      "size": 32768,
+      "stage": "python",
+      "testCases": 58,
+      "accepted": 37,
+      "correct": 37,
+      "precision": 1.0,
+      "coverage": 0.9736842105263158,
+      "criticalErrors": 0,
+      "threshold": 0.55,
+      "margin": 0.06,
+      "maxVectorDifferenceFromPython": 0.0,
+      "perField": {
+        "name": {
+          "positive": 2,
+          "correct": 2
+        },
+        "jobTitle": {
+          "positive": 2,
+          "correct": 2
+        },
+        "email": {
+          "positive": 2,
+          "correct": 2
+        },
+        "phone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "whatsappPhone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "address": {
+          "positive": 2,
+          "correct": 2
+        },
+        "age": {
+          "positive": 2,
+          "correct": 2
+        },
+        "maritalStatus": {
+          "positive": 2,
+          "correct": 2
+        },
+        "cnh": {
+          "positive": 2,
+          "correct": 2
+        },
+        "linkedin": {
+          "positive": 2,
+          "correct": 2
+        },
+        "summary": {
+          "positive": 2,
+          "correct": 2
+        },
+        "experiences": {
+          "positive": 2,
+          "correct": 1
+        },
+        "education": {
+          "positive": 2,
+          "correct": 2
+        },
+        "courses": {
+          "positive": 2,
+          "correct": 2
+        },
+        "languages": {
+          "positive": 2,
+          "correct": 2
+        },
+        "skills": {
+          "positive": 2,
+          "correct": 2
+        },
+        "style": {
+          "positive": 2,
+          "correct": 2
+        },
+        "photo": {
+          "positive": 2,
+          "correct": 2
+        },
+        "qr": {
+          "positive": 2,
+          "correct": 2
+        }
+      },
+      "errors": [],
+      "rejectedPositives": [
+        "Meu histórico profissional mudou; retire o emprego antigo"
+      ],
+      "unguardedCriticalErrors": 6
+    },
+    {
+      "size": 32768,
+      "stage": "onnx",
+      "testCases": 58,
+      "accepted": 37,
+      "correct": 37,
+      "precision": 1.0,
+      "coverage": 0.9736842105263158,
+      "criticalErrors": 0,
+      "threshold": 0.55,
+      "margin": 0.06,
+      "maxVectorDifferenceFromPython": 3.202284555858803e-07,
+      "perField": {
+        "name": {
+          "positive": 2,
+          "correct": 2
+        },
+        "jobTitle": {
+          "positive": 2,
+          "correct": 2
+        },
+        "email": {
+          "positive": 2,
+          "correct": 2
+        },
+        "phone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "whatsappPhone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "address": {
+          "positive": 2,
+          "correct": 2
+        },
+        "age": {
+          "positive": 2,
+          "correct": 2
+        },
+        "maritalStatus": {
+          "positive": 2,
+          "correct": 2
+        },
+        "cnh": {
+          "positive": 2,
+          "correct": 2
+        },
+        "linkedin": {
+          "positive": 2,
+          "correct": 2
+        },
+        "summary": {
+          "positive": 2,
+          "correct": 2
+        },
+        "experiences": {
+          "positive": 2,
+          "correct": 1
+        },
+        "education": {
+          "positive": 2,
+          "correct": 2
+        },
+        "courses": {
+          "positive": 2,
+          "correct": 2
+        },
+        "languages": {
+          "positive": 2,
+          "correct": 2
+        },
+        "skills": {
+          "positive": 2,
+          "correct": 2
+        },
+        "style": {
+          "positive": 2,
+          "correct": 2
+        },
+        "photo": {
+          "positive": 2,
+          "correct": 2
+        },
+        "qr": {
+          "positive": 2,
+          "correct": 2
+        }
+      },
+      "errors": [],
+      "rejectedPositives": [
+        "Meu histórico profissional mudou; retire o emprego antigo"
+      ],
+      "unguardedCriticalErrors": 6
+    },
+    {
+      "size": 32768,
+      "stage": "dynamic_q8",
+      "testCases": 58,
+      "accepted": 37,
+      "correct": 37,
+      "precision": 1.0,
+      "coverage": 0.9736842105263158,
+      "criticalErrors": 0,
+      "threshold": 0.55,
+      "margin": 0.06,
+      "maxVectorDifferenceFromPython": 0.06879497700183579,
+      "perField": {
+        "name": {
+          "positive": 2,
+          "correct": 2
+        },
+        "jobTitle": {
+          "positive": 2,
+          "correct": 2
+        },
+        "email": {
+          "positive": 2,
+          "correct": 2
+        },
+        "phone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "whatsappPhone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "address": {
+          "positive": 2,
+          "correct": 2
+        },
+        "age": {
+          "positive": 2,
+          "correct": 2
+        },
+        "maritalStatus": {
+          "positive": 2,
+          "correct": 2
+        },
+        "cnh": {
+          "positive": 2,
+          "correct": 2
+        },
+        "linkedin": {
+          "positive": 2,
+          "correct": 2
+        },
+        "summary": {
+          "positive": 2,
+          "correct": 2
+        },
+        "experiences": {
+          "positive": 2,
+          "correct": 1
+        },
+        "education": {
+          "positive": 2,
+          "correct": 2
+        },
+        "courses": {
+          "positive": 2,
+          "correct": 2
+        },
+        "languages": {
+          "positive": 2,
+          "correct": 2
+        },
+        "skills": {
+          "positive": 2,
+          "correct": 2
+        },
+        "style": {
+          "positive": 2,
+          "correct": 2
+        },
+        "photo": {
+          "positive": 2,
+          "correct": 2
+        },
+        "qr": {
+          "positive": 2,
+          "correct": 2
+        }
+      },
+      "errors": [],
+      "rejectedPositives": [
+        "Meu histórico profissional mudou; retire o emprego antigo"
+      ],
+      "unguardedCriticalErrors": 7
+    },
+    {
+      "size": 32768,
+      "stage": "weights_q8",
+      "testCases": 58,
+      "accepted": 37,
+      "correct": 37,
+      "precision": 1.0,
+      "coverage": 0.9736842105263158,
+      "criticalErrors": 0,
+      "threshold": 0.55,
+      "margin": 0.06,
+      "maxVectorDifferenceFromPython": 0.010609397028408928,
+      "perField": {
+        "name": {
+          "positive": 2,
+          "correct": 2
+        },
+        "jobTitle": {
+          "positive": 2,
+          "correct": 2
+        },
+        "email": {
+          "positive": 2,
+          "correct": 2
+        },
+        "phone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "whatsappPhone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "address": {
+          "positive": 2,
+          "correct": 2
+        },
+        "age": {
+          "positive": 2,
+          "correct": 2
+        },
+        "maritalStatus": {
+          "positive": 2,
+          "correct": 2
+        },
+        "cnh": {
+          "positive": 2,
+          "correct": 2
+        },
+        "linkedin": {
+          "positive": 2,
+          "correct": 2
+        },
+        "summary": {
+          "positive": 2,
+          "correct": 2
+        },
+        "experiences": {
+          "positive": 2,
+          "correct": 1
+        },
+        "education": {
+          "positive": 2,
+          "correct": 2
+        },
+        "courses": {
+          "positive": 2,
+          "correct": 2
+        },
+        "languages": {
+          "positive": 2,
+          "correct": 2
+        },
+        "skills": {
+          "positive": 2,
+          "correct": 2
+        },
+        "style": {
+          "positive": 2,
+          "correct": 2
+        },
+        "photo": {
+          "positive": 2,
+          "correct": 2
+        },
+        "qr": {
+          "positive": 2,
+          "correct": 2
+        }
+      },
+      "errors": [],
+      "rejectedPositives": [
+        "Meu histórico profissional mudou; retire o emprego antigo"
+      ],
+      "unguardedCriticalErrors": 6,
+      "model": "ptbr-minilm-32768-weights-94478d9af907",
+      "assetBytes": 40746276,
+      "approvedOffline": true
+    },
+    {
+      "size": 49152,
+      "stage": "python",
+      "testCases": 58,
+      "accepted": 37,
+      "correct": 37,
+      "precision": 1.0,
+      "coverage": 0.9736842105263158,
+      "criticalErrors": 0,
+      "threshold": 0.55,
+      "margin": 0.06,
+      "maxVectorDifferenceFromPython": 0.0,
+      "perField": {
+        "name": {
+          "positive": 2,
+          "correct": 2
+        },
+        "jobTitle": {
+          "positive": 2,
+          "correct": 2
+        },
+        "email": {
+          "positive": 2,
+          "correct": 2
+        },
+        "phone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "whatsappPhone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "address": {
+          "positive": 2,
+          "correct": 2
+        },
+        "age": {
+          "positive": 2,
+          "correct": 2
+        },
+        "maritalStatus": {
+          "positive": 2,
+          "correct": 2
+        },
+        "cnh": {
+          "positive": 2,
+          "correct": 2
+        },
+        "linkedin": {
+          "positive": 2,
+          "correct": 2
+        },
+        "summary": {
+          "positive": 2,
+          "correct": 2
+        },
+        "experiences": {
+          "positive": 2,
+          "correct": 1
+        },
+        "education": {
+          "positive": 2,
+          "correct": 2
+        },
+        "courses": {
+          "positive": 2,
+          "correct": 2
+        },
+        "languages": {
+          "positive": 2,
+          "correct": 2
+        },
+        "skills": {
+          "positive": 2,
+          "correct": 2
+        },
+        "style": {
+          "positive": 2,
+          "correct": 2
+        },
+        "photo": {
+          "positive": 2,
+          "correct": 2
+        },
+        "qr": {
+          "positive": 2,
+          "correct": 2
+        }
+      },
+      "errors": [],
+      "rejectedPositives": [
+        "Meu histórico profissional mudou; retire o emprego antigo"
+      ],
+      "unguardedCriticalErrors": 6
+    },
+    {
+      "size": 49152,
+      "stage": "onnx",
+      "testCases": 58,
+      "accepted": 37,
+      "correct": 37,
+      "precision": 1.0,
+      "coverage": 0.9736842105263158,
+      "criticalErrors": 0,
+      "threshold": 0.55,
+      "margin": 0.06,
+      "maxVectorDifferenceFromPython": 3.202284555858803e-07,
+      "perField": {
+        "name": {
+          "positive": 2,
+          "correct": 2
+        },
+        "jobTitle": {
+          "positive": 2,
+          "correct": 2
+        },
+        "email": {
+          "positive": 2,
+          "correct": 2
+        },
+        "phone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "whatsappPhone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "address": {
+          "positive": 2,
+          "correct": 2
+        },
+        "age": {
+          "positive": 2,
+          "correct": 2
+        },
+        "maritalStatus": {
+          "positive": 2,
+          "correct": 2
+        },
+        "cnh": {
+          "positive": 2,
+          "correct": 2
+        },
+        "linkedin": {
+          "positive": 2,
+          "correct": 2
+        },
+        "summary": {
+          "positive": 2,
+          "correct": 2
+        },
+        "experiences": {
+          "positive": 2,
+          "correct": 1
+        },
+        "education": {
+          "positive": 2,
+          "correct": 2
+        },
+        "courses": {
+          "positive": 2,
+          "correct": 2
+        },
+        "languages": {
+          "positive": 2,
+          "correct": 2
+        },
+        "skills": {
+          "positive": 2,
+          "correct": 2
+        },
+        "style": {
+          "positive": 2,
+          "correct": 2
+        },
+        "photo": {
+          "positive": 2,
+          "correct": 2
+        },
+        "qr": {
+          "positive": 2,
+          "correct": 2
+        }
+      },
+      "errors": [],
+      "rejectedPositives": [
+        "Meu histórico profissional mudou; retire o emprego antigo"
+      ],
+      "unguardedCriticalErrors": 6
+    },
+    {
+      "size": 49152,
+      "stage": "dynamic_q8",
+      "testCases": 58,
+      "accepted": 37,
+      "correct": 37,
+      "precision": 1.0,
+      "coverage": 0.9736842105263158,
+      "criticalErrors": 0,
+      "threshold": 0.55,
+      "margin": 0.06,
+      "maxVectorDifferenceFromPython": 0.06879497700183579,
+      "perField": {
+        "name": {
+          "positive": 2,
+          "correct": 2
+        },
+        "jobTitle": {
+          "positive": 2,
+          "correct": 2
+        },
+        "email": {
+          "positive": 2,
+          "correct": 2
+        },
+        "phone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "whatsappPhone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "address": {
+          "positive": 2,
+          "correct": 2
+        },
+        "age": {
+          "positive": 2,
+          "correct": 2
+        },
+        "maritalStatus": {
+          "positive": 2,
+          "correct": 2
+        },
+        "cnh": {
+          "positive": 2,
+          "correct": 2
+        },
+        "linkedin": {
+          "positive": 2,
+          "correct": 2
+        },
+        "summary": {
+          "positive": 2,
+          "correct": 2
+        },
+        "experiences": {
+          "positive": 2,
+          "correct": 1
+        },
+        "education": {
+          "positive": 2,
+          "correct": 2
+        },
+        "courses": {
+          "positive": 2,
+          "correct": 2
+        },
+        "languages": {
+          "positive": 2,
+          "correct": 2
+        },
+        "skills": {
+          "positive": 2,
+          "correct": 2
+        },
+        "style": {
+          "positive": 2,
+          "correct": 2
+        },
+        "photo": {
+          "positive": 2,
+          "correct": 2
+        },
+        "qr": {
+          "positive": 2,
+          "correct": 2
+        }
+      },
+      "errors": [],
+      "rejectedPositives": [
+        "Meu histórico profissional mudou; retire o emprego antigo"
+      ],
+      "unguardedCriticalErrors": 7
+    },
+    {
+      "size": 49152,
+      "stage": "weights_q8",
+      "testCases": 58,
+      "accepted": 37,
+      "correct": 37,
+      "precision": 1.0,
+      "coverage": 0.9736842105263158,
+      "criticalErrors": 0,
+      "threshold": 0.55,
+      "margin": 0.06,
+      "maxVectorDifferenceFromPython": 0.010609397028408928,
+      "perField": {
+        "name": {
+          "positive": 2,
+          "correct": 2
+        },
+        "jobTitle": {
+          "positive": 2,
+          "correct": 2
+        },
+        "email": {
+          "positive": 2,
+          "correct": 2
+        },
+        "phone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "whatsappPhone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "address": {
+          "positive": 2,
+          "correct": 2
+        },
+        "age": {
+          "positive": 2,
+          "correct": 2
+        },
+        "maritalStatus": {
+          "positive": 2,
+          "correct": 2
+        },
+        "cnh": {
+          "positive": 2,
+          "correct": 2
+        },
+        "linkedin": {
+          "positive": 2,
+          "correct": 2
+        },
+        "summary": {
+          "positive": 2,
+          "correct": 2
+        },
+        "experiences": {
+          "positive": 2,
+          "correct": 1
+        },
+        "education": {
+          "positive": 2,
+          "correct": 2
+        },
+        "courses": {
+          "positive": 2,
+          "correct": 2
+        },
+        "languages": {
+          "positive": 2,
+          "correct": 2
+        },
+        "skills": {
+          "positive": 2,
+          "correct": 2
+        },
+        "style": {
+          "positive": 2,
+          "correct": 2
+        },
+        "photo": {
+          "positive": 2,
+          "correct": 2
+        },
+        "qr": {
+          "positive": 2,
+          "correct": 2
+        }
+      },
+      "errors": [],
+      "rejectedPositives": [
+        "Meu histórico profissional mudou; retire o emprego antigo"
+      ],
+      "unguardedCriticalErrors": 6,
+      "model": "ptbr-minilm-49152-weights-8a3b104b2517",
+      "assetBytes": 48136633,
+      "approvedOffline": true
+    },
+    {
+      "size": 65536,
+      "stage": "python",
+      "testCases": 58,
+      "accepted": 37,
+      "correct": 37,
+      "precision": 1.0,
+      "coverage": 0.9736842105263158,
+      "criticalErrors": 0,
+      "threshold": 0.55,
+      "margin": 0.06,
+      "maxVectorDifferenceFromPython": 0.0,
+      "perField": {
+        "name": {
+          "positive": 2,
+          "correct": 2
+        },
+        "jobTitle": {
+          "positive": 2,
+          "correct": 2
+        },
+        "email": {
+          "positive": 2,
+          "correct": 2
+        },
+        "phone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "whatsappPhone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "address": {
+          "positive": 2,
+          "correct": 2
+        },
+        "age": {
+          "positive": 2,
+          "correct": 2
+        },
+        "maritalStatus": {
+          "positive": 2,
+          "correct": 2
+        },
+        "cnh": {
+          "positive": 2,
+          "correct": 2
+        },
+        "linkedin": {
+          "positive": 2,
+          "correct": 2
+        },
+        "summary": {
+          "positive": 2,
+          "correct": 2
+        },
+        "experiences": {
+          "positive": 2,
+          "correct": 1
+        },
+        "education": {
+          "positive": 2,
+          "correct": 2
+        },
+        "courses": {
+          "positive": 2,
+          "correct": 2
+        },
+        "languages": {
+          "positive": 2,
+          "correct": 2
+        },
+        "skills": {
+          "positive": 2,
+          "correct": 2
+        },
+        "style": {
+          "positive": 2,
+          "correct": 2
+        },
+        "photo": {
+          "positive": 2,
+          "correct": 2
+        },
+        "qr": {
+          "positive": 2,
+          "correct": 2
+        }
+      },
+      "errors": [],
+      "rejectedPositives": [
+        "Meu histórico profissional mudou; retire o emprego antigo"
+      ],
+      "unguardedCriticalErrors": 6
+    },
+    {
+      "size": 65536,
+      "stage": "onnx",
+      "testCases": 58,
+      "accepted": 37,
+      "correct": 37,
+      "precision": 1.0,
+      "coverage": 0.9736842105263158,
+      "criticalErrors": 0,
+      "threshold": 0.55,
+      "margin": 0.06,
+      "maxVectorDifferenceFromPython": 3.202284555858803e-07,
+      "perField": {
+        "name": {
+          "positive": 2,
+          "correct": 2
+        },
+        "jobTitle": {
+          "positive": 2,
+          "correct": 2
+        },
+        "email": {
+          "positive": 2,
+          "correct": 2
+        },
+        "phone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "whatsappPhone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "address": {
+          "positive": 2,
+          "correct": 2
+        },
+        "age": {
+          "positive": 2,
+          "correct": 2
+        },
+        "maritalStatus": {
+          "positive": 2,
+          "correct": 2
+        },
+        "cnh": {
+          "positive": 2,
+          "correct": 2
+        },
+        "linkedin": {
+          "positive": 2,
+          "correct": 2
+        },
+        "summary": {
+          "positive": 2,
+          "correct": 2
+        },
+        "experiences": {
+          "positive": 2,
+          "correct": 1
+        },
+        "education": {
+          "positive": 2,
+          "correct": 2
+        },
+        "courses": {
+          "positive": 2,
+          "correct": 2
+        },
+        "languages": {
+          "positive": 2,
+          "correct": 2
+        },
+        "skills": {
+          "positive": 2,
+          "correct": 2
+        },
+        "style": {
+          "positive": 2,
+          "correct": 2
+        },
+        "photo": {
+          "positive": 2,
+          "correct": 2
+        },
+        "qr": {
+          "positive": 2,
+          "correct": 2
+        }
+      },
+      "errors": [],
+      "rejectedPositives": [
+        "Meu histórico profissional mudou; retire o emprego antigo"
+      ],
+      "unguardedCriticalErrors": 6
+    },
+    {
+      "size": 65536,
+      "stage": "dynamic_q8",
+      "testCases": 58,
+      "accepted": 37,
+      "correct": 37,
+      "precision": 1.0,
+      "coverage": 0.9736842105263158,
+      "criticalErrors": 0,
+      "threshold": 0.55,
+      "margin": 0.06,
+      "maxVectorDifferenceFromPython": 0.06879497700183579,
+      "perField": {
+        "name": {
+          "positive": 2,
+          "correct": 2
+        },
+        "jobTitle": {
+          "positive": 2,
+          "correct": 2
+        },
+        "email": {
+          "positive": 2,
+          "correct": 2
+        },
+        "phone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "whatsappPhone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "address": {
+          "positive": 2,
+          "correct": 2
+        },
+        "age": {
+          "positive": 2,
+          "correct": 2
+        },
+        "maritalStatus": {
+          "positive": 2,
+          "correct": 2
+        },
+        "cnh": {
+          "positive": 2,
+          "correct": 2
+        },
+        "linkedin": {
+          "positive": 2,
+          "correct": 2
+        },
+        "summary": {
+          "positive": 2,
+          "correct": 2
+        },
+        "experiences": {
+          "positive": 2,
+          "correct": 1
+        },
+        "education": {
+          "positive": 2,
+          "correct": 2
+        },
+        "courses": {
+          "positive": 2,
+          "correct": 2
+        },
+        "languages": {
+          "positive": 2,
+          "correct": 2
+        },
+        "skills": {
+          "positive": 2,
+          "correct": 2
+        },
+        "style": {
+          "positive": 2,
+          "correct": 2
+        },
+        "photo": {
+          "positive": 2,
+          "correct": 2
+        },
+        "qr": {
+          "positive": 2,
+          "correct": 2
+        }
+      },
+      "errors": [],
+      "rejectedPositives": [
+        "Meu histórico profissional mudou; retire o emprego antigo"
+      ],
+      "unguardedCriticalErrors": 7
+    },
+    {
+      "size": 65536,
+      "stage": "weights_q8",
+      "testCases": 58,
+      "accepted": 37,
+      "correct": 37,
+      "precision": 1.0,
+      "coverage": 0.9736842105263158,
+      "criticalErrors": 0,
+      "threshold": 0.55,
+      "margin": 0.06,
+      "maxVectorDifferenceFromPython": 0.010609397028408928,
+      "perField": {
+        "name": {
+          "positive": 2,
+          "correct": 2
+        },
+        "jobTitle": {
+          "positive": 2,
+          "correct": 2
+        },
+        "email": {
+          "positive": 2,
+          "correct": 2
+        },
+        "phone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "whatsappPhone": {
+          "positive": 2,
+          "correct": 2
+        },
+        "address": {
+          "positive": 2,
+          "correct": 2
+        },
+        "age": {
+          "positive": 2,
+          "correct": 2
+        },
+        "maritalStatus": {
+          "positive": 2,
+          "correct": 2
+        },
+        "cnh": {
+          "positive": 2,
+          "correct": 2
+        },
+        "linkedin": {
+          "positive": 2,
+          "correct": 2
+        },
+        "summary": {
+          "positive": 2,
+          "correct": 2
+        },
+        "experiences": {
+          "positive": 2,
+          "correct": 1
+        },
+        "education": {
+          "positive": 2,
+          "correct": 2
+        },
+        "courses": {
+          "positive": 2,
+          "correct": 2
+        },
+        "languages": {
+          "positive": 2,
+          "correct": 2
+        },
+        "skills": {
+          "positive": 2,
+          "correct": 2
+        },
+        "style": {
+          "positive": 2,
+          "correct": 2
+        },
+        "photo": {
+          "positive": 2,
+          "correct": 2
+        },
+        "qr": {
+          "positive": 2,
+          "correct": 2
+        }
+      },
+      "errors": [],
+      "rejectedPositives": [
+        "Meu histórico profissional mudou; retire o emprego antigo"
+      ],
+      "unguardedCriticalErrors": 6,
+      "model": "ptbr-minilm-65536-weights-738dbd647f07",
+      "assetBytes": 55549780,
+      "approvedOffline": true
+    }
+  ]
+}

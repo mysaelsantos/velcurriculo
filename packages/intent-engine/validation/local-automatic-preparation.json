@@ -1,0 +1,103 @@
+{
+  "origin": "http://127.0.0.1:3006",
+  "reports": [
+    {
+      "scenario": "automatic",
+      "coldPreparationDownloadHeld": true,
+      "cold": {
+        "state": "ready",
+        "started": 1791570993197,
+        "trigger": "automatic",
+        "startAfterPageMs": 1177.800000000745,
+        "loadedBytes": 34966634,
+        "totalBytes": 34966634,
+        "firstRequestMs": 299.7998046875,
+        "firstByteMs": 1915.699951171875,
+        "downloadMs": 1964.800048828125,
+        "readyMs": 5142.89990234375,
+        "cached": false
+      },
+      "warm": {
+        "state": "ready",
+        "started": 1791571000596.4,
+        "trigger": "automatic",
+        "startAfterPageMs": 985.1999999992549,
+        "loadedBytes": 34966634,
+        "totalBytes": 34966634,
+        "firstByteMs": 478.400146484375,
+        "downloadMs": 219.2998046875,
+        "readyMs": 2188,
+        "cached": true
+      },
+      "paint": 360,
+      "modelDownloads": 1,
+      "rulesDuringDownload": true,
+      "semanticDuringPreparation": true,
+      "apiCalls": 0,
+      "errors": []
+    },
+    {
+      "scenario": "data-saver",
+      "automaticRequests": 0,
+      "manualAllowed": true
+    },
+    {
+      "scenario": "failure",
+      "automaticAttempts": 1,
+      "manualRetryReady": true
+    },
+    {
+      "scenario": "normal-url",
+      "freshBrowser": true,
+      "noClick": true,
+      "noDiagnosticParameter": true,
+      "ready": true,
+      "readyAfterPageMs": 4735.300000000745,
+      "paint": [
+        {
+          "name": "first-paint",
+          "startTime": 132
+        },
+        {
+          "name": "first-contentful-paint",
+          "startTime": 380
+        }
+      ],
+      "assets": [
+        {
+          "path": "/models/vel-intent/manifest.json",
+          "startAfterPageMs": 1114.89990234375
+        },
+        {
+          "path": "/models/vel-intent/ptbr-minilm-32768-weights-94478d9af907/bank.json",
+          "startAfterPageMs": 1122.89990234375
+        },
+        {
+          "path": "/models/vel-intent/ptbr-minilm-32768-weights-94478d9af907/tokenizer.json",
+          "startAfterPageMs": 1369.89990234375
+        },
+        {
+          "path": "/models/vel-intent/ptbr-minilm-32768-weights-94478d9af907/tokenizer_config.json",
+          "startAfterPageMs": 1370.89990234375
+        },
+        {
+          "path": "/models/vel-intent/ptbr-minilm-32768-weights-94478d9af907/config.json",
+          "startAfterPageMs": 1371.89990234375
+        },
+        {
+          "path": "/models/vel-intent/ptbr-minilm-32768-weights-94478d9af907/onnx/model_quantized.onnx",
+          "startAfterPageMs": 1397.89990234375
+        },
+        {
+          "path": "/ort/ort-wasm-simd-threaded.jsep.mjs",
+          "startAfterPageMs": 3397.89990234375
+        },
+        {
+          "path": "/ort/ort-wasm-simd-threaded.jsep.wasm",
+          "startAfterPageMs": 3410.89990234375
+        }
+      ]
+    }
+  ],
+  "physicalAndroid": false
+}

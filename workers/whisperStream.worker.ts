@@ -15,11 +15,8 @@ import { pipeline, env, WhisperTextStreamer } from '@huggingface/transformers';
 // Os pesos vêm do Hugging Face (cache do navegador). O runtime WASM é servido pelo próprio site
 // (`public/ort/`, copiado por scripts/copy-ort.mjs) em vez do CDN de terceiros.
 //
-// ATENÇÃO — só no `npm run dev`: o Vite reescreve o `import()` dinâmico do ONNX Runtime
-// acrescentando `?import` e recusa isso para arquivos de `public/` ("Failed to fetch dynamically
-// imported module: /ort/…mjs?import"), então o modo LOCAL falha ao carregar e a sessão cai sozinha
-// para o servidor. No build/`vite preview`/produção o import fica intacto e funciona (verificado).
-// Para testar o modo local, use `npm run build && npm run preview`.
+// No dev, ortAssetsPlugin serve esses dois arquivos sem transformação, inclusive com ?import;
+// isso evita a recusa do Vite a imports JavaScript de public/. No build são assets estáticos.
 env.allowLocalModels = false;
 if (env.backends.onnx.wasm) env.backends.onnx.wasm.wasmPaths = '/ort/';
 

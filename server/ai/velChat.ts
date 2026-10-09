@@ -191,6 +191,10 @@ export async function handleVelChat(req: VercelRequest, res: VercelResponse) {
   if (!message) return res.status(400).json({ message: 'Mensagem vazia.' });
 
   const messages = buildVelChatMessages(message, toHistory(req.body?.history), req.body?.resume, cleanPrompt(req.body?.step, 40));
+  const mode = req.body?.mode;
+  const generation = req.body?.generation;
+  if (mode === 'conversation') messages.push({role:'system',content:'Responda somente à conversa. Não execute nem afirme edições no currículo. Retorne edits: []. Cards e sugestões continuam permitidos.'});
+  if (mode === 'generate') messages.push({role:'system',content:`Gere somente texto para ${generation?.target === 'summary' ? 'o resumo (op set, field summary)' : `a descrição da experiência de id ${JSON.stringify(String(generation?.id || ''))} (op experience_update, apenas changes.description)`}. Não altere dados pessoais, fatos ou outros campos. Use apenas os fatos já fornecidos.`});
   const ask = (responseFormat?: 'json_object') => generateTextWithAI({ messages, temperature: 0.4, topP: 0.95, maxTokens: 1500, responseFormat, thinking: 'disabled' }, 2);
 
   try {
@@ -203,7 +207,10 @@ export async function handleVelChat(req: VercelRequest, res: VercelResponse) {
       if (!/resposta vazia/i.test(String(error?.message))) throw error;
       raw = await ask();
     }
-    return res.status(200).json(inferVelOpen(parseVelChatReply(raw)));
+    const result = inferVelOpen(parseVelChatReply(raw));
+    if (mode === 'conversation') result.edits = [];
+    if (mode === 'generate') result.edits = result.edits.filter(e => generation?.target === 'summary' ? e.op === 'set' && e.field === 'summary' : generation?.target === 'description' && typeof generation.id === 'string' && e.op === 'experience_update' && e.id === generation.id && Object.keys(e.changes).every(k => k === 'description'));
+    return res.status(200).json(result);
   } catch (error: any) {
     logServerError('[vel-chat]', { message: getSafeErrorMessage(error) });
     return res.status(error?.message === 'RESOURCE_EXHAUSTED' ? 429 : 502).json({

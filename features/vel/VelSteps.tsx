@@ -20,6 +20,7 @@ import { buildWhatsappQrUrl, getResumeQrEntries } from '../../shared/qrContract'
 import { MAX_QR_TOTAL, QR_LINK_MAX_URL, QR_SITE_GLOBE_MARKUP, buildQrLinkUrl, getQrPlatform, searchQrPlatforms } from '../../shared/qrPlatforms';
 import { QR_GLYPHS } from '../../shared/qrPlatformGlyphs';
 import { noDashes } from '../../shared/velText';
+import { isAiSessionBlockedError } from '../../services/velAiSession';
 
 const MUTED = '#8a94a6';
 const WARN = '#b45309';
@@ -201,11 +202,11 @@ const Ico = ({ d, size = 22, sw = 1.5 }: { d: string | string[]; size?: number; 
   </svg>
 );
 
-function OptionCard({ icon, title, subtitle, onClick, right, bg = '#f7f8fa', ring = 'none', minH = 68 }: {
-  icon: React.ReactNode; title: string; subtitle: string; onClick: () => void; right?: React.ReactNode; bg?: string; ring?: string; minH?: number;
+export function OptionCard({ icon, title, subtitle, onClick, right, bg = '#f7f8fa', ring = 'none', minH = 68, disabled = false, ariaLabel }: {
+  icon: React.ReactNode; title: string; subtitle: string; onClick: () => void; right?: React.ReactNode; bg?: string; ring?: string; minH?: number; disabled?: boolean;ariaLabel?:string;
 }) {
   return (
-    <button onClick={onClick} className="vel-hover-soft vel-press-sm" style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: minH, border: 'none', background: bg, boxShadow: ring, borderRadius: 20, padding: '10px 14px 10px 12px', cursor: 'pointer', textAlign: 'left', transition: 'background .2s, box-shadow .2s' }}>
+    <button type="button" aria-label={ariaLabel} disabled={disabled} onClick={onClick} className="vel-hover-soft vel-press-sm" style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: minH, border: 'none', background: bg, boxShadow: ring, borderRadius: 20, padding: '10px 14px 10px 12px', cursor: disabled ? 'default' : 'pointer', textAlign: 'left', transition: 'background .2s, box-shadow .2s' }}>
       <span style={{ width: 44, height: 44, flex: 'none', borderRadius: 14, background: '#eaf2ff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{icon}</span>
       <span style={{ flex: 1, minWidth: 0, ...col(2) }}>
         <span style={{ fontSize: 14.5, fontWeight: 500, color: '#0f1729', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</span>
@@ -547,8 +548,8 @@ function ExperienceFields({ v, exp, onEnter, onPeriod }: { v: VelFlow; exp: Expe
         ? await enhanceText({ task: 'experience_description', text: exp.description, context })
         : await enhanceText({ task: 'generate_experience_description', text: '', context });
       v.updateExperience(exp.id, { description: noDashes(text).slice(0, CHAR_LIMITS.expDescription) });
-    } catch {
-      setFail('Não consegui escrever agora. Tente de novo em instantes.');
+    } catch (error) {
+      setFail(isAiSessionBlockedError(error) ? error.message : 'Não consegui escrever agora. Tente de novo em instantes.');
     } finally {
       setBusy(false);
     }
@@ -1169,7 +1170,7 @@ function PhoneField({ value, onChange, placeholder }: { value: string; onChange:
   );
 }
 
-function Toggle({ label, sub: hint, on, onChange, disabled = false }: { label: string; sub?: string; on: boolean; onChange: (on: boolean) => void; disabled?: boolean }) {
+export function Toggle({ label, sub: hint, on, onChange, disabled = false }: { label: string; sub?: string; on: boolean; onChange: (on: boolean) => void; disabled?: boolean }) {
   return (
     <button role="switch" aria-checked={on} disabled={disabled} onClick={() => onChange(!on)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, border: 'none', background: '#f7f8fa', borderRadius: 22, padding: '10px 8px 10px 18px', cursor: disabled ? 'default' : 'pointer', textAlign: 'left' }}>
       <span style={col(1)}>
@@ -1699,8 +1700,8 @@ function StepSummary({ v, meta }: { v: VelFlow; meta: StepMeta }) {
     setFail(null);
     try {
       setSummary(await improveSummary(v.resume));
-    } catch {
-      setFail('Não consegui melhorar agora. Tente de novo em instantes.');
+    } catch (error) {
+      setFail(isAiSessionBlockedError(error) ? error.message : 'Não consegui melhorar agora. Tente de novo em instantes.');
     } finally {
       setBusy(false);
     }

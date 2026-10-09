@@ -1,0 +1,76 @@
+{
+  "origin": "https://velcurriculo.com.br",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "templateEdits": 4,
+  "correct": 4,
+  "skillsPreserved": true,
+  "undoPassed": true,
+  "providerCalls": 0,
+  "modelRequests": 0,
+  "trials": [
+    {
+      "id": 1,
+      "source": "rule",
+      "targets": [
+        "style"
+      ],
+      "kinds": [
+        "edits"
+      ],
+      "changed": true,
+      "interpretationMs": 9,
+      "processingMs": 14.699951171875,
+      "error": false,
+      "visibleMs": 136.5
+    },
+    {
+      "id": 2,
+      "source": "rule",
+      "targets": [
+        "style"
+      ],
+      "kinds": [
+        "edits"
+      ],
+      "changed": true,
+      "interpretationMs": 1,
+      "processingMs": 4.5,
+      "error": false,
+      "visibleMs": 124.39990234375
+    },
+    {
+      "id": 3,
+      "source": "rule",
+      "targets": [
+        "style"
+      ],
+      "kinds": [
+        "edits"
+      ],
+      "changed": true,
+      "interpretationMs": 3.7000000029802322,
+      "processingMs": 9.099853515625,
+      "error": false,
+      "visibleMs": 130.300048828125
+    },
+    {
+      "id": 4,
+      "source": "rule",
+      "targets": [
+        "style"
+      ],
+      "kinds": [
+        "edits"
+      ],
+      "changed": true,
+      "interpretationMs": 0.8000000007450581,
+      "processingMs": 4.39990234375,
+      "error": false,
+      "visibleMs": 125.699951171875
+    }
+  ],
+  "errors": []
+}

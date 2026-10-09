@@ -1,0 +1,69 @@
+{
+  "verifiedAt": "2026-10-09T18:05:47.939Z",
+  "deployment": "dpl_FPmPrwKwZx48LpscLrV4oV8HX8fD",
+  "origin": "https://velcurriculo.com.br",
+  "rulesOnly": true,
+  "phraseChecks": 35,
+  "unitChecks": [
+    "atomic 20-course removal",
+    "specific and duplicate references",
+    "coordinated scopes",
+    "negation and exceptions",
+    "no-op",
+    "unrelated fields and IDs",
+    "three-way undo preserving manual changes",
+    "flow indices and stages",
+    "honest confirmation"
+  ],
+  "regressions": {
+    "intentEngine": 24,
+    "chat": 33,
+    "voice": 37,
+    "api": true,
+    "aiSession": true,
+    "typecheck": true,
+    "build": true,
+    "realWasmBrowser": true
+  },
+  "viewports": [
+    {
+      "origin": "https://velcurriculo.com.br",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "bulkSections": 5,
+      "initialCourses": 20,
+      "allItemsRemoved": true,
+      "unrelatedDataPreserved": true,
+      "singleTargetPassed": true,
+      "negationPassed": true,
+      "multipleSectionsPassed": true,
+      "undoPassed": true,
+      "emptyListPassed": true,
+      "providerCalls": 0,
+      "modelRequests": 0,
+      "errors": []
+    },
+    {
+      "origin": "https://velcurriculo.com.br",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "bulkSections": 5,
+      "initialCourses": 20,
+      "allItemsRemoved": true,
+      "unrelatedDataPreserved": true,
+      "singleTargetPassed": true,
+      "negationPassed": true,
+      "multipleSectionsPassed": true,
+      "undoPassed": true,
+      "emptyListPassed": true,
+      "providerCalls": 0,
+      "modelRequests": 0,
+      "errors": []
+    }
+  ],
+  "physicalAndroid": false
+}

@@ -1,6 +1,7 @@
 import type { ResumeData } from '../types.js';
 import { type VelEdit, type VelOpen, type VelOpenStep } from './velChatEdits.js';
 import { buildWhatsappQrUrl } from './qrContract.js';
+import { interpretVelSegment, splitVelMessage, velColors } from '../packages/intent-engine/src/vel.js';
 
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[.!?…]+$/g, '').replace(/\s+/g, ' ').trim();
 
@@ -12,10 +13,7 @@ export type VelChatIntent =
   | { kind: 'next' }
   | { kind: 'undo' };
 
-const COLORS: Record<string, string> = {
-  azul: '#0078e8', 'azul escuro': '#002e9e', verde: '#065f46', 'verde claro': '#22c55e',
-  roxo: '#7c3aed', rosa: '#db2777', cinza: '#374151', vermelho: '#dc2626', laranja: '#f97316', preto: '#0f1729',
-};
+const COLORS = velColors;
 
 const TOPICS: Array<[RegExp, VelOpenStep, string]> = [
   [/^(?:meu )?nome(?: completo)?(?: e)?$/, 'name', 'Preencher nome'],
@@ -82,6 +80,9 @@ export function resolveVelChatIntent(raw: string, resume: ResumeData, suggestion
   }
   if (/^(?:sugira|sugerir|que) habilidades(?: combinam)?$/.test(command)) return null;
 
+  const local = interpretVelSegment(raw, resume);
+  if (local.kind === 'edit' && splitVelMessage(raw).length === 1) return { kind: 'edits', edits: local.operations };
+
   const target = command.replace(/^(?:abrir|abra|enviar|preencher|preencha|editar|edite|mudar|mude|trocar|troque|alterar|altere|atualizar|atualize|adicionar|adicione|incluir|inclua|colocar|coloque|escolher|escolha|revisar|revise)(?: um| uma)?(?: nova| novo)? /, '');
   const topic = TOPICS.find(([re]) => re.test(target));
   if (!topic || (target === command && !suggestion && !/^(?:meu nome|meu cargo|minha idade|meu endereco)/.test(command))) return null;
@@ -109,6 +110,13 @@ export function normalizeVelSuggestions(raw: unknown, resume: ResumeData): strin
 
 export function velReplyAfterExecution(reply: string, request: string, edits: VelEdit[], changed: string[], open: VelOpen | null): string {
   if (changed.length) {
+    if (edits.length && edits.every(edit => edit.op === 'collection_clear')) {
+      const labels = { experiences:'todas as experiências',education:'todas as formações',courses:'todos os cursos',languages:'todos os idiomas',skills:'todas as habilidades' };
+      const changedLabels = { experiences:'experiência',education:'formação',courses:'cursos',languages:'idiomas',skills:'habilidades' };
+      const removed = [...new Set(edits.filter(edit => changed.includes(changedLabels[edit.collection])).map(edit => labels[edit.collection]))];
+      const items = removed.length > 1 ? `${removed.slice(0,-1).join(', ')} e ${removed.at(-1)}` : removed[0];
+      if (items) return `Removi ${items} do seu currículo.`;
+    }
     const articles: Record<string, string> = { nome: 'o', cargo: 'o', 'e-mail': 'o', telefone: 'o', WhatsApp: 'o', endereço: 'o', idade: 'a', 'estado civil': 'o', CNH: 'a', LinkedIn: 'o', resumo: 'o', visual: 'o', habilidades: 'as', idiomas: 'os', cursos: 'os', experiência: 'a', formação: 'a', foto: 'a', 'QR Codes': 'os' };
     const labels = changed.map(label => `${articles[label] || 'o'} ${label}`);
     const items = labels.length > 1 ? `${labels.slice(0, -1).join(', ')} e ${labels[labels.length - 1]}` : labels[0];

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { getSupabaseServerClient } from './serverClient.js';
+import { COMMERCIAL_NOTICE_VERSION, type CommercialResumeOrigin } from '../../shared/commercialResume.js';
 
 /**
  * "Continuar pelo site": o bot do WhatsApp grava o curriculo em `wa_links_site` e manda ao
@@ -60,7 +61,7 @@ export function situacaoDoPagamento(status: string): SituacaoWhatsapp {
   return 'aberto';
 }
 
-export async function curriculoDoWhatsapp(codigo: unknown): Promise<{ resume: Record<string, unknown>; etapas: EtapasDoWhatsapp; situacao: SituacaoWhatsapp } | null> {
+export async function curriculoDoWhatsapp(codigo: unknown): Promise<{ resume: Record<string, unknown>; etapas: EtapasDoWhatsapp; situacao: SituacaoWhatsapp; commercial?: CommercialResumeOrigin } | null> {
   if (!codigoValido(codigo)) return null;
   const db = getSupabaseServerClient();
   const tokenHash = hashDoCodigo(codigo);
@@ -100,5 +101,7 @@ export async function curriculoDoWhatsapp(codigo: unknown): Promise<{ resume: Re
       };
     }
   }
-  return { resume: data.resume as Record<string, unknown>, etapas: (data.etapas ?? {}) as EtapasDoWhatsapp, situacao: 'aberto' };
+  const commercial=!data.conversation_id&&data.etapas?.origem==='comercial'&&data.etapas?.noticeVersion===COMMERCIAL_NOTICE_VERSION
+    ? {id:tokenHash,noticeVersion:COMMERCIAL_NOTICE_VERSION}:undefined;
+  return { resume: data.resume as Record<string, unknown>, etapas: (data.etapas ?? {}) as EtapasDoWhatsapp, situacao: 'aberto',...(commercial?{commercial}:{}) };
 }

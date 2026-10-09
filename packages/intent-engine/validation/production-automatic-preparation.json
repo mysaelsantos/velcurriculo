@@ -1,0 +1,119 @@
+{
+  "origin": "https://velcurriculo.com.br",
+  "reports": [
+    {
+      "scenario": "automatic",
+      "coldPreparationDownloadHeld": true,
+      "cold": {
+        "state": "ready",
+        "started": 1791571039466,
+        "trigger": "automatic",
+        "startAfterPageMs": 2325.699999999255,
+        "loadedBytes": 34966634,
+        "totalBytes": 34966634,
+        "firstRequestMs": 1809.39990234375,
+        "firstByteMs": 4387.39990234375,
+        "downloadMs": 11434.60009765625,
+        "readyMs": 19797.599853515625,
+        "cached": false
+      },
+      "warm": {
+        "state": "ready",
+        "started": 1791571061618.4,
+        "trigger": "automatic",
+        "startAfterPageMs": 1228.699999999255,
+        "loadedBytes": 34966634,
+        "totalBytes": 34966634,
+        "firstByteMs": 973.10009765625,
+        "downloadMs": 112,
+        "readyMs": 3892,
+        "cached": true
+      },
+      "paint": 1540,
+      "modelDownloads": 1,
+      "rulesDuringDownload": true,
+      "semanticDuringPreparation": true,
+      "apiCalls": 0,
+      "errors": []
+    },
+    {
+      "scenario": "data-saver",
+      "automaticRequests": 0,
+      "manualAllowed": true
+    },
+    {
+      "scenario": "failure",
+      "automaticAttempts": 1,
+      "manualRetryReady": true
+    },
+    {
+      "scenario": "normal-url",
+      "freshBrowser": true,
+      "noClick": true,
+      "noDiagnosticParameter": true,
+      "ready": true,
+      "readyAfterPageMs": 21012.5,
+      "paint": [
+        {
+          "name": "first-paint",
+          "startTime": 324
+        },
+        {
+          "name": "first-contentful-paint",
+          "startTime": 556
+        }
+      ],
+      "assets": [
+        {
+          "path": "/models/vel-intent/manifest.json",
+          "startAfterPageMs": 1308.300048828125
+        },
+        {
+          "path": "/models/vel-intent/ptbr-minilm-32768-weights-94478d9af907/bank.json",
+          "startAfterPageMs": 1337.300048828125
+        },
+        {
+          "path": "/models/vel-intent/ptbr-minilm-32768-weights-94478d9af907/tokenizer.json",
+          "startAfterPageMs": 1967.300048828125
+        },
+        {
+          "path": "/models/vel-intent/ptbr-minilm-32768-weights-94478d9af907/tokenizer_config.json",
+          "startAfterPageMs": 1968.300048828125
+        },
+        {
+          "path": "/models/vel-intent/ptbr-minilm-32768-weights-94478d9af907/config.json",
+          "startAfterPageMs": 1968.300048828125
+        },
+        {
+          "path": "/models/vel-intent/ptbr-minilm-32768-weights-94478d9af907/onnx/model_quantized.onnx",
+          "startAfterPageMs": 2038.300048828125
+        },
+        {
+          "path": "/ort/ort-wasm-simd-threaded.jsep.mjs",
+          "startAfterPageMs": 17805.300048828125
+        },
+        {
+          "path": "/ort/ort-wasm-simd-threaded.jsep.wasm",
+          "startAfterPageMs": 17848.300048828125
+        }
+      ]
+    }
+  ],
+  "physicalAndroid": false,
+  "deployment": "dpl_9ibhRKu89M5UeSTTRyp6ZM2sU1WA",
+  "verifiedAt": "2026-10-09T18:38:31.407Z",
+  "regressions": {
+    "scheduler": true,
+    "typecheck": true,
+    "build": true,
+    "chatBrowser": [
+      390,
+      1440
+    ],
+    "diagnosticsBrowser": [
+      390,
+      1440
+    ],
+    "externalProvidersMocked": true
+  }
+}

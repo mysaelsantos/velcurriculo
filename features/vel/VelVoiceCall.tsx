@@ -1,0 +1,70 @@
+import React, { useLayoutEffect } from 'react';
+import { useVoiceConversation } from '../../hooks/useVoiceConversation';
+import { MicIcon, Spinner } from './VoiceInput';
+import VelVoiceBackdrop from './VelVoiceBackdrop';
+
+type Props = {
+  value: string;
+  onSend(): void;
+  onUtterance(text: string): Promise<boolean | void>;
+  busy: boolean;
+  dictationActive: boolean;
+  enabled: boolean;
+  contextKey: number;
+  expanded: boolean;
+  levelRef: { current: number };
+  onActiveChange(active: boolean): void;
+};
+
+const CallIcon = () => <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+  <path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4" />
+</svg>;
+const SendIcon = () => <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+  <path d="M12 19V5M5 12l7-7 7 7" />
+</svg>;
+
+/** Um botão que muda de enviar para chamada, e controles próprios para a sessão contínua. */
+export default function VelVoiceCall({ value, onSend, onUtterance, busy, dictationActive, enabled, contextKey, expanded, levelRef, onActiveChange }: Props) {
+  const voice = useVoiceConversation({ busy, enabled, contextKey, onUtterance });
+  const active = voice.state === 'preparing' || voice.state === 'listening';
+  const hasText = !!value.trim();
+  const preparing = voice.state === 'preparing';
+  useLayoutEffect(() => { onActiveChange(active); }, [active, onActiveChange]);
+  useLayoutEffect(() => () => { onActiveChange(false); }, [onActiveChange]);
+  useLayoutEffect(() => { levelRef.current = voice.state === 'listening' && !voice.muted ? voice.level : 0; }, [voice.state, voice.level, voice.muted, levelRef]);
+  useLayoutEffect(() => () => { levelRef.current = 0; }, [levelRef]);
+
+  const startCall = () => {
+    if (dictationActive || hasText || !enabled) return;
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    voice.toggle();
+  };
+  return <div className="vel-voice-call" data-active={active} data-expanded={expanded}>
+    <div className="vel-call-launch" aria-hidden={active || expanded || undefined} {...(active || expanded ? { inert: '' } : {})}>
+      <button type="button" aria-label={hasText ? 'Enviar' : 'Iniciar conversa por voz'} title={hasText ? 'Enviar mensagem' : 'Iniciar conversa por voz'}
+        disabled={hasText ? busy : !voice.supported || !enabled || dictationActive}
+        onPointerDown={event => event.preventDefault()} onClick={hasText ? onSend : startCall}
+        className="vel-call-action vel-press" data-send={hasText}>
+        <span className="vel-call-action-icons" aria-hidden="true">
+          <span className="vel-voice-icon" data-active={!hasText}><CallIcon /></span>
+          <span className="vel-voice-icon" data-active={hasText}><SendIcon /></span>
+        </span>
+      </button>
+    </div>
+    <div className="vel-call-controls" aria-hidden={!active || undefined} {...(!active ? { inert: '' } : {})}>
+      <div className="vel-call-light"><VelVoiceBackdrop levelRef={levelRef} active={active} processing={active && busy} call /></div>
+      <button type="button" className="vel-call-control vel-press" aria-label={voice.muted ? 'Ativar microfone da chamada' : 'Silenciar microfone da chamada'}
+        aria-pressed={voice.muted} title={voice.muted ? 'Ativar microfone' : 'Silenciar microfone'} onClick={voice.toggleMuted} disabled={preparing}>
+        <span className="vel-call-action-icons" aria-hidden="true">
+          <span className="vel-voice-icon" data-active={preparing}><Spinner color="#0056d6" active={preparing} /></span>
+          <span className="vel-voice-icon" data-active={!preparing}><MicIcon /></span>
+          <svg className="vel-call-mute-slash" data-active={voice.muted} width="24" height="24" viewBox="0 0 24 24"><path d="M3 3l18 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+        </span>
+      </button>
+      <button type="button" className="vel-call-control vel-call-end vel-press" aria-label="Encerrar conversa por voz" title="Encerrar conversa por voz" onClick={voice.stop}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+      </button>
+    </div>
+    <span className="vel-call-status-sr" role="status" aria-live="polite">{voice.notice ?? voice.status}</span>
+  </div>;
+}

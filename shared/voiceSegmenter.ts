@@ -54,6 +54,7 @@ export class Segmenter {
   private voicedSamples = 0;
   private noiseFloor = 0.004;
   private lastRms = 0;
+  private continuation = false;
 
   constructor(options: Partial<SegmenterOptions> = {}) {
     this.o = { ...DEFAULT_SEGMENTER, ...options };
@@ -61,6 +62,12 @@ export class Segmenter {
 
   get speaking() {
     return this.active;
+  }
+
+  /** Descarta a fala em andamento ao silenciar, sem misturar trechos antes/depois da pausa. */
+  reset() {
+    this.chunks = []; this.buffered = 0; this.active = false;
+    this.voicedSamples = 0; this.lastRms = 0; this.continuation = false;
   }
 
   get level() {
@@ -160,10 +167,14 @@ export class Segmenter {
     const audio = this.concat();
     this.chunks = [];
     this.buffered = 0;
-    this.active = false;
+    // Após um corte técnico, segue dentro da mesma fala até a pausa, inclusive quando
+    // o limite coincide exatamente com a última palavra.
+    this.active = reason === 'limite';
     this.voicedSamples = 0;
 
-    if (speechMs < this.o.minSpeechMs) return [{ type: 'discarded', speechMs }];
+    const continued = this.continuation;
+    this.continuation = reason === 'limite';
+    if (speechMs === 0 || (!continued && speechMs < this.o.minSpeechMs)) return [{ type: 'discarded', speechMs }];
     const trimmed = this.trim(audio);
     return [{ type: 'phrase', audio: trimmed?.audio ?? audio, speechMs, reason }];
   }

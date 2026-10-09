@@ -1,0 +1,208 @@
+/** Vite; captura/transcrições simuladas. Integra fila, ações reais, animações e botão de parar. */
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright');
+const origin = process.env.VOICE_TEST_ORIGIN ?? 'http://127.0.0.1:3007';
+const output = new URL('../../artifacts/voice-conversation/', import.meta.url);
+await mkdir(output, { recursive: true });
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
+try {
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+    const page = await browser.newPage({ viewport });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route('**/*', route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      if (url.pathname.startsWith('/api/')) return route.fulfill({ contentType: 'application/json', body: '{}' });
+      return route.continue();
+    });
+    await page.addInitScript(() => {
+      localStorage.setItem('vel:draft:v1', JSON.stringify({ t: Date.now(), resume: {
+        personalInfo: { name: 'Ana Silva', jobTitle: 'Recepcionista', email: '', phone: '', address: '', age: '30', maritalStatus: '', cnh: '', linkedin: '', profilePicture: '' },
+        summary: 'Atendimento ao público.', experiences: [], education: [], courses: [], languages: [], skills: [], style: { template: 'template-modern', color: '#0078e8', showQRCode: false },
+      }, flow: { phase: 2, view: 'chat', step: 'contact', open: true, list: false, edit: false, dir: 1, done: ['name', 'role', 'bin', 'age'], msgs: [], bin: 'no', period: { start: { m: 1, y: 2022 }, end: { m: 10, y: 2026 }, current: true }, expIdx: 0, eduIdx: 0, rateShown: false } }));
+    });
+    await page.goto(origin + '/?ui=vel', { waitUntil: 'networkidle' });
+    const start = page.getByRole('button', { name: 'Começar', exact: true });
+    if (await start.isVisible()) await start.click();
+    const resume = page.getByRole('button', { name: 'Continuar editando', exact: true });
+    if (await resume.isVisible()) await resume.click();
+    await page.getByRole('button', { name: /^Conversa/ }).click();
+    const composer = page.locator('.vel-composer-glass');
+    if (await composer.getAttribute('data-collapsed') === 'false') await composer.locator(':scope > div').first().click();
+    await page.waitForFunction(() => document.querySelector('.vel-composer-glass')?.getAttribute('data-collapsed') === 'true');
+    await page.waitForTimeout(650);
+    await page.evaluate(async () => {
+      // Usa a mesma instância que o app carregou, inclusive com o timestamp de HMR do Vite.
+      const loaded = performance.getEntriesByType('resource').filter(entry => new URL(entry.name).pathname === '/services/voice/dictationSession.ts').at(-1)?.name;
+      const { DictationSession } = await import(loaded ?? '/services/voice/dictationSession.ts');
+      DictationSession.prototype.start = async function () {
+        if (this.options.callbacks.onUtterance) {
+          window.voiceCallbacks = this.options.callbacks;
+          window.voiceStarts = (window.voiceStarts ?? 0) + 1;
+        } else window.dictationCallbacks = this.options.callbacks;
+        this.options.callbacks.onState('listening');
+      };
+      DictationSession.prototype.stop = async function () { this.options.callbacks.onState('idle'); };
+      const original = DictationSession.prototype.cancel;
+      DictationSession.prototype.cancel = function () { if (this.options.callbacks.onUtterance) window.voiceStops = (window.voiceStops ?? 0) + 1; original.call(this); };
+    });
+    const field = page.getByRole('textbox', { name: 'Mensagem para a Vel' });
+    await page.getByRole('button', { name: 'Ditar mensagem', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Iniciar conversa por voz' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Enviar', exact: true }).count(), 0);
+    await page.screenshot({ path: new URL(`dual-mode-${viewport.width}.png`, output).pathname.replace(/^\/(\w:)/, '$1') });
+    // O microfone dita no campo; a frase ainda não altera o currículo.
+    await page.getByRole('button', { name: 'Ditar mensagem', exact: true }).click();
+    await page.waitForFunction(() => window.dictationCallbacks);
+    await page.evaluate(() => window.dictationCallbacks.onText({ phrases: ['Meu nome é Beatriz Souza'], tentative: '', pending: 0 }));
+    await page.waitForFunction(() => document.querySelector('.vel-message-input').value === 'Meu nome é Beatriz Souza');
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.name), 'Ana Silva', 'ditado enviou automaticamente');
+    await page.getByRole('button', { name: 'Parar ditado', exact: true }).click();
+    await page.getByRole('button', { name: 'Enviar', exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Iniciar conversa por voz' }).count(), 0, 'texto manteve botão de chamada');
+    await page.screenshot({ path: new URL(`dual-mode-send-${viewport.width}.png`, output).pathname.replace(/^\/(\w:)/, '$1') });
+    await page.getByRole('button', { name: 'Enviar', exact: true }).click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.name === 'Beatriz Souza');
+    await page.getByRole('button', { name: 'Iniciar conversa por voz' }).waitFor();
+    await field.fill('   ');
+    await page.getByRole('button', { name: 'Iniciar conversa por voz' }).waitFor();
+    await field.fill('');
+    await page.getByRole('button', { name: 'Iniciar conversa por voz' }).click();
+    const stop = page.getByRole('button', { name: 'Encerrar conversa por voz' });
+    await stop.waitFor();
+    await page.waitForFunction(() => window.voiceCallbacks && document.querySelector('.vel-voice-call [role="status"]')?.textContent.includes('Ouvindo'));
+    assert.equal(await page.getByRole('textbox', { name: 'Mensagem para a Vel' }).count(), 0, 'chamada manteve barra acessível');
+    assert.equal(await composer.getAttribute('data-call-active'), 'true');
+    await page.waitForTimeout(500);
+    const hiddenBar = await composer.evaluate(el => ({ y: new DOMMatrixReadOnly(getComputedStyle(el).transform).m42, opacity: getComputedStyle(el).opacity }));
+    assert.ok(hiddenBar.y > 0 && Number(hiddenBar.opacity) === 0, 'barra não desceu ao entrar em chamada');
+    await page.getByRole('button', { name: 'Silenciar microfone da chamada' }).click();
+    assert.equal(await page.getByRole('button', { name: 'Ativar microfone da chamada' }).getAttribute('aria-pressed'), 'true');
+    await page.getByRole('button', { name: 'Ativar microfone da chamada' }).click();
+    await page.waitForTimeout(110); // O medidor atualiza no máximo uma vez a cada 90 ms.
+    await page.evaluate(() => {
+      window.voiceCallbacks.onLevel(0.1);
+      window.voiceCallbacks.onText({ phrases: [], tentative: 'Meu nome é Beatriz', pending: 0 });
+    });
+    assert.equal(await page.locator('.vel-voice-conversation-status, .vel-voice-conversation-transcript').count(), 0, 'exibiu badge de status');
+    await page.evaluate(() => window.voiceCallbacks.onNotice('A transcrição por voz não está disponível agora.'));
+    await page.waitForFunction(() => document.querySelector('.vel-voice-call [role="status"]')?.textContent.includes('não está disponível'));
+    assert.equal(await page.getByRole('alert').count(), 0, 'exibiu balão de erro');
+    await page.waitForTimeout(700); // O brilho acompanha o envelope de ataque do áudio.
+    await page.waitForFunction(() => {
+      const beam = document.querySelector('.vel-call-light [data-voice-beam]');
+      return Number(beam?.style.getPropertyValue(`--vb-level-${beam.getAttribute('data-voice-beam')}`)) > 0.45;
+    });
+    await page.screenshot({ path: new URL(`conversation-${viewport.width}.png`, output).pathname.replace(/^\/(\w:)/, '$1') });
+    await page.evaluate(() => {
+      window.voiceCallbacks.onUtterance('Meu nome é Carla Oliveira');
+      window.voiceCallbacks.onUtterance('Meu cargo é Gerente de vendas');
+      window.voiceCallbacks.onText({ phrases: [], tentative: '', pending: 0 });
+    });
+    await page.waitForFunction(() => {
+      const draft = JSON.parse(localStorage.getItem('vel:draft:v1'));
+      return draft.resume.personalInfo.name === 'Carla Oliveira' && draft.resume.personalInfo.jobTitle === 'Gerente de vendas';
+    });
+    assert.equal(await page.locator('.vel-message-input').inputValue(), '', 'voz escreveu na barra recolhida');
+    assert.equal(await page.evaluate(() => window.voiceStarts), 1, 'reiniciou a captura entre falas');
+    // Uma ação abre um card; o controle continua visível fora da barra recolhida.
+    await page.evaluate(() => window.voiceCallbacks.onUtterance('Editar resumo'));
+    await page.waitForFunction(() => document.querySelector('.vel-composer-glass')?.getAttribute('data-collapsed') === 'false');
+    assert.equal(await page.getByRole('button', { name: 'Ditar o resumo' }).count(), 0, 'permitiu um segundo microfone simultâneo');
+    await page.waitForTimeout(650); // Aguarda a transição do painel para conferir posição final.
+    const micBounds = await stop.boundingBox(), panelBounds = await composer.boundingBox();
+    assert.ok(micBounds.y + micBounds.height <= panelBounds.y, 'controle de encerrar ficou coberto pelo card');
+    await page.screenshot({ path: new URL(`conversation-card-${viewport.width}.png`, output).pathname.replace(/^\/(\w:)/, '$1') });
+    await stop.click();
+    await page.getByRole('button', { name: 'Ditar o resumo' }).waitFor();
+    await page.evaluate(() => window.voiceCallbacks.onUtterance('Meu nome é Não executar'));
+    await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.name), 'Carla Oliveira');
+    assert.equal(await page.evaluate(() => window.voiceStops), 1);
+    await composer.locator(':scope > div').first().click();
+    await field.waitFor();
+    await page.getByRole('button', { name: 'Ditar mensagem', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Iniciar conversa por voz' }).waitFor();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByRole('button', { name: 'Iniciar conversa por voz' }).click();
+    await stop.waitFor();
+    const reduced = await composer.evaluate(el => getComputedStyle(el).transitionDuration);
+    assert.ok(reduced.split(',').every(duration => parseFloat(duration) <= 0.001), 'movimento reduzido não foi respeitado');
+    await stop.click();
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+  const page = await browser.newPage();
+  await page.route('**/__voice_queue_qa', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
+  await page.goto(origin + '/__voice_queue_qa');
+  await page.evaluate(async () => {
+    const runtime = (await import('/@react-refresh')).default;
+    runtime.injectIntoGlobalHook(window);
+    window.$RefreshReg$ = () => {};
+    window.$RefreshSig$ = () => type => type;
+    window.__vite_plugin_react_preamble_installed__ = true;
+    const fixture = await import('/scripts/voice-conversation-hook-fixture.mjs'); fixture.mountConversationFixture();
+  });
+  const start = page.getByRole('button', { name: 'Iniciar conversa por voz' });
+  const stop = page.getByRole('button', { name: 'Encerrar conversa por voz' });
+  const waitListening = () => page.waitForFunction(() => document.querySelector('[role="status"]')?.textContent.includes('Ouvindo'));
+  await start.click(); await waitListening();
+  await page.evaluate(() => {
+    window.delayVoiceAction = true;
+    window.voiceCallbacks.onUtterance('Primeira');
+    window.voiceCallbacks.onUtterance('Segunda');
+  });
+  await page.waitForFunction(() => window.releaseVoiceAction);
+  assert.deepEqual(await page.evaluate(() => window.sentVoiceTurns), ['Primeira']);
+  await page.evaluate(() => { window.setVoiceBusy(true); window.releaseVoiceAction(); });
+  await page.waitForTimeout(100);
+  assert.deepEqual(await page.evaluate(() => window.sentVoiceTurns), ['Primeira'], 'não esperou resposta agendada');
+  await page.evaluate(() => window.setVoiceBusy(false));
+  await page.waitForFunction(() => window.sentVoiceTurns.length === 2);
+  // Retentativa só depois do handler voltar a aceitar, sem loop de efeitos.
+  await page.evaluate(() => { window.rejectVoiceOnce = true; window.voiceCallbacks.onUtterance('Terceira'); });
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => window.sentVoiceTurns.length), 2);
+  await page.evaluate(() => window.setVoiceBusy(false));
+  await page.waitForFunction(() => window.sentVoiceTurns.length === 3);
+  // Stop descarta a fila; reiniciar enquanto a ação aceita termina conserva a nova sessão.
+  await page.evaluate(() => {
+    window.delayVoiceAction = true; window.releaseVoiceAction = null;
+    window.voiceCallbacks.onUtterance('Quarta'); window.voiceCallbacks.onUtterance('Descartar');
+    window.oldVoiceCallbacks = window.voiceCallbacks;
+  });
+  await page.waitForFunction(() => window.releaseVoiceAction);
+  await stop.click(); await start.click(); await waitListening();
+  await page.evaluate(() => {
+    window.oldVoiceCallbacks.onUtterance('Ignorar sessão antiga');
+    window.voiceCallbacks.onUtterance('Quinta'); window.releaseVoiceAction();
+  });
+  await page.waitForFunction(() => window.sentVoiceTurns.length === 5);
+  assert.deepEqual(await page.evaluate(() => window.sentVoiceTurns), ['Primeira', 'Segunda', 'Terceira', 'Quarta', 'Quinta']);
+  // Troca de currículo encerra sessão e descarta pedidos do currículo anterior.
+  await page.evaluate(() => { window.setVoiceBusy(true); window.voiceCallbacks.onUtterance('Currículo anterior'); window.resetVoiceContext(); });
+  await start.waitFor();
+  await page.evaluate(() => window.setVoiceBusy(false)); await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => window.sentVoiceTurns.length), 5);
+  // Parar enquanto prepara invalida inclusive o callback tardio de início da captura.
+  await page.evaluate(() => { window.delayVoiceStart = true; });
+  await start.click(); await stop.waitFor();
+  await page.waitForFunction(() => window.releaseVoiceStart);
+  await stop.click();
+  await page.evaluate(() => { window.releaseVoiceStart(); window.voiceCallbacks.onUtterance('Preparação antiga'); window.delayVoiceStart = false; });
+  await start.waitFor();
+  assert.equal(await page.evaluate(() => window.sentVoiceTurns.length), 5);
+  await start.click(); await waitListening();
+  await page.evaluate(() => {
+    window.setVoiceBusy(true);
+    for (let i = 0; i < 13; i++) window.voiceCallbacks.onUtterance('Fila cheia ' + i);
+  });
+  await start.waitFor();
+  assert.equal(await page.getByRole('alert').count(), 0, 'sobrecarga exibiu balão');
+  await page.evaluate(() => window.unmountVoiceFixture());
+  await page.close();
+  console.log('PASS conversa no navegador: mobile/desktop, ações reais, animações, fila serial, espera da resposta, retentativa, stop/restart, contexto, preparação e sobrecarga.');
+} finally { await browser.close(); }

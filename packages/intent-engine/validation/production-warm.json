@@ -1,0 +1,73 @@
+{
+  "origin": "https://velcurriculo.com.br",
+  "model": "ptbr-minilm-32768-weights-94478d9af907",
+  "loading": {
+    "state": "ready",
+    "started": 1791563771482.8,
+    "loadedBytes": 34966634,
+    "totalBytes": 34966634,
+    "firstRequestMs": 1757.39990234375,
+    "firstByteMs": 1873.10009765625,
+    "downloadMs": 7783.099853515625,
+    "readyMs": 12722.800048828125,
+    "cached": false
+  },
+  "trials": [
+    {
+      "id": 1,
+      "source": "semantic",
+      "targets": [
+        "name"
+      ],
+      "kinds": [
+        "edit"
+      ],
+      "changed": true,
+      "inferenceMs": 122.40000000223517,
+      "interpretationMs": 133,
+      "processingMs": 145.7998046875,
+      "error": false,
+      "visibleMs": 272.7998046875,
+      "rating": "correct"
+    },
+    {
+      "id": 2,
+      "source": "semantic",
+      "targets": [
+        "name"
+      ],
+      "kinds": [
+        "edit"
+      ],
+      "changed": true,
+      "inferenceMs": 95.60000000149012,
+      "interpretationMs": 101.39999999850988,
+      "processingMs": 102.699951171875,
+      "error": false,
+      "visibleMs": 224.699951171875,
+      "rating": "correct"
+    },
+    {
+      "id": 3,
+      "source": "semantic",
+      "targets": [
+        "name"
+      ],
+      "kinds": [
+        "edit"
+      ],
+      "changed": true,
+      "inferenceMs": 84.80000000074506,
+      "interpretationMs": 90.5,
+      "processingMs": 91.699951171875,
+      "error": false,
+      "visibleMs": 221.699951171875,
+      "rating": "correct"
+    }
+  ],
+  "cases": 3,
+  "correct": 3,
+  "physicalAndroid": false,
+  "providerCalls": 0,
+  "errors": []
+}
