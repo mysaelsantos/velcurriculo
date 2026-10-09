@@ -9,6 +9,8 @@ export const SECURITY_MIGRATIONS=[
  '202610080009_verified_admin_identity.sql','202610080010_portal_job_actions.sql','202610080011_retire_erp_browser_access.sql',
  '202610080012_remove_inherited_browser_writes.sql',
  '202610090001_internal_trigger_permissions.sql',
+ '202610090002_private_admin_helper.sql',
+ '202610090003_pg_net_private_registration.sql',
 ] as const;
 export type SecurityMigration={version:string;checksum:string;sql:string};
 export function readSecurityMigrations(directory=path.join('supabase','migrations')):SecurityMigration[] {

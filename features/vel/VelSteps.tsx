@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ClipboardCheck, UserRoundPlus } from 'lucide-react';
 import QRCode from 'qrcode';
 import VoiceInput from './VoiceInput';
-import type { Experience } from '../../types';
+import type { Education, Experience } from '../../types';
 import type { VelFlow } from './useVelFlow';
 import { improveSummary } from './useVelFlow';
 import {
@@ -386,8 +387,8 @@ function StepRole({ v, meta }: { v: VelFlow; meta: StepMeta }) {
 function StepBin({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   const advance = useAutoAdvance();
   const opts = [
-    { key: 'yes' as const, title: 'Já trabalhei', sub: 'Vou contar minhas experiências', d: 'M2.5 5.5h11v7h-11zM6 5.5V4h4v1.5' },
-    { key: 'no' as const, title: 'Primeiro emprego', sub: 'Destaco estudos e habilidades', d: 'M8 2.5l1.4 4.1 4.1 1.4-4.1 1.4L8 13.5l-1.4-4.1L2.5 8l4.1-1.4z' },
+    { key: 'yes' as const, title: 'Já trabalhei', sub: 'Vou contar minhas experiências', icon: ClipboardCheck },
+    { key: 'no' as const, title: 'Primeiro emprego', sub: 'Destaco estudos e habilidades', icon: UserRoundPlus },
   ];
   return (
     <div style={col(14)}>
@@ -397,7 +398,7 @@ function StepBin({ v, meta }: { v: VelFlow; meta: StepMeta }) {
           const on = v.flow.bin === o.key;
           return (
             <button key={o.key} className="vel-press" onClick={() => { v.setBin(o.key); advance.schedule(() => v.commit('bin')); }} style={{ border: 'none', background: on ? '#f5f9ff' : '#f7f8fa', boxShadow: on ? `0 0 0 2px ${BLUE}` : 'none', borderRadius: 22, padding: '18px 14px', cursor: 'pointer', textAlign: 'left', ...col(14), minHeight: 136, transition: 'background .2s, box-shadow .2s' }}>
-              <span style={{ width: 36, height: 36, borderRadius: '50%', background: on ? '#dbeafe' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ico d={o.d} size={16} sw={1.8} /></span>
+              <span style={{ width: 36, height: 36, borderRadius: '50%', background: on ? '#dbeafe' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><o.icon size={20} strokeWidth={1.8} color={BLUE} aria-hidden="true" /></span>
               <span style={col(2)}>
                 <span style={{ fontSize: 14.5, fontWeight: 500, color: '#0f1729' }}>{o.title}</span>
                 <span style={{ fontSize: 12, color: '#5f6b7f', lineHeight: 1.4 }}>{o.sub}</span>
@@ -656,35 +657,80 @@ function StepPeriod({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   );
 }
 
-/** Formação: nível em atalhos (como no protótipo), instituição e conclusão, e mais de uma. */
-function StepEdu({ v, meta }: { v: VelFlow; meta: StepMeta }) {
-  const list = v.resume.education;
-  const idx = Math.min(v.flow.eduIdx || 0, Math.max(0, list.length - 1));
-  const edu = list[idx];
-  const studying = edu?.endDate === 'Atualmente';
-  const options = edu?.degree && !EDU_OPTIONS.includes(edu.degree) ? [edu.degree, ...EDU_OPTIONS] : EDU_OPTIONS;
+/** Campos de formação dentro do card aberto, seguindo o padrão de experiências. */
+function EducationFields({ v, edu }: { v: VelFlow; edu: Education }) {
+  const [editingYear, setEditingYear] = useState(false);
+  const studying = edu.endDate === 'Atualmente';
+  const patch = (change: Partial<Education>) => v.patchResume(r => ({ ...r, education: r.education.map(item => item.id === edu.id ? { ...item, ...change } : item) }));
   return (
-    <div style={col(12)}>
-      <StepTitle title="Até onde você estudou?" meta={meta} />
-      <ItemList noun="Formação" entries={list.map(e => ({ id: e.id, label: [e.degree, e.institution].filter(Boolean).join(' · ') }))} current={idx} onPick={v.selectEducation} onRemove={v.removeEducation} onReorder={v.reorderEducation} />
-      <div style={col(6)}>
-        {options.map(label => {
-          const on = edu?.degree === label;
-          return <button key={label} onClick={() => v.setEducation(label)} style={{ height: 44, border: 'none', borderRadius: 999, padding: '0 18px', fontSize: 14, fontWeight: 500, background: on ? BLUE : '#f7f8fa', color: on ? '#fff' : '#0f1729', cursor: 'pointer', textAlign: 'left', transition: 'background .2s, color .2s' }}>{label}</button>;
-        })}
-      </div>
-      {edu?.degree && (
-        <div style={{ ...col(10), animation: 'vin .3s ease both' }}>
-          <input className="vel-input" value={edu.institution} maxLength={CHAR_LIMITS.eduInstitution} onChange={e => v.patchEducation({ institution: e.target.value })} placeholder="Escola ou instituição (opcional)" style={inputStyle()} />
-          <div style={{ display: 'flex', gap: 8 }}>
-            <input className="vel-input" type="tel" inputMode="numeric" value={studying ? '' : edu.endDate} disabled={studying} onChange={e => v.patchEducation({ endDate: e.target.value.replace(/\D/g, '').slice(0, 4) })} placeholder={studying ? 'Cursando' : 'Ano de conclusão'} style={inputStyle(50, { flex: 1, opacity: studying ? 0.5 : 1 })} />
-            <button onClick={() => v.patchEducation({ endDate: studying ? '' : 'Atualmente' })} style={{ ...chip(studying), height: 50, padding: '0 18px' }}>Cursando</button>
-          </div>
+    <>
+      <input className="vel-input" value={edu.degree} maxLength={CHAR_LIMITS.eduDegree} onChange={e => patch({ degree: e.target.value })} placeholder="Formação" aria-label="Formação" style={inputStyle(48)} />
+      <input className="vel-input" value={edu.institution} maxLength={CHAR_LIMITS.eduInstitution} onChange={e => patch({ institution: e.target.value })} placeholder="Escola ou instituição (opcional)" aria-label="Escola ou instituição" style={inputStyle(48)} />
+      <button onClick={() => setEditingYear(open => !open)} aria-expanded={editingYear} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, height: 48, border: 'none', borderRadius: 999, background: '#f5f7fa', padding: '0 8px 0 20px', cursor: 'pointer', textAlign: 'left' }}>
+        <span style={{ fontSize: 14, color: edu.endDate ? '#0f1729' : MUTED }}>{studying ? 'Cursando' : edu.endDate ? `Conclusão: ${edu.endDate}` : 'Ano de conclusão (opcional)'}</span>
+        <span style={{ height: 34, borderRadius: 999, background: '#fff', color: BLUE, padding: '0 12px', fontSize: 12.5, fontWeight: 500, display: 'flex', alignItems: 'center' }}>{editingYear ? 'Pronto' : edu.endDate ? 'Alterar' : 'Escolher'}</span>
+      </button>
+      {editingYear && (
+        <div style={{ ...col(8), animation: 'vin .25s ease both' }}>
+          {!studying && <input className="vel-input" type="tel" inputMode="numeric" maxLength={4} value={edu.endDate} onChange={e => patch({ endDate: e.target.value.replace(/\D/g, '').slice(0, 4) })} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); setEditingYear(false); } }} placeholder="Ano de conclusão" aria-label="Ano de conclusão" style={inputStyle(48)} />}
+          <Toggle label="Estou cursando" on={studying} onChange={on => patch({ endDate: on ? 'Atualmente' : '' })} />
         </div>
       )}
-      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-        {edu?.degree ? <button onClick={v.addEducation} style={linkBtn()}>+ Outra formação</button> : <span />}
+    </>
+  );
+}
+
+/** Cada formação reúne nível, instituição e conclusão num card expansível. */
+function StepEdu({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+  const all = v.resume.education;
+  const isBlank = (edu: Education) => ![edu.degree, edu.institution, edu.startDate, edu.endDate].some(value => value.trim());
+  const list = all.filter(edu => !isBlank(edu));
+  const current = all[v.flow.eduIdx || 0];
+  const ids = useMemo(() => list.map(edu => edu.id), [list]);
+  const [openId, setOpenId] = useExpanded(ids, current?.id ?? null);
+  const showSuggestions = !list.some(edu => edu.id === openId);
+  const choose = (degree: string) => {
+    const blankIdx = all.findIndex(isBlank);
+    const idx = blankIdx >= 0 ? blankIdx : all.length;
+    const edu = blankIdx >= 0 ? { ...all[blankIdx], degree } : { id: createId(), degree, institution: '', startDate: '', endDate: '' };
+    v.patchResume(r => ({ ...r, education: blankIdx >= 0 ? r.education.map(item => item.id === edu.id ? edu : item) : [...r.education, edu] }));
+    v.setFlow(f => ({ ...f, eduIdx: idx }));
+    setOpenId(edu.id);
+  };
+  return (
+    <div style={col(12)}>
+      <StepTitle title={list.length > 1 ? 'Suas formações' : 'Sua formação'} meta={meta} />
+      <div className="vel-education-suggestions" data-visible={showSuggestions} aria-hidden={!showSuggestions}>
+        <div className="vel-education-suggestions-inner">
+          <div role="group" aria-label="Escolha uma formação para adicionar" style={col(6)}>
+            {EDU_OPTIONS.map(label => <button key={label} type="button" disabled={!showSuggestions} onClick={() => choose(label)} style={{ height: 44, border: 'none', borderRadius: 999, padding: '0 18px', fontSize: 14, fontWeight: 500, background: '#f7f8fa', color: '#0f1729', cursor: 'pointer', textAlign: 'left' }}>{label}</button>)}
+          </div>
+        </div>
       </div>
+      {list.length > 1 && <span style={{ fontSize: 12, color: MUTED, textAlign: 'center', marginTop: -6 }}>A mais recente primeiro · segure um card para mudar a ordem</span>}
+      <SortableList
+        items={list}
+        getKey={edu => edu.id}
+        onReorder={(from, to) => v.reorderEducation(all.findIndex(edu => edu.id === list[from].id), all.findIndex(edu => edu.id === list[to].id))}
+        render={(edu, i, { handle }) => (
+          <ExpandableCard
+            title={edu.degree || `Formação ${i + 1}`}
+            subtitle={[edu.institution, edu.endDate === 'Atualmente' ? 'Cursando' : edu.endDate].filter(Boolean).join(' · ') || 'Toque para preencher'}
+            expanded={openId === edu.id}
+            onToggle={() => {
+              if (openId === edu.id) { setOpenId(null); return; }
+              v.selectEducation(all.findIndex(item => item.id === edu.id));
+              setOpenId(edu.id);
+            }}
+            handle={list.length > 1 ? handle : undefined}
+            onRemove={() => v.removeEducation(all.findIndex(item => item.id === edu.id))}
+            removeTitle={`Excluir ${edu.degree || 'esta formação'}?`}
+          >
+            <EducationFields v={v} edu={edu} />
+          </ExpandableCard>
+        )}
+      />
+      {!showSuggestions && <button onClick={() => setOpenId(null)} style={{ ...linkBtn(), alignSelf: 'flex-start' }}>+ Outra formação</button>}
     </div>
   );
 }
@@ -1151,7 +1197,7 @@ const bareUrl = (url: string) => url.replace(/^https?:\/\//, '');
 
 /**
  * Card opcional, fora da lista de etapas: liga/desliga o QR do WhatsApp e do LinkedIn (os links
- * continuam em Contato) e cuida dos extras — pesquisar a plataforma, digitar o usuário ou colar o
+ * podem ser editados em Contato, e o LinkedIn também aqui) e cuida dos extras — pesquisar a plataforma, digitar o usuário ou colar o
  * link, reordenar e excluir. Três telas curtas (lista, escolher, link) em vez de tudo empilhado,
  * porque a folha do painel é baixa e, com o teclado aberto, cabem poucas linhas.
  */
@@ -1167,6 +1213,7 @@ function StepQr({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   const setEditId = (editId: string | null) => v.setQrEditor(editor => ({ ...editor, editId }));
   const setText = (text: string) => v.setQrEditor(editor => ({ ...editor, text }));
   const [q, setQ] = useState('');
+  const [linkedinEnabled, setLinkedinEnabled] = useState(() => !!(p.linkedin || '').trim() && style.showLinkedinQr !== false);
   const results = useMemo(() => searchQrPlatforms(q), [q]);
   const platform = getQrPlatform(platformId ?? undefined);
   const built = platform && text.trim() ? buildQrLinkUrl(platform.id, text) : null;
@@ -1230,13 +1277,26 @@ function StepQr({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   }
 
   const whatsappReady = !!buildWhatsappQrUrl(p.whatsappPhone || p.phone);
-  const linkedinReady = !!(p.linkedin || '').trim();
   return (
     <div style={col(12)}>
       <StepTitle title={QR_STEP_LABEL} meta={meta} />
       <div style={col(8)}>
         <Toggle label="WhatsApp" sub={whatsappReady ? undefined : 'Adicione seu telefone em Contato'} disabled={!whatsappReady} on={whatsappReady && style.showQRCode} onChange={on => setStyle({ showQRCode: on })} />
-        <Toggle label="LinkedIn" sub={linkedinReady ? undefined : 'Adicione seu LinkedIn em Contato'} disabled={!linkedinReady} on={linkedinReady && style.showLinkedinQr !== false} onChange={on => setStyle({ showLinkedinQr: on })} />
+        <Toggle label="LinkedIn" on={linkedinEnabled} onChange={on => { setLinkedinEnabled(on); setStyle({ showLinkedinQr: on }); }} />
+        {linkedinEnabled && (
+          <input
+            className="vel-input"
+            type="url"
+            inputMode="url"
+            maxLength={CHAR_LIMITS.linkedin}
+            value={p.linkedin || ''}
+            onChange={e => v.setPersonal('linkedin', e.target.value.trim())}
+            placeholder="https://www.linkedin.com/in/seu-perfil"
+            aria-label="Link do LinkedIn"
+            autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+            style={inputStyle()}
+          />
+        )}
       </div>
       {links.length > 0 && (
         <SortableList
@@ -1617,10 +1677,10 @@ function StepSummary({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   return (
     <div style={col(14)}>
       <StepTitle title="Fale um pouco sobre você" meta={meta} />
-      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', columnGap: 6, rowGap: 12, padding: '6px 0 2px' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', columnGap: 8, rowGap: 10, padding: '4px 0' }}>
         {SUMMARY_EXAMPLES.map((x, i) => (
-          <button key={x.label} onClick={() => setSummary(x.text)} style={{ flex: '0 0 calc(33.333% - 4px)', height: 50, padding: 0, border: 'none', borderRadius: 999, background: x.color, color: '#fff', boxShadow: summary === x.text ? `0 0 0 2px #fff, 0 0 0 4px ${x.color}` : 'none', cursor: 'pointer', overflow: 'hidden', transform: `rotate(${x.r}deg)`, animation: `vbub .6s ${(i * 0.09).toFixed(2)}s cubic-bezier(.34,1.56,.64,1) both` }}>
-            <span style={{ fontSize: 13.5, whiteSpace: 'nowrap', display: 'inline-block', animation: `vlab .55s ${(i * 0.09 + 0.08).toFixed(2)}s cubic-bezier(.2,.8,.2,1) both` }}>{x.label}</span>
+          <button key={x.label} onClick={() => setSummary(x.text)} style={{ flex: '0 0 clamp(96px, calc(20% - 6.4px), 104px)', height: 36, padding: '0 10px', boxSizing: 'border-box', border: 'none', borderRadius: 999, background: x.color, color: '#fff', boxShadow: summary === x.text ? `0 0 0 2px #fff, 0 0 0 4px ${x.color}` : 'none', cursor: 'pointer', overflow: 'hidden', transform: `rotate(${x.r}deg)`, animation: `vbub .6s ${(i * 0.09).toFixed(2)}s cubic-bezier(.34,1.56,.64,1) both` }}>
+            <span style={{ fontSize: 12.5, whiteSpace: 'nowrap', display: 'inline-block', animation: `vlab .55s ${(i * 0.09 + 0.08).toFixed(2)}s cubic-bezier(.2,.8,.2,1) both` }}>{x.label}</span>
           </button>
         ))}
       </div>

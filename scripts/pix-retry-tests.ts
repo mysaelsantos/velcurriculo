@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createCipheriv,createHash,randomBytes} from 'node:crypto';
 process.env.SUPABASE_URL='https://controlled.supabase.invalid';
 process.env.SUPABASE_SERVICE_ROLE_KEY='controlled-service-key-never-used-remotely';
 process.env.PAYMENT_REQUEST_ENCRYPTION_KEY='controlled-payment-key-never-used-remotely';
@@ -58,6 +59,21 @@ assert.equal(providerCalls.length,2);assert.equal(providerCalls[0].key,providerC
 assert.deepEqual(providerCalls[0].body,providerCalls[1].body,'Amount, reference and expiration are unchanged');
 const cached=await call();assert.equal(cached.statusCode,200);assert.deepEqual(cached.body,retry.body);
 assert.equal(providerCalls.length,2,'Completed checkout retries return the same response without contacting provider');
+// Persisted rows from before independent-key activation must still return the original checkout.
+function legacySeal(text:string){
+  const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',createHash('sha256').update(process.env.SUPABASE_SERVICE_ROLE_KEY!).digest(),iv);
+  return Buffer.concat([iv,cipher.update(text),cipher.final(),cipher.getAuthTag()]).toString('base64');
+}
+request.secret=legacySeal(retry.body.statusSecret);
+request.response=legacySeal(JSON.stringify(retry.body));
+const legacyRetry=await call();assert.equal(legacyRetry.statusCode,200);assert.deepEqual(legacyRetry.body,retry.body);
+assert.equal(providerCalls.length,2,'Old checkout recovery must not call the payment provider again');
+assert.equal(couponReads,1,'Old checkout recovery must not consume the coupon again');
+const dedicatedKey=process.env.PAYMENT_REQUEST_ENCRYPTION_KEY;
+delete process.env.PAYMENT_REQUEST_ENCRYPTION_KEY;
+assert.equal((await call()).statusCode,503,'Missing independent key denies writes before claiming a request');
+assert.equal(providerCalls.length,2);
+process.env.PAYMENT_REQUEST_ENCRYPTION_KEY=dedicatedKey;
 assert.equal((await call({product:'unrecognized'})).statusCode,400);
 assert.equal((await call({resume:{...resume,experiences:[null]}})).statusCode,400);
-console.log('pix-retry: interrupted checkout, original offer, provider idempotency, cached response and malformed requests PASS');
+console.log('pix-retry: interrupted checkout, original offer, provider idempotency, new/legacy cached responses, missing-key denial and malformed requests PASS');

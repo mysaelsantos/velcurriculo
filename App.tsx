@@ -3808,7 +3808,6 @@ const Router: React.FC = () => {
 
     useEffect(() => {
         const handleHashChange = () => {
-            console.log("Navegação detectada para:", window.location.hash);
             setCurrentRoute(window.location.hash);
         };
         window.addEventListener('hashchange', handleHashChange);
@@ -3825,6 +3824,7 @@ const Router: React.FC = () => {
     }
 
     if (
+        window.location.pathname.replace(/\/$/, '') === '/auth/callback' ||
         currentRoutePath === '#/portal' ||
         currentRoutePath === '#portal' ||
         currentRoutePath === '#/app' ||

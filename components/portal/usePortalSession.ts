@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import type {UserPortalDashboard} from '../../types';
-import {supabaseBrowser} from '../../services/supabaseClient';
+import {supabaseBrowser,initialPortalPasswordRecovery} from '../../services/supabaseClient';
 import {fetchPortalDashboard} from '../../services/portalApi';
 import {profilePaymentProofs} from '../../services/paidDownloads';
 import {clearProfileSession,readProfileSession,readProfileResponse,ProfileRequestError,PROFILE_SESSION_STORAGE_KEY,writeLocalCache,type StoredProfileSession} from '../../services/profileAccess';
@@ -72,14 +72,21 @@ export function usePortalSession(enabled=true) {
     if(!enabled)return;
     let alive=true;
     const stored=readProfileSession();
-    if(stored)void activate({token:stored.token,kind:'purchase'});
+    if(stored&&!initialPortalPasswordRecovery)void activate({token:stored.token,kind:'purchase'});
     else void supabaseBrowser?.auth.getSession().then(({data})=>{
-      if(alive&&!identityRef.current&&data.session)void activate({token:data.session.access_token,kind:'account',userId:data.session.user.id});
+      if(alive&&!identityRef.current&&data.session){
+        if(initialPortalPasswordRecovery){
+          if(stored)clearProfileSession(stored.token);
+          setPasswordRecovery(true);
+        }
+        void activate({token:data.session.access_token,kind:'account',userId:data.session.user.id});
+      }else if(alive&&!identityRef.current&&stored&&initialPortalPasswordRecovery)void activate({token:stored.token,kind:'purchase'});
     }).catch(()=>{if(alive)setError('Não foi possível recuperar sua sessão.');});
     const subscription=supabaseBrowser?.auth.onAuthStateChange((event,session)=>{
       if(!alive||authenticating.current)return;
       if(event==='PASSWORD_RECOVERY'&&session){
-        if(identityRef.current?.kind==='purchase')clearProfileSession(identityRef.current.token);
+        const purchaseSession=readProfileSession();
+        if(purchaseSession)clearProfileSession(purchaseSession.token);
         setPasswordRecovery(true);
         queueMicrotask(()=>{if(alive)void activate({token:session.access_token,kind:'account',userId:session.user.id});});
         return;

@@ -27,6 +27,7 @@ const pathname = window.location.pathname;
 const hostname = window.location.hostname.toLowerCase();
 const isUserPortalRoute =
   hostname.startsWith('app.') ||
+  pathname.replace(/\/$/, '') === '/auth/callback' ||
   hash === '#/portal' ||
   hash.startsWith('#/portal/') ||
   hash.startsWith('#/portal?') ||

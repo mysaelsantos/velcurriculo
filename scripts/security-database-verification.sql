@@ -2,6 +2,8 @@ begin read only;
 select jsonb_build_object(
  'checkedAt',now(),
  'checks',jsonb_build_object(
+  'admin_helper_not_public_rpc',to_regprocedure('public.is_admin_user()') is null and to_regprocedure('vel_private.is_admin_user()') is not null,
+  'network_extension_registration_private',exists(select 1 from pg_extension e join pg_namespace n on n.oid=e.extnamespace where e.extname='pg_net' and n.nspname='extensions'),
   'no_browser_truncate_trigger_references',not exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace cross join (values('anon'),('authenticated')) r(name) where n.nspname in ('public','storage') and c.relkind in ('r','p') and (has_table_privilege(r.name,c.oid,'TRUNCATE') or has_table_privilege(r.name,c.oid,'TRIGGER') or has_table_privilege(r.name,c.oid,'REFERENCES'))),
   'no_application_truncate_trigger_references',not exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace cross join (values('anon'),('authenticated')) r(name) where n.nspname='public' and c.relkind in ('r','p') and (has_table_privilege(r.name,c.oid,'TRUNCATE') or has_table_privilege(r.name,c.oid,'TRIGGER') or has_table_privilege(r.name,c.oid,'REFERENCES'))),
   'internal_triggers_not_browser_callable',not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace cross join (values('anon'),('authenticated')) r(name) where n.nspname='public' and p.prorettype in ('pg_catalog.trigger'::regtype,'pg_catalog.event_trigger'::regtype) and has_function_privilege(r.name,p.oid,'EXECUTE')),

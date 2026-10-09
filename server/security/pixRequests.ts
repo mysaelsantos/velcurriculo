@@ -2,19 +2,39 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID }
 import { getSupabaseServerClient } from '../supabase/serverClient.js';
 import { RequestSecurityError } from '../http/requestSecurity.js';
 
-function key() {
-  const secret = process.env.PAYMENT_REQUEST_ENCRYPTION_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+function key(secret = process.env.PAYMENT_REQUEST_ENCRYPTION_KEY) {
   if (!secret || secret.length < 32) throw new RequestSecurityError(503, 'Pagamento temporariamente indisponível.');
   return createHash('sha256').update(secret).digest();
 }
+const ENVELOPE_PREFIX = 'v1:';
+const ENVELOPE_CONTEXT = Buffer.from('velcurriculo:pix-request:v1');
 export function sealPaymentSecret(text: string) {
   const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', key(), iv);
-  return Buffer.concat([iv, cipher.update(text, 'utf8'), cipher.final(), cipher.getAuthTag()]).toString('base64');
+  cipher.setAAD(ENVELOPE_CONTEXT);
+  return ENVELOPE_PREFIX + Buffer.concat([iv, cipher.update(text, 'utf8'), cipher.final(), cipher.getAuthTag()]).toString('base64');
 }
 export function openPaymentSecret(encoded: string) {
-  const bytes = Buffer.from(encoded, 'base64'), decipher = createDecipheriv('aes-256-gcm', key(), bytes.subarray(0, 12));
-  decipher.setAuthTag(bytes.subarray(-16));
-  return Buffer.concat([decipher.update(bytes.subarray(12, -16)), decipher.final()]).toString('utf8');
+  const unavailable = () => new RequestSecurityError(503, 'Pagamento temporariamente indisponível.');
+  if (typeof encoded !== 'string') throw unavailable();
+  const versioned = encoded.startsWith(ENVELOPE_PREFIX);
+  const payload = versioned ? encoded.slice(ENVELOPE_PREFIX.length) : encoded;
+  // Strict decoding rejects unknown envelope versions and malformed persisted values.
+  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(payload)) throw unavailable();
+  const bytes = Buffer.from(payload, 'base64');
+  if (bytes.length < 28) throw unavailable();
+  // The service key is retained exclusively for old, unversioned database values.
+  const candidates = versioned ? [process.env.PAYMENT_REQUEST_ENCRYPTION_KEY]
+    : [process.env.PAYMENT_REQUEST_ENCRYPTION_KEY, process.env.SUPABASE_SERVICE_ROLE_KEY];
+  for (const secret of new Set(candidates)) {
+    if (!secret || secret.length < 32) continue;
+    try {
+      const decipher = createDecipheriv('aes-256-gcm', key(secret), bytes.subarray(0, 12));
+      if (versioned) decipher.setAAD(ENVELOPE_CONTEXT);
+      decipher.setAuthTag(bytes.subarray(-16));
+      return Buffer.concat([decipher.update(bytes.subarray(12, -16)), decipher.final()]).toString('utf8');
+    } catch { /* Authenticated decryption must succeed; never return partial plaintext. */ }
+  }
+  throw unavailable();
 }
 export async function beginPixRequest(requestKey: string, fingerprint: string, statusSecret: string) {
   if (!/^[A-Za-z0-9_-]{20,100}$/.test(requestKey)) throw new RequestSecurityError(400, 'Identificador de pedido inválido.');

@@ -77,7 +77,10 @@
     "audit:portal:contracts": "tsx scripts/portal-contract-inventory.ts",
     "test:portal:impact": "node scripts/portal-impact-benchmark.mjs",
     "test:portal:browser": "node scripts/portal-browser-tests.mjs",
-    "test:portal:api": "tsx scripts/portal-api-tests.ts"
+    "test:portal:api": "tsx scripts/portal-api-tests.ts",
+    "test:portal:auth": "tsx scripts/portal-auth-return-tests.ts",
+    "test:portal:auth-browser": "node scripts/portal-auth-callback-browser-tests.mjs",
+    "test:payment:encryption": "tsx scripts/payment-encryption-tests.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

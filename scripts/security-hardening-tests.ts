@@ -42,8 +42,8 @@ await test('PIN has random salt, rejects plaintext and incorrect credentials', a
 await test('payment responses encrypted and tampering rejected', () => {
   const sealed = sealPaymentSecret('secret-test'); assert(!sealed.includes('secret-test'));
   assert.equal(openPaymentSecret(sealed), 'secret-test');
-  const bytes = Buffer.from(sealed, 'base64'); bytes[15] ^= 1;
-  assert.throws(() => openPaymentSecret(bytes.toString('base64')));
+  const bytes = Buffer.from(sealed.slice(3), 'base64'); bytes[15] ^= 1;
+  assert.throws(() => openPaymentSecret('v1:' + bytes.toString('base64')));
 });
 const resume: any = { personalInfo: { name: 'Controlled User', email: 'test@example.invalid' },
   style: { template: 'template-modern', color: '#002e9e' }, skills: ['Excel'] };

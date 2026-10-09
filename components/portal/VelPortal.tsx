@@ -5,6 +5,7 @@ import type {PublicResumeSite,UserPortalDashboard} from '../../types';
 import {fetchPortalSettingRows,fetchPublishedPortalJobs,markPortalNotificationRead,startPortalJobApplication,togglePortalSavedJob,DEFAULT_PORTAL_SETTINGS} from '../../services/portalApi';
 import {readProfileResponse} from '../../services/profileAccess';
 import {supabaseBrowser} from '../../services/supabaseClient';
+import {portalAuthRedirect} from '../../shared/portalAuthReturn';
 import {downloadPaidResume} from '../../services/paidDownloads';
 import {safeWebLink,safeActionLink} from '../../shared/webLinks';
 import {readCustomizerPreview} from '../../shared/portalPreview';
@@ -73,8 +74,8 @@ function PortalContent() {
     try{
       if(!supabaseBrowser)throw new Error('Acesso temporariamente indisponível.');
       const result=authMode==='register'
-        ? await supabaseBrowser.auth.signUp({email:email.trim(),password:credential,options:{emailRedirectTo:location.origin+'/#/portal'}})
-        : await supabaseBrowser.auth.resetPasswordForEmail(email.trim(),{redirectTo:location.origin+'/#/portal'});
+        ? await supabaseBrowser.auth.signUp({email:email.trim(),password:credential,options:{emailRedirectTo:portalAuthRedirect(location.origin)}})
+        : await supabaseBrowser.auth.resetPasswordForEmail(email.trim(),{redirectTo:portalAuthRedirect(location.origin)});
       if(result.error)throw new Error('Não foi possível concluir. Confira os dados e tente novamente.');
       setAuthMessage('Confira seu e-mail para continuar.');setCredential('');
     }catch(error){setAuthMessage(error instanceof Error?error.message:'Não foi possível concluir.');}finally{setAuthBusy(false);}
