@@ -58,6 +58,7 @@
     "db:security:apply": "tsx scripts/security-db.ts --apply",
     "test:download-auth": "tsx scripts/download-authorization-tests.ts",
     "test:security:secrets": "tsx scripts/security-secret-scan.ts",
+    "test:security:migration-eol": "tsx scripts/security-migration-eol-tests.ts",
     "test:payment-reconciliation": "node --no-wasm-tier-up --import tsx scripts/payment-reconciliation-tests.ts",
     "test:pix-retry": "tsx scripts/pix-retry-tests.ts",
     "test:profile-capabilities": "tsx scripts/profile-capability-tests.ts",

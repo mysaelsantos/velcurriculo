@@ -3,12 +3,13 @@ import fs from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {createSecurityTestDatabase} from './security-test-database';
 const db=await createSecurityTestDatabase();
+const reviewFailures:string[]=[];
 try{
  const schema=fs.readFileSync('supabase/schema.sql','utf8');
  await db.exec('create role anon;create role authenticated;create role service_role;');
  await db.exec(schema.slice(schema.indexOf('create table if not exists stats_daily'),schema.indexOf('create or replace function redeem_coupon_usage')));
  await db.exec("alter table user_profiles add column auth_user_id uuid; create unique index public_resume_sites_profile_unique on public_resume_sites(profile_id); create table analytics_events(id uuid default gen_random_uuid(),event_name text,entity text,entity_id text,amount numeric);");
- for(const name of ['202610050001_api_rate_limits.sql','202610080001_security_hardening.sql','202610080002_payment_reconciliation.sql','202610090004_coupon_resume_identity.sql'])await db.exec(fs.readFileSync('supabase/migrations/'+name,'utf8'));
+ for(const name of ['202610050001_api_rate_limits.sql','202610080001_security_hardening.sql','202610080002_payment_reconciliation.sql','202610090004_coupon_resume_identity.sql','202610090005_coupon_identity_review.sql'])await db.exec(fs.readFileSync('supabase/migrations/'+name,'utf8'));
  const original={personalInfo:{name:'Márcia Souza',age:'29',address:'Centro, São Paulo - SP',phone:'(11) 91234-5678',email:'first@example.invalid'},experiences:[{id:'original',company:'Empresa Específica',jobTitle:'Analista administrativo',description:'Gestão de contratos especiais, revisão de arquivos financeiros e acompanhamento dos fornecedores de projetos regionais.'}]};
  const make=(snapshot:any,email:string,code='IDENTITY')=>({external_reference:randomUUID(),amount:4,customer_name:snapshot.personalInfo.name,customer_email:email,coupon_code:code,resume_snapshot:snapshot,resume_hash:randomUUID(),status_secret_hash:'controlled',product:'pdf_only'});
  const claim=async(input:any,concurrent=false)=>(await db[concurrent?'concurrentQuery':'query']<any>('select create_coupon_payment_intent($1::jsonb) as result',[JSON.stringify(input)])).rows[0].result;
@@ -21,12 +22,25 @@ try{
  assert.equal(await allowed(other,'other@example.invalid'),true,'Same city and age alone do not identify someone');
  assert.equal(await allowed({...other,personalInfo:{...other.personalInfo,phone:original.personalInfo.phone}},'household@example.invalid'),true,'Shared household phone with different name and history is allowed');
  assert.equal(await allowed({...changed,personalInfo:{...changed.personalInfo,phone:'11999998888'},experiences:[]},'new-phone@example.invalid'),false,'Name, age and city match despite changed phone');
+ const demographicOnly={...changed,personalInfo:{...changed.personalInfo,phone:''},experiences:[]};
+ for(const age of ['029','0029','00029'])if(await allowed({...demographicOnly,personalInfo:{...demographicOnly.personalInfo,age}},'age-format@example.invalid'))reviewFailures.push('Age formatting bypass: '+age);
+ for(const age of ['', 'not-an-age', '9'.repeat(2000)])assert.equal(await allowed({...other,personalInfo:{...other.personalInfo,age}},'invalid-age@example.invalid'),true,'Missing/invalid age must not fail checkout');
  assert.equal(await allowed({...changed,personalInfo:{name:'Marcia Souza',phone:'',age:'',address:''}},'history@example.invalid'),false,'Specific experience plus name match without phone/demographics');
  assert.equal(await allowed({personalInfo:{name:'Pessoa Diferente',phone:'',age:'',address:''},summary:'Profissional dedicado e organizado',experiences:[]},'generic@example.invalid'),true);
  const expired=await db.query<any>("update transactions set created_at=now()-interval '13 minutes' where external_reference=$1 returning id",[first.external_reference]);
  assert.equal(await allowed(changed,'changed@example.invalid'),true,'An abandoned unpaid intent expires');
  await db.query("update transactions set status='succeeded' where id=$1",[expired.rows[0].id]);
  assert.equal(await allowed(changed,'changed@example.invalid'),false,'Paid history remains protected after expiration');
+ await db.query("update transactions set status='failed',sale_recorded_at=now() where id=$1",[expired.rows[0].id]);
+ if(await allowed(changed,'changed@example.invalid'))reviewFailures.push('Refunded/charged-back paid history loses identity protection');
+ await db.query("update transactions set sale_recorded_at=null where id=$1",[expired.rows[0].id]);
+ assert.equal(await allowed(changed,'changed@example.invalid'),true,'A failed intent with no sale must not consume identity quota');
+ await db.query("update transactions set sale_recorded_at=now() where id=$1",[expired.rows[0].id]);
+ await db.query("update transactions set status='succeeded' where id=$1",[expired.rows[0].id]);
+ await db.exec("insert into coupons(code,type,value,max_uses,max_uses_per_user)values('MULTIPLE','fixed',1,100,2);");
+ assert(await claim(make(original,'multiple1@example.invalid','MULTIPLE')));
+ assert(await claim(make(changed,'multiple2@example.invalid','MULTIPLE')),'Configured second use remains allowed');
+ assert.equal(await claim(make(changed,'multiple3@example.invalid','MULTIPLE')),null,'Configured identity limit is enforced across different emails');
  const lastResults=await Promise.all(Array.from({length:12},(_,i)=>claim(make({personalInfo:{name:`Different Person ${i}`,phone:'',age:'',address:''},experiences:[]},`last${i}@example.invalid`,'LAST'),true)));
  assert.equal(lastResults.filter(Boolean).length,1,'Only one priced intent can reserve the last global use');
  const identityResults=await Promise.all(Array.from({length:12},(_,i)=>claim(make(changed,`changed${i}@example.invalid`,'PARALLEL'),true)));
@@ -35,7 +49,13 @@ try{
  assert(tokens.every((token:string)=>/^[a-f0-9]{64}$/.test(token)));
  for(const role of ['anon','authenticated']){
   await db.exec('set role '+role);await assert.rejects(()=>db.query('select coupon_identity_tokens from transactions'));
-  await assert.rejects(()=>db.query("select check_coupon_resume('IDENTITY','x',null)"));await db.exec('reset role');
+  await assert.rejects(()=>db.query("select check_coupon_resume('IDENTITY','x',null)"));
+  await assert.rejects(()=>db.query("select create_coupon_payment_intent('{}'::jsonb)"));
+  await assert.rejects(()=>db.query("select vel_private.coupon_age('029')"));await db.exec('reset role');
  }
- console.log('PASS cross-email matching; accent/phone/experience normalization; household/generic safeguards; paid history; expiry; idempotency; atomic global/person reservations; private tokens/RPCs');
+ await db.exec('set role service_role');
+ const canonical=(await db.query<any>('select vel_private.coupon_tokens($1::jsonb,$2) as tokens',[JSON.stringify(original),'first@example.invalid'])).rows[0].tokens;
+ assert(canonical.length>1,'Service role can execute nested private normalization helpers');await db.exec('reset role');
+ assert.deepEqual(reviewFailures,[],'Review regressions must be fixed');
+ console.log('PASS cross-email matching; accent/phone/experience/age normalization; household/generic safeguards; paid/refunded history; expiry; idempotency; atomic global/person reservations; private tokens/RPCs');
 }finally{await db.close();}
