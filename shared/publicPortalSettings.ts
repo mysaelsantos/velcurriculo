@@ -1,4 +1,4 @@
-import keys from './publicPortalSettingKeys.json';
+import keys from './publicPortalSettingKeys.json' with { type: 'json' };
 
 const publicKeys = new Set<string>(keys);
 const sections = 'loading|hero|booking|navbar|footer|extras|pwa|review|referral|announcement|feed';

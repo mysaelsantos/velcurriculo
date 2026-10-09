@@ -47,6 +47,10 @@ function andar(arquivo: string) {
       const linha = fonte.slice(0, m.index).split('\n').length;
       problemas.push(`${path.relative(raiz, arquivo)}:${linha}  '${spec}'`);
     }
+    if(spec.endsWith('.json')&&m[2]&&!/^\s+with\s*\{\s*type\s*:\s*['"]json['"]\s*\}/.test(fonte.slice(m.index!+m[0].length))){
+      const linha=fonte.slice(0,m.index).split('\n').length;
+      problemas.push(`${path.relative(raiz,arquivo)}:${linha} JSON import requires with { type: 'json' } in native Node ESM`);
+    }
     const alvo = resolver(arquivo, spec);
     if (alvo) andar(alvo);
   }

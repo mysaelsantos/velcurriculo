@@ -1,6 +1,6 @@
 # Segurança — implementação local e publicação em etapas
 
-## Estado real
+## Estado ao concluir a auditoria, antes da publicação
 
 Atualizado em 9 de outubro de 2026: a CLI oficial foi autorizada e a auditoria SQL real foi concluída. As 14 migrações de segurança foram aplicadas e seus checksums conferidos no projeto Vel Currículo, sem backup por dispensa expressa do usuário. Consultas anônimas às credenciais agora são negadas. Aplicação e bot continuam no workspace, sem deploy. Resultado, evidências e limitações do Storage gerenciado/Security Advisor estão na [auditoria remota](security-remote-audit-2026-10-09.md). As seções de revisão abaixo registram o estado de cada rodada anterior.
 
