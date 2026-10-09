@@ -1,0 +1,37 @@
+# Auditoria real do Supabase e aplicação das migrações
+
+## Resultado em 9 de outubro de 2026
+
+A CLI oficial foi autenticada pelo usuário e vinculada ao projeto **Vel Currículo** (`bfvfuffwbkgncbcwcvjc`). Foram auditados metadados reais do PostgreSQL 17.6, políticas, permissões de tabela/coluna/função e privacidade dos buckets. Não foram consultados registros pessoais nem criados pagamentos, contas ou mensagens. O usuário dispensou expressamente o backup; essa decisão consta como `waived_by_user` no histórico de cada migração. Snapshots de políticas são evidências de auditoria, não backups.
+
+As **14 migrações** de segurança foram efetivamente aplicadas: `202610050001`, `202610080001` a `202610080012` e `202610090001`. A aplicação usa uma transação por plano, trava transacional, verificação prévia de todos os checksums e histórico privado. Primeiro foi executado um ensaio com `ROLLBACK` no schema remoto. A aplicação inicial confirmou 13 versões; a auditoria posterior motivou a 14ª, que também passou por ensaio antes do commit. A conferência final encontrou todas as versões com checksums correspondentes aos arquivos deste checkout. O código da aplicação e do bot **não foi publicado** nesta rodada.
+
+## Falhas reproduzidas e corrigidas
+
+- Permissões herdadas de `TRUNCATE`, `TRIGGER` e `REFERENCES` nas tabelas públicas. O teste isolado reproduziu o esvaziamento de vagas apesar de RLS, incluindo dependências por chave estrangeira; após a migração 012, anon/authenticated recebem `42501`. Nenhum teste de esvaziamento foi executado no banco remoto. A Data API não oferece uma operação HTTP de TRUNCATE; o achado diz respeito às permissões efetivas dos papéis SQL.
+- Escritas diretas e concessões de coluna herdadas em tabelas públicas. Os fluxos Vel agora usam APIs autorizadas; `service_role` conserva as operações servidoras e as leituras publicadas continuam disponíveis. As concessões ERP foram retiradas sem apagar seus dados históricos.
+- A revogação de execução de funções futuras somente por schema era insuficiente: o padrão global do PostgreSQL ainda concede EXECUTE a PUBLIC. O teste de criação de função futura revelou a lacuna. A migração 012 revoga o padrão global para o proprietário que a executa, além das concessões por schema. Não altera padrões dos proprietários internos do Supabase.
+- `notify_admin_dashboard()` e `rls_auto_enable()` conservavam EXECUTE público. A migração de 9 de outubro revoga chamadas diretas às funções de gatilho. O teste confirma que um INSERT autorizado ainda executa o gatilho normalmente. Os alertas anônimos dessas funções desapareceram do Security Advisor.
+- O aplicador anterior podia confirmar migrações uma a uma antes de descobrir falha/checksum incompatível posterior. O plano único foi testado com falha tardia, checksum divergente, reaplicação e rollback: nenhuma alteração parcial fica confirmada, e retries preservam datas e checksums.
+- Downloads do portal agora preservam o status 401 para encerrar sessão vencida e rejeitam respostas de arquivos vazias/malformadas. A prévia do customizador também recusa autenticação/operações privadas quando um submit é disparado por código, além do bloqueio visual do botão.
+
+## Conferência posterior
+
+| Metadado auditado de public/storage | Antes | Depois |
+| --- | ---: | ---: |
+| Políticas | 78 | 103 |
+| Concessões de tabela a PUBLIC/anon/authenticated | 364 | 57 |
+| Concessões de coluna a esses papéis | 2.027 | 438 |
+| Concessões de execução de funções públicas a esses papéis | 21 | 3 |
+
+Contagem de concessões não é uma medida isolada de segurança. A verificação efetiva confirmou: nenhuma escrita direta, TRUNCATE, TRIGGER ou REFERENCES pelos papéis do navegador em tabelas públicas; nenhuma leitura de credenciais de cupons/histórico; funções de gatilho sem execução direta; bucket `pdf-renders` privado; operações servidoras e leitura de vagas publicadas preservadas. Consultas anônimas `limit=0` a PINs, hashes de sessão/pagamento e e-mail de avaliações retornaram `42501`. Os 17 contratos RPC necessários estão expostos somente conforme seus grants no schema do servidor.
+
+Passaram novamente as três suítes em PostgreSQL 17 descartável: 16 cenários de hardening e 10 de conciliação, com 12 conexões independentes por suíte; schema completo com oito conexões, novas permissões e plano atômico. Passaram typecheck frontend/API, build, autorização/provas de downloads, identidade/capacidades, permissões administrativas, APIs/settings/assets do portal, quatro cenários Chrome do portal, cinco do customizador e prévia em iframe. Motor/exportação servidor e imports passaram. A varredura de 639 arquivos rastreados e 120 novos, histórico e build não encontrou os padrões/valores pesquisados. A API local conectada ao banco atualizado retornou configurações públicas e vagas sem erro; o catálogo atual está vazio. Testes com mocks e metadados não substituem compras e contas reais de QA.
+
+## Limitações e pendências explícitas
+
+1. **Storage gerenciado:** `storage.objects`, `storage.buckets` e `storage.buckets_analytics` ainda têm 18 concessões TRUNCATE/TRIGGER/REFERENCES para anon/authenticated. Foram concedidas por `supabase_storage_admin`, que é proprietário desses objetos; a conta `postgres` do projeto não é superusuário nem pode assumir esse papel. Revogações pelo outro grantor não removem essas concessões. O relatório conserva a verificação global como **false**, sem declarar esses objetos corrigidos. O pedido da Data API com `Accept-Profile: storage` retornou HTTP 406/`PGRST106`, confirmando que o schema não está exposto nessa API. A intervenção do provedor permanece pendente; não foram usados desvios de privilégio nem modificadas tabelas internas para forçar o resultado. [Permissões oficiais do Supabase](https://supabase.com/docs/guides/platform/permissions).
+2. **Security Advisor:** restam três avisos. EXECUTE autenticado de `is_admin_user()` é intencional: RLS usa seu booleano, com identidade confirmada e vínculo administrativo verificados; não concede poderes por metadados editáveis. `pg_net` é não relocável e pertence à infraestrutura: não foi removido/reinstalado para eliminar o alerta. [Documentação de pg_net](https://supabase.com/docs/guides/database/extensions/pg_net). A proteção de Auth contra senhas vazadas está desativada; habilitação e disponibilidade no plano da conta ainda precisam ser verificadas. Não foi feita alteração de plano nem acrescentado CAPTCHA.
+3. **Publicação e integração:** backend/frontend/bot deste workspace continuam sem deploy. Faltam QA com contas controladas reais, Pix/webhook/entrega, links WhatsApp antigos e novos com dados controlados, recuperação de senha/e-mail, storage real, vídeos/dispositivos e medições em rede real. A CSP completa continua em relatório até validar esses recursos. As restrições no banco remoto já estão ativas e devem ser acompanhadas pela aplicação compatível; não reabrir concessões para acomodar clientes antigos.
+
+Evidências privadas ficam em `../artifacts/security-validation/`: `database-audit-before-private.json`, `database-audit-after-private.json`, `database-verification-after-private.json`, `remote-readonly.json`, `storage-ownership-after-private.json`, `database-security-advisors-private.json`, `security-migrations-plan.json` e logs de ensaio/aplicação/testes. Não contêm backup de dados pessoais. Autenticação da CLI permanece no armazenamento nativo; nenhum token foi extraído ou incluído nos relatórios.

@@ -263,8 +263,10 @@ export function MobileBottomNav<T extends string>({
           const Icon = item.icon;
           const isActive = active === item.key;
           return (
-            <div
+            <button
               key={item.key}
+              type="button"
+              aria-current={isActive?'page':undefined}
               className={`booking-nav-item ${isActive ? 'active' : ''}`}
               style={{ color: isActive ? activeColor : '#94a3b8' }}
               onClick={() => onChange(item.key)}
@@ -274,7 +276,7 @@ export function MobileBottomNav<T extends string>({
                 {item.badge}
               </div>
               {showLabels && <span>{item.label}</span>}
-            </div>
+            </button>
           );
         })}
       </div>

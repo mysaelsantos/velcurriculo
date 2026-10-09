@@ -1683,7 +1683,7 @@ function StepPay({ v, meta }: { v: VelFlow; meta: StepMeta }) {
         aria-checked={v.agree}
         onClick={() => v.setAgree(!v.agree)}
         onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); v.setAgree(!v.agree); } }}
-        style={{ display: 'flex', alignItems: 'center', gap: 12, boxSizing: 'border-box', background: '#f8f9fd', borderRadius: 14, padding: '11px 16px', cursor: 'pointer', boxShadow: v.nudge && !v.agree ? '0 0 0 2px #f1a9a0' : 'inset 0 0 0 1px #e6e8f2', transition: 'box-shadow .25s' }}
+        style={{ display: 'flex', alignItems: 'center', gap: 12, boxSizing: 'border-box', background: '#f7f8fa', borderRadius: 20, padding: '11px 16px', cursor: 'pointer', boxShadow: v.nudge && !v.agree ? '0 0 0 2px #f1a9a0' : 'none', transition: 'box-shadow .25s' }}
       >
         <span style={{ width: 20, height: 20, flex: 'none', borderRadius: 5, boxSizing: 'border-box', background: v.agree ? '#4f46e5' : '#fff', border: `1.5px solid ${v.agree ? '#4f46e5' : '#9aa3b5'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'background .2s, border-color .2s' }}>
           <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: v.agree ? 1 : 0, transform: `scale(${v.agree ? 1 : 0.5})`, transition: 'opacity .15s, transform .25s cubic-bezier(.34,1.56,.64,1)' }}><path d="M2.5 7.5l3 3 6-7" /></svg>
@@ -1864,19 +1864,19 @@ function StepRate({ v, meta }: { v: VelFlow; meta: StepMeta }) {
 
 /* --- Lista de etapas --- */
 
-export function StepList({ v }: { v: VelFlow }) {
+export function StepList({ v, compact = false }: { v: VelFlow; compact?: boolean }) {
   const { order, flow } = v;
   const doneN = order.filter(k => flow.done.includes(k)).length;
   const next = order.find(k => !flow.done.includes(k));
   const allDone = !next;
   return (
     <div style={{ ...col(12), animation: 'vin .35s ease both' }}>
-      <StepTitle title="Etapas do currículo" meta={sub(`${doneN} de ${order.length} feitas`)} />
+      {!compact && <StepTitle title="Etapas do currículo" meta={sub(`${doneN} de ${order.length} feitas`)} />}
       <div style={{ ...col(2), margin: '0 -6px' }}>
         {order.map((k, i) => {
           const d = flow.done.includes(k), cur = k === next;
           return (
-            <button key={k} onClick={() => v.openStep(k, d)} className="vel-hover-soft" style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 46, border: 'none', background: cur ? '#f5f9ff' : 'transparent', borderRadius: 999, padding: '0 14px 0 10px', cursor: 'pointer', textAlign: 'left', transition: 'background .2s' }}>
+            <button key={k} onClick={() => v.openStep(k, d)} className="vel-hover-soft" style={{ display: 'flex', alignItems: 'center', gap: compact ? 8 : 12, minHeight: compact ? 38 : 46, border: 'none', background: cur || (compact && flow.open && flow.step === k) ? '#f5f9ff' : 'transparent', borderRadius: 999, padding: '0 14px 0 10px', cursor: 'pointer', textAlign: 'left', transition: 'background .2s' }}>
               <span style={{ width: 26, height: 26, borderRadius: '50%', flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', background: d ? BLUE : '#fff', boxShadow: d ? 'none' : cur ? `0 0 0 2px ${BLUE}` : '0 0 0 1.5px #d5dae2', fontSize: 11, fontWeight: 600, color: d ? '#fff' : cur ? BLUE : MUTED }}>{d ? '✓' : i + 1}</span>
               <span style={{ flex: 1, fontSize: 14, color: '#0f1729' }}>{STEP_LABEL[k]}</span>
               <span style={{ fontSize: 12, color: cur ? BLUE : MUTED }}>{d ? 'Editar' : cur ? 'Próxima' : 'Pendente'}</span>
@@ -1891,7 +1891,7 @@ export function StepList({ v }: { v: VelFlow }) {
         </button>
       </div>
       {allDone && (
-        <button className="vel-press-sm" onClick={() => v.setFlow(f => ({ ...f, list: false, edit: false, step: v.isPaid ? 'download' : 'pay', dir: 1 }))} style={{ ...pill(true), fontSize: 15 }}>
+        <button className="vel-press-sm" onClick={() => v.setFlow(f => ({ ...f, open: true, list: false, edit: false, step: v.isPaid ? 'download' : 'pay', dir: 1 }))} style={{ ...pill(true), fontSize: compact ? 13 : 15 }}>
           {v.isPaid ? 'Baixar currículo' : `Baixar currículo · ${formatBRL(v.price)}`}
         </button>
       )}
@@ -1906,6 +1906,14 @@ export function StepBody({ v, meta }: { v: VelFlow; meta: StepMeta }) {
     if (e.key === 'Enter' && meta.ok && !v.typing) meta.go?.();
   };
   switch (v.flow.step) {
+    case 'attachments': return (
+      <div style={col(12)}>
+        <StepTitle title="Anexos" meta={sub('Escolha o que deseja adicionar ao currículo')} />
+        <OptionCard icon={<Ico d={ICON_CLIP} />} title="Importar currículo" subtitle="PDF, Word ou imagem · preencher com IA" onClick={() => v.openStep('ai')} />
+        <OptionCard icon={<Ico d={ICON_BOOK} />} title="Carteira de trabalho" subtitle="Importar experiências do PDF da CTPS Digital" onClick={() => v.openStep('ctps')} />
+        <OptionCard icon={<Ico d="M3 3h10v10H3zM3 10l3-3 3 3 2-2 2 2M10 5h.01" />} title="Foto do currículo" subtitle="Adicionar ou trocar sua foto" onClick={() => v.openStep('photo', true)} />
+      </div>
+    );
     case 'start': return <StepStart v={v} meta={meta} />;
     case 'ai': return <StepImport v={v} meta={meta} kind="ai" />;
     case 'ctps': return <StepImport v={v} meta={meta} kind="ct" />;

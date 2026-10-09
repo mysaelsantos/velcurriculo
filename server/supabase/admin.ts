@@ -1,3 +1,5 @@
+import { hashPin } from '../security/pins.js';
+import { checkAuthServiceError } from '../http/requestSecurity.js';
 import { getSupabaseServerClient, hasSupabaseServerConfig } from './serverClient.js';
 
 const PDF_BUCKET = process.env.SUPABASE_PDF_BUCKET || 'pdf-renders';
@@ -31,40 +33,47 @@ export async function verifySupabaseAdmin(token: string): Promise<AdminSession |
 
   const supabase = getSupabaseServerClient();
   const { data, error } = await supabase.auth.getUser(token);
-  if (error || !data.user?.email) return null;
+  checkAuthServiceError(error);
+  if (error || !data.user?.email || !data.user.email_confirmed_at) return null;
 
   const email = data.user.email.toLowerCase();
   const userId = data.user.id;
   const { data: adminByUserId, error: userIdError } = await supabase
     .from('admin_users')
-    .select('role,is_active')
+    .select('role,is_active,user_id')
     .eq('user_id', userId)
     .maybeSingle();
 
   if (userIdError) throw userIdError;
+  if (adminByUserId && !adminByUserId.is_active) return null;
   if (adminByUserId?.is_active) {
-    return { userId, email, role: adminByUserId.role || 'admin' };
+    if (!['owner','admin','viewer'].includes(adminByUserId.role)) return null;
+    return { userId, email, role: adminByUserId.role };
   }
 
   const { data: adminByEmail, error: emailError } = await supabase
     .from('admin_users')
-    .select('role,is_active')
+    .select('role,is_active,user_id')
     .ilike('email', escapeLikePattern(email))
     .limit(1)
     .maybeSingle();
 
   if (emailError) throw emailError;
+  if (adminByEmail?.user_id && adminByEmail.user_id !== userId) return null;
+  if (adminByEmail && !adminByEmail.is_active) return null;
   if (adminByEmail?.is_active) {
-    return { userId, email, role: adminByEmail.role || 'admin' };
+    if (!['owner','admin','viewer'].includes(adminByEmail.role)) return null;
+    return { userId, email, role: adminByEmail.role };
   }
 
   if (!allowedBootstrapEmails().includes(email)) return null;
 
-  const { data: existing } = await supabase
+  const { data: existing, error: existingError } = await supabase
     .from('admin_users')
     .select('id')
     .ilike('email', escapeLikePattern(email))
     .maybeSingle();
+  if (existingError) throw existingError;
 
   const write = existing?.id
     ? supabase
@@ -142,10 +151,8 @@ export async function getAdminPdfRendersPage(options: { limit: number; search?: 
     .order('created_at', { ascending: false })
     .limit(normalizeLimit(options.limit));
 
-  const search = options.search?.trim();
-  if (search) {
-    query = query.or(`customer_email.ilike.%${search}%,customer_name.ilike.%${search}%,file_name.ilike.%${search}%`);
-  }
+  const search = options.search?.trim().replace(/[(),\"\\]/g, '').slice(0, 160);
+  if (search) query = query.ilike('customer_name', `%${escapeLikePattern(search)}%`);
 
   const { data, error } = await query;
   if (error) throw error;
@@ -183,7 +190,7 @@ export async function getAdminReviewsPage(options: { limit: number; search?: str
     .order('created_at', { ascending: false })
     .limit(normalizeLimit(options.limit));
 
-  const search = options.search?.trim();
+  const search = options.search?.trim().replace(/[(),\"\\]/g, '').slice(0, 160);
   if (search) query = query.or(`author.ilike.%${search}%,email.ilike.%${search}%,text.ilike.%${search}%`);
 
   const { data, error } = await query;
@@ -227,7 +234,7 @@ export async function getAdminBugReportsPage(options: { limit: number; search?: 
     .order('created_at', { ascending: false })
     .limit(normalizeLimit(options.limit));
 
-  const search = options.search?.trim();
+  const search = options.search?.trim().replace(/[(),\"\\]/g, '').slice(0, 160);
   if (search) {
     query = query.or(`description.ilike.%${search}%,user_name.ilike.%${search}%,user_email.ilike.%${search}%,status.ilike.%${search}%`);
   }
@@ -274,7 +281,7 @@ export async function getAdminCouponsPage(options: { limit: number; search?: str
     .order('created_at', { ascending: false })
     .limit(normalizeLimit(options.limit));
 
-  const search = options.search?.trim();
+  const search = options.search?.trim().replace(/[(),\"\\]/g, '').slice(0, 160);
   if (search) query = query.ilike('code', `%${search}%`);
 
   const { data, error } = await query;
@@ -325,8 +332,8 @@ export async function createAdminCoupon(input: {
     return { ok: false, status: 400, message: 'Cupom percentual nao pode passar de 100%.' };
   }
 
-  if (pin && !/^\d{4,8}$/.test(pin)) {
-    return { ok: false, status: 400, message: 'PIN deve ter de 4 a 8 numeros.' };
+  if (pin && !/^\d{6,8}$/.test(pin)) {
+    return { ok: false, status: 400, message: 'PIN deve ter de 6 a 8 numeros.' };
   }
 
   const supabase = getSupabaseServerClient();
@@ -339,7 +346,7 @@ export async function createAdminCoupon(input: {
       max_uses: maxUses,
       max_uses_per_user: maxUsesPerUser,
       is_active: input.isActive !== false,
-      pin: pin || null,
+      pin_hash: pin ? await hashPin(pin) : null,
       commission_per_use: commissionPerUse
     })
     .select('code,type,value,max_uses,usage_count,max_uses_per_user,is_active,commission_per_use,total_withdrawn,created_at')
@@ -375,8 +382,8 @@ export async function getAdminSitesPage(options: { limit: number; search?: strin
     .order('updated_at', { ascending: false })
     .limit(normalizeLimit(options.limit));
 
-  const search = options.search?.trim();
-  if (search) query = query.or(`slug.ilike.%${search}%,title.ilike.%${search}%`);
+  const search = options.search?.trim().replace(/[(),\"\\]/g, '').slice(0, 160);
+  if (search) query = query.ilike('slug', `%${escapeLikePattern(search)}%`);
 
   const { data, error } = await query;
   if (error) throw error;
@@ -392,4 +399,12 @@ export async function getAdminSitesPage(options: { limit: number; search?: strin
       updatedAt: row.updated_at
     }))
   };
+}
+
+export async function resetAdminAffiliatePin(code: unknown, pin: unknown) {
+  const normalized = String(code || '').trim().toUpperCase();
+  if (!/^[A-Z0-9_-]{3,32}$/.test(normalized) || !/^\d{6,8}$/.test(String(pin || ''))) return { ok: false, status: 400, message: 'Informe um PIN de 6 a 8 números.' };
+  const { data, error } = await getSupabaseServerClient().from('coupons').update({ pin_hash: await hashPin(String(pin)), pin: null }).eq('code', normalized).select('code').maybeSingle();
+  if (error) throw error;
+  return data ? { ok: true } : { ok: false, status: 404, message: 'Cupom não encontrado.' };
 }

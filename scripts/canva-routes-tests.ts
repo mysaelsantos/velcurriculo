@@ -32,6 +32,9 @@ const conferir = (ok: unknown, nome: string) => {
 type Chamada = { url: string; method: string; body: any };
 let chamadas: Chamada[] = [];
 let tokenDisponivel = true;
+let transactionReads=0, revokeDuringRender=false, failSecondClaim=false, claimCalls=0, loseTokenClaim=false;
+const storedBytes=new Map<string,Buffer>();
+const cache = new Map<string|null,any>();
 
 globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
   const url = new URL(typeof input === 'string' ? input : input.toString());
@@ -47,10 +50,27 @@ globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => 
       tokenDisponivel = false;
       return json([{ payment_id: 'pay-1', customer_email: resume.personalInfo.email, resume_hash: 'hash-1' }]);
     }
-    if (method === 'PATCH' && body?.used_at) return json(null, 204);
+    if (method === 'PATCH' && body?.used_at) return json(loseTokenClaim?[]:[{id:'controlled-token'}]);
+    if (method === 'PATCH' && body?.claimed_at===null) return json(null,204);
   }
-  if (url.pathname.endsWith('/rest/v1/transactions')) return json([{ payment_id: 'pay-1', status: 'succeeded', resume_snapshot: resume }]);
-  if (url.pathname.includes('/storage/v1/object/')) return json({ Key: url.pathname, Id: 'x' });
+  if (url.pathname.endsWith('/rest/v1/rpc/claim_paid_file_cache')) {
+    claimCalls++;if(failSecondClaim&&claimCalls===2)return json({message:'Controlled outage'},503);
+    return json(!cache.has('eq.' + body.cache_key_value));
+  }
+  if (url.pathname.endsWith('/rest/v1/paid_file_cache')) {
+    if (method === 'PATCH') { cache.set(url.searchParams.get('cache_key'), body); return json([{cache_key:'test'}]); }
+    return json([cache.get(url.searchParams.get('cache_key'))]);
+  }
+  if (url.pathname.includes('/storage/v1/object/sign/')) return json({signedURL:'/object/sign/test?token=controlled'});
+  if (url.pathname.endsWith('/rest/v1/transactions')) {
+    transactionReads++;
+    return json(revokeDuringRender&&transactionReads>1?[]:[{ payment_id: 'pay-1', status: 'succeeded', resume_snapshot: resume }]);
+  }
+  if (url.pathname.includes('/storage/v1/object/')) {
+    if(method==='POST') {storedBytes.set(url.pathname,Buffer.from(init.body as any));return json({ Key: url.pathname, Id: 'x' });}
+    const bytes=storedBytes.get(url.pathname);if(bytes)return new Response(new Uint8Array(bytes),{status:200,headers:{'content-type':'application/pdf'}});
+    return json({message:'Missing controlled file'},404);
+  }
   if (url.pathname.endsWith('/rest/v1/pdf_renders')) return json(null, 201);
   throw new Error(`fetch nao mapeado: ${method} ${url}`);
 }) as typeof fetch;
@@ -106,24 +126,66 @@ conferir(legado.statusCode === 200 && typeof legado.body?.pdfBase64 === 'string'
 // ---- render pago
 chamadas = [];
 tokenDisponivel = true;
-const ruim = await chamar(renderHandler, { body: { renderToken: 'tok', formats: ['pdf', 'exe'] } });
+const ruim = await chamar(renderHandler, { body: { renderToken: 'a'.repeat(64), formats: ['pdf', 'exe'] } });
 conferir(ruim.statusCode === 400, `formato invalido: 400 (veio ${ruim.statusCode})`);
 conferir(!chamadas.some(c => c.url.includes('/render_tokens')), 'formato invalido NAO toca no token (nao o gasta)');
 conferir(tokenDisponivel, 'token continua disponivel depois do pedido ruim');
 
 chamadas = [];
-const pago = await chamar(renderHandler, { body: { renderToken: 'tok', formats: ['pdf', 'png', 'docx'] } });
+const firstStart = performance.now();
+const pago = await chamar(renderHandler, { body: { renderToken: 'a'.repeat(64), formats: ['pdf', 'png', 'docx'] } });
 conferir(pago.statusCode === 200, `render Canva pago: 200 (veio ${pago.statusCode} ${JSON.stringify(pago.body).slice(0, 120)})`);
+const firstDownloadMs = Math.round(performance.now() - firstStart);
 const formatos = (pago.body?.files || []).map((f: any) => f.format).sort().join(',');
 conferir(formatos === 'docx,pdf,png', `os 3 formatos foram gerados (${formatos})`);
-const uploads = chamadas.filter(c => c.method === 'POST' && c.url.includes('/storage/v1/object/'));
+const uploads = chamadas.filter(c => c.method === 'POST' && c.url.includes('/storage/v1/object/') && !c.url.includes('/object/sign/'));
 conferir(uploads.length === 3, `3 arquivos enviados ao bucket (${uploads.length})`);
 conferir(chamadas.filter(c => c.url.includes('/render_tokens') && c.body?.claim_id).length === 1, 'um unico resgate do token para os 3 formatos');
 conferir(chamadas.some(c => c.url.includes('/render_tokens') && c.body?.used_at), 'token marcado como usado no fim');
 conferir(chamadas.some(c => c.url.includes('/pdf_renders') && c.body?.source === 'canva'), 'PDF registrado no admin com source canva');
 
-const reuso = await chamar(renderHandler, { body: { renderToken: 'tok', formats: ['pdf'] } });
+const reuso = await chamar(renderHandler, { body: { renderToken: 'a'.repeat(64), formats: ['pdf'] } });
 conferir(reuso.statusCode === 403, `token ja usado nao gera de novo: 403 (veio ${reuso.statusCode})`);
+
+tokenDisponivel = true;
+chamadas = [];
+const repeatStart = performance.now();
+const cached = await chamar(renderHandler, {body:{renderToken:'b'.repeat(64),formats:['pdf','png','docx']}});
+const repeatedDownloadMs = Math.round(performance.now()-repeatStart);
+conferir(cached.statusCode===200,'nova autorizacao entrega mesma versao paga do cache');
+conferir(!chamadas.some(c=>c.method==='POST'&&c.url.includes('/storage/v1/object/')&&!c.url.includes('/object/sign/')),'download repetido nao sobe arquivos novamente');
+conferir((cached.body?.files||[]).length===3,'cache preserva PDF PNG e Word');
+const fs = await import('node:fs');fs.mkdirSync('artifacts',{recursive:true});fs.writeFileSync('artifacts/security-download-performance.json',JSON.stringify({environment:'real Canva rendering; controlled database/storage mocks; same three formats',firstDownloadMs,repeatedDownloadMs},null,2));
+console.log('Download timings:',{firstDownloadMs,repeatedDownloadMs});
+
+// Legacy clients keep their response fields while reusing the private PDF.
+tokenDisponivel=true;chamadas=[];
+const legacyPaid=await chamar(renderHandler,{body:{renderToken:'c'.repeat(64)}});
+conferir(legacyPaid.statusCode===200&&typeof legacyPaid.body?.pdfBase64==='string','legacy paid PDF contract preserved');
+tokenDisponivel=true;chamadas=[];
+const legacyCached=await chamar(renderHandler,{body:{renderToken:'d'.repeat(64)}});
+conferir(legacyCached.statusCode===200&&legacyCached.body?.pdfBase64===legacyPaid.body?.pdfBase64,'legacy PDF repeated delivery preserves original bytes');
+conferir(!chamadas.some(c=>c.method==='POST'&&c.url.includes('/storage/v1/object/')&&!c.url.includes('/object/sign/')),'legacy repeated delivery does not render/upload again');
+
+// Partial cache acquisition must release every acquired lease on failure.
+cache.clear();tokenDisponivel=true;chamadas=[];claimCalls=0;failSecondClaim=true;
+const partial=await chamar(renderHandler,{body:{renderToken:'e'.repeat(64),formats:['pdf','png','docx']}});
+conferir(partial.statusCode===503,'partial cache acquisition fails temporarily');
+conferir(chamadas.filter(c=>c.method==='DELETE'&&c.url.includes('/paid_file_cache')).length===2,'both acquired leases released after a partial acquisition failure');
+conferir(chamadas.some(c=>c.body?.claimed_at===null),'render token lease released after failure');
+failSecondClaim=false;
+
+// Re-check payment immediately before delivery, including already cached files.
+tokenDisponivel=true;chamadas=[];transactionReads=0;revokeDuringRender=true;
+const revoked=await chamar(renderHandler,{body:{renderToken:'f'.repeat(64),formats:['pdf']}});
+conferir(revoked.statusCode===403,'refund during preparation prevents delivery');
+conferir(!chamadas.some(c=>c.body?.used_at),'revoked delivery does not consume token');
+revokeDuringRender=false;
+
+tokenDisponivel=true;chamadas=[];loseTokenClaim=true;
+const lost=await chamar(renderHandler,{body:{renderToken:'a'.repeat(64),formats:['pdf']}});
+conferir(lost.statusCode===503,'lost token ownership cannot report a completed delivery');
+loseTokenClaim=false;
 
 console.log(`canva-routes: ${verificacoes - falhas}/${verificacoes} PASS`);
 if (falhas || verificacoes < 16) process.exit(1);

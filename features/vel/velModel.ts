@@ -9,7 +9,7 @@ import type { Experience, Language, ResumeData, Style } from '../../types';
  */
 
 export type StepKey =
-  | 'start' | 'ai' | 'ctps' | 'ctpsHelp'
+  | 'start' | 'ai' | 'ctps' | 'ctpsHelp' | 'attachments'
   | 'name' | 'role' | 'bin' | 'exp' | 'period' | 'edu' | 'courses' | 'contact' | 'address' | 'age' | 'marital' | 'cnh' | 'style' | 'photo' | 'langs' | 'skills' | 'summary'
   | 'pay' | 'pix' | 'download' | 'rate'
   /** Card "Redes e QR Codes": FORA de `FormStep`/`FORM_STEPS` de propósito (não entra em pendentes nem no "N de 17"). */

@@ -1,7 +1,10 @@
+import { logServerError } from '../../server/http/safeLogging.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '../../server/http/vercelTypes.js';
 import { getPayment } from '../../server/mercadopago/client.js';
 import { syncTransactionFromPayment } from '../../server/supabase/transactions.js';
+import { protectRequest, limitSetting } from '../../server/http/requestSecurity.js';
+import { validateRequestBodySize } from '../../server/http/guards.js';
 
 function parseSignature(header: string | undefined) {
   const parts = Object.fromEntries(
@@ -25,7 +28,7 @@ function signatureIsValid(req: VercelRequest, paymentId: string) {
   if (!secret) {
     const isProduction = process.env.VERCEL_ENV === 'production' || process.env.NODE_ENV === 'production';
     if (isProduction) {
-      console.error('[mercadopago/webhook] MERCADO_PAGO_WEBHOOK_SECRET missing in production.');
+      logServerError('[mercadopago/webhook] MERCADO_PAGO_WEBHOOK_SECRET missing in production.', '[mercadopago/webhook] MERCADO_PAGO_WEBHOOK_SECRET missing in production.');
       return false;
     }
     console.warn('[mercadopago/webhook] MERCADO_PAGO_WEBHOOK_SECRET missing; accepting only outside production after API re-fetch.');
@@ -46,6 +49,7 @@ function signatureIsValid(req: VercelRequest, paymentId: string) {
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ message: 'Method not allowed.' });
+  if (!validateRequestBodySize(req.body)) return res.status(413).json({ message: 'Pedido muito grande.' });
 
   const paymentId = queryValue(req.query['data.id']) || req.body?.data?.id || req.body?.id;
   if (!paymentId) return res.status(200).json({ ok: true, ignored: true });
@@ -54,12 +58,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!signatureIsValid(req, String(paymentId))) {
       return res.status(401).json({ message: 'Webhook signature inválida.' });
     }
+    await protectRequest(req, 'payment-webhook', limitSetting('WEBHOOK_RATE_LIMIT_PER_HOUR', 10000));
 
     const payment = await getPayment(String(paymentId));
     await syncTransactionFromPayment(payment);
     return res.status(200).json({ ok: true });
   } catch (error) {
-    console.error('[mercadopago/webhook]', error);
+    logServerError('[mercadopago/webhook]', error);
     return res.status(500).json({ ok: false });
   }
 }

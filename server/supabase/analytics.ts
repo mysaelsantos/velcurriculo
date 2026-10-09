@@ -76,6 +76,6 @@ export async function trackAnalyticsEvent(event: string, resume?: ResumeData, am
   }
 
   if (event === 'sale') {
-    console.warn('[analytics] Ignoring client-side sale event. Sales are recorded by payment webhook.', paymentId, amount);
+    console.warn('[analytics] Ignoring client-side sale event. Sales are recorded by payment webhook.');
   }
 }

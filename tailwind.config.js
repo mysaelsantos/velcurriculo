@@ -5,19 +5,9 @@ export default {
     './App.tsx',
     './index.tsx',
     './components/**/*.{ts,tsx,js,jsx}',
+    './portal-ui/**/*.{ts,tsx,js,jsx}',
     './contexts/**/*.{ts,tsx}',
     './hooks/**/*.{ts,tsx}',
-    './erp-interface-copy/index.html',
-    './erp-interface-copy/index.tsx',
-    './erp-interface-copy/App.tsx',
-    './erp-interface-copy/pages/**/*.{ts,tsx,js,jsx}',
-    './erp-interface-copy/components/**/*.{ts,tsx,js,jsx}',
-    './erp-interface-copy/context/**/*.{ts,tsx,js,jsx}',
-    './erp-interface-copy/hooks/**/*.{ts,tsx,js,jsx}',
-    './erp-interface-copy/lib/**/*.{ts,tsx,js,jsx}',
-    './erp-interface-copy/services/**/*.{ts,tsx,js,jsx}',
-    './erp-interface-copy/src/**/*.{ts,tsx,js,jsx}',
-    './erp-interface-copy/utils/**/*.{ts,tsx,js,jsx}'
   ],
   theme: {
     extend: {

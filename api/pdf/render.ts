@@ -1,8 +1,10 @@
+import { logServerError } from '../../server/http/safeLogging.js';
 import type { VercelRequest, VercelResponse } from '../../server/http/vercelTypes.js';
 import type { CanvaFileFormat, ResumeData } from '../../types.js';
-import { validatePdfResponseSize, validateRequestBodySize } from '../../server/http/guards.js';
-import { renderResumePdf } from '../../server/pdf/resumePdf.js';
-import { persistCanvaFiles, persistPdfRender } from '../../server/supabase/pdfStorage.js';
+import { validateRequestBodySize } from '../../server/http/guards.js';
+import { cachedPaidFiles, cachedPaidLegacyPdf } from '../../server/supabase/paidFileCache.js';
+import { safeRequestError } from '../../server/http/requestSecurity.js';
+import { releaseRenderTokenClaim } from '../../server/supabase/renderTokens.js';
 import { claimRenderToken, completeRenderTokenClaim } from '../../server/supabase/renderTokens.js';
 import { findTransactionSnapshotForRender } from '../../server/supabase/transactions.js';
 
@@ -31,6 +33,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(413).json({ message: 'Payload muito grande para renderizacao.' });
   }
 
+  let activeClaim: string | undefined;
   try {
     const body = req.body || {};
     // Validado ANTES de resgatar o token: o token e de uso unico, pedido malformado nao pode gasta-lo.
@@ -44,6 +47,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(403).json({ message: tokenCheck.message || 'Pagamento nao confirmado.' });
     }
 
+    activeClaim = tokenCheck.claimId;
     const transaction = await findTransactionSnapshotForRender(tokenCheck.paymentId, tokenCheck.resumeHash);
     const resumeSnapshot = transaction?.resume_snapshot as ResumeData | null | undefined;
 
@@ -52,35 +56,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (formats) {
-      // Sob demanda: uma falha no grafo do motor Canva nao derruba o render padrao do site.
-      const { renderCanvaFiles } = await import('../../server/canva/canvaFiles.js');
-      const canva = await renderCanvaFiles(resumeSnapshot, { formats });
-      const files = await persistCanvaFiles(canva.files, resumeSnapshot, { template: canva.template, pageCount: canva.pageCount });
+      const result = await cachedPaidFiles(resumeSnapshot, tokenCheck.resumeHash!, formats);
+      if (!await findTransactionSnapshotForRender(tokenCheck.paymentId, tokenCheck.resumeHash)) return res.status(403).json({message:'Pagamento revogado durante a preparação.'});
       await completeRenderTokenClaim(tokenCheck.claimId);
-      return res.status(200).json({ engine: 'canva', pageCount: canva.pageCount, renderMs: canva.renderMs, files });
+      activeClaim = undefined;
+      return res.status(200).json(result);
     }
 
-    const rendered = await renderResumePdf({
-      resume: resumeSnapshot,
-      options: {
-        ...body.options,
-        persist: false,
-        source: 'download',
-        watermark: false
-      }
-    });
-
-    if (!validatePdfResponseSize(rendered.byteLength)) {
-      return res.status(413).json({ message: 'PDF muito grande para resposta direta.' });
-    }
-
-    const result = await persistPdfRender(rendered, resumeSnapshot, { requireStorage: true });
-
+    const result = await cachedPaidLegacyPdf(resumeSnapshot, tokenCheck.resumeHash!);
+    if (!await findTransactionSnapshotForRender(tokenCheck.paymentId, tokenCheck.resumeHash)) return res.status(403).json({message:'Pagamento revogado durante a preparação.'});
     await completeRenderTokenClaim(tokenCheck.claimId);
+    activeClaim = undefined;
 
     res.status(200).json(result);
   } catch (error) {
-    console.error('[pdf/render]', error);
-    res.status(500).json({ message: 'Erro ao gerar PDF.' });
+    logServerError('[pdf/render]', error);
+    const safe = safeRequestError(error);
+    res.status(safe.status).json({ message: safe.message });
+  } finally {
+    if (activeClaim) await releaseRenderTokenClaim(activeClaim).catch(() => undefined);
   }
 }

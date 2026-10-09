@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type { VercelRequest } from './vercelTypes.js';
 import { bearerToken } from './auth.js';
 import { getSupabaseServerClient, hasSupabaseServerConfig } from '../supabase/serverClient.js';
@@ -59,28 +59,27 @@ export function ipDaRequisicao(req: VercelRequest): string {
 /**
  * Conta a chamada e diz se pode seguir.
  *
- * FAIL-OPEN DE PROPOSITO: sem banco configurado, sem IP ou com erro na checagem,
- * LIBERA. Travar cliente pagante por indisponibilidade nossa seria pior que o
- * abuso que este controle evita.
+ * Falhas no banco ou na verificação negam acesso temporariamente.
  *
  * O contador vive no banco porque a Vercel roda varias instancias: memoria local
  * nao soma entre elas.
  */
 export async function dentroDoLimite(ip: string, limitePorHora: number, prefixo = 'analyze'): Promise<boolean> {
   if (!limitePorHora || limitePorHora <= 0) return true; // desligado por configuracao
-  if (!ip) return true; // sem IP nao da para contar (testes, chamadas internas)
-  if (!hasSupabaseServerConfig()) return true;
+  if (!ip) return process.env.NODE_ENV !== 'production' && process.env.VERCEL_ENV !== 'production'; // sem IP nao da para contar (testes, chamadas internas)
+  if (!hasSupabaseServerConfig()) throw Object.assign(new Error('Serviço temporariamente indisponível.'), {status:503});
 
   try {
     const { data, error } = await getSupabaseServerClient().rpc('api_rate_limit_check', {
       // Um contador por endpoint: o chat da Vel nao gasta a cota de leitura de curriculo.
-      chave_value: `${prefixo}:${ip}`,
+      chave_value: `${prefixo}:${createHash('sha256').update(ip).digest('hex')}`,
       limite_por_janela: limitePorHora,
       janela_segundos: 3600,
     });
-    if (error) return true;
-    return data !== false;
+    if (error) throw Object.assign(new Error('Serviço temporariamente indisponível.'), { status: 503 });
+    if (typeof data !== 'boolean') throw Object.assign(new Error('Serviço temporariamente indisponível.'), { status: 503 });
+    return data;
   } catch {
-    return true;
+    throw Object.assign(new Error('Serviço temporariamente indisponível.'), { status: 503 });
   }
 }

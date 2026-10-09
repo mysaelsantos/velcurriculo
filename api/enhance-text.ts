@@ -1,3 +1,6 @@
+import { logServerError } from '../server/http/safeLogging.js';
+import { validateRequestBodySize as safeBodySize } from '../server/http/guards.js';
+import { protectRequest, limitSetting, safeRequestError } from '../server/http/requestSecurity.js';
 import type { VercelRequest, VercelResponse } from '../server/http/vercelTypes.js';
 import { cleanPrompt, generateTextWithAI } from '../server/ai/client.js';
 import { buildEnhancementMessages, type EnhanceTextTask } from '../server/ai/prompts.js';
@@ -82,6 +85,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.body?.task === 'transcribe_audio') return handleTranscribeAudio(req, res);
 
   try {
+    if (req.body?.task !== 'vel_chat' && req.body?.task !== 'transcribe_audio') await protectRequest(req, 'enhance', limitSetting('ENHANCE_RATE_LIMIT_PER_HOUR', 60));
+    if (!safeBodySize(req.body) && req.body?.task !== 'transcribe_audio') return res.status(413).json({ message: 'Pedido muito grande.' });
     const requestedTask = req.body?.task;
     const task: EnhanceTextTask | 'legacy' = isEnhanceTask(requestedTask) ? requestedTask : 'legacy';
     const rawText = task === 'legacy' ? req.body?.prompt : req.body?.text;
@@ -118,7 +123,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     return res.status(200).json({ text: enhancedText });
   } catch (error: any) {
-    console.error('[enhance-text]', { message: getSafeErrorMessage(error) });
+    if (error?.status === 429 || error?.status === 503) { const safe = safeRequestError(error); return res.status(safe.status).json({ message: safe.message }); }
+    logServerError('[enhance-text]', { message: getSafeErrorMessage(error) });
     return res.status(error?.message === 'RESOURCE_EXHAUSTED' ? 429 : 500).json({
       message: error?.message === 'RESOURCE_EXHAUSTED'
         ? 'Muitas solicitacoes no momento. Tente novamente em 1 minuto.'

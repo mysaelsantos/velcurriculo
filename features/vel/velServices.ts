@@ -1,3 +1,5 @@
+import { downloadPaidResume } from '../../services/paidDownloads';
+import { buildCheckoutPayload } from '../../services/paymentCheckout';
 import type { ResumeData } from '../../types';
 import { resumeSnapshotKey } from '../../services/resumeSnapshot';
 import { trackResumeGenerated } from '../../services/tracker';
@@ -106,18 +108,10 @@ export const readPixSession = (): PixSession | null => {
 };
 
 export async function createPixPayment(resume: ResumeData, couponCode: string | null): Promise<PixSession> {
-  const { name, email } = resume.personalInfo;
   const response = await fetch('/api/create-pix-payment', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      coupon: couponCode,
-      email,
-      firstName: name.split(' ')[0],
-      lastName: name.split(' ').slice(1).join(' '),
-      resume,
-      product: 'pdf',
-    }),
+    body: JSON.stringify(buildCheckoutPayload(resume,'pdf_only',couponCode)),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.paymentId) throw new Error(data.message || 'Falha ao iniciar o pagamento Pix.');
@@ -222,27 +216,7 @@ const downloadBlob = (blob: Blob, fileName: string) => {
 };
 
 export async function downloadResume(resume: ResumeData, format: DownloadFormat) {
-  const canva = await import('../../services/canvaPdfDownload');
-
-  if (format === 'docx') {
-    const { downloadCanvaResumeDocx } = await import('../../services/canvaDocxExport');
-    await downloadCanvaResumeDocx(resume);
-  } else if (format === 'pdf') {
-    const { documentModel } = await canva.buildCanvaResumeDocument(resume);
-    const result = await canva.exportCanvaResumeDocument(documentModel, 'image/jpeg');
-    await canva.savePdfFromCanvaExport(result, canva.getCanvaPdfFileName(resume));
-  } else {
-    const { documentModel } = await canva.buildCanvaResumeDocument(resume);
-    const result = await canva.exportCanvaResumeDocument(documentModel, 'image/png');
-    const base = `curriculo-${resumeFileSlug(resume.personalInfo.name)}`;
-    if (result.pages.length <= 1) {
-      downloadBlob(new Blob([dataUrlToBytes(result.pages[0]?.dataUrl || '')], { type: 'image/png' }), `${base}.png`);
-    } else {
-      const { zipSync } = await import('fflate');
-      const files = Object.fromEntries(result.pages.map((page, index) => [`${base}-pagina-${index + 1}.png`, dataUrlToBytes(page.dataUrl)]));
-      downloadBlob(new Blob([zipSync(files)], { type: 'application/zip' }), `${base}-png.zip`);
-    }
-  }
+  await downloadPaidResume(resume, format);
   trackResumeGenerated(resume);
 }
 

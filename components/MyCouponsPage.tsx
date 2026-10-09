@@ -68,7 +68,7 @@ function statusClass(status: string) {
   return 'bg-amber-500/15 text-amber-600 border-amber-500/25';
 }
 
-const MyCouponsPage: React.FC = () => {
+const MyCouponsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const [couponCode, setCouponCode] = useState('');
   const [pin, setPin] = useState('');
   const [pixKey, setPixKey] = useState('');
@@ -150,12 +150,12 @@ const MyCouponsPage: React.FC = () => {
 
   if (!dashboard) {
     return (
-      <main className="min-h-screen bg-background px-4 py-8 font-poppins text-foreground">
-        <div className="mx-auto flex min-h-[calc(100vh-4rem)] w-full max-w-md flex-col justify-center">
-          <a href="/#/" className="mb-6 inline-flex w-fit items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-semibold text-muted-foreground">
+      <main className={`${embedded ? '' : 'min-h-screen'} bg-background px-4 py-8 font-poppins text-foreground`}>
+        <div className={`mx-auto flex ${embedded ? '' : 'min-h-[calc(100vh-4rem)]'} w-full max-w-md flex-col justify-center`}>
+          {!embedded && <a href="/#/" className="mb-6 inline-flex w-fit items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-semibold text-muted-foreground">
             <ArrowLeft className="h-4 w-4" />
             Voltar
-          </a>
+          </a>}
 
           <form onSubmit={login} className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
             <div className="h-1.5 bg-gradient-to-r from-primary via-blue-500 to-sky-400" />
@@ -216,7 +216,7 @@ const MyCouponsPage: React.FC = () => {
   const canWithdraw = dashboard.totals.availableBalance >= 5 && dashboard.totals.pendingAmount <= 0;
 
   return (
-    <main className="min-h-screen bg-background pb-10 font-poppins text-foreground">
+    <main className={`${embedded ? '' : 'min-h-screen'} bg-background pb-10 font-poppins text-foreground`}>
       <header className="sticky top-0 z-20 border-b border-border bg-background/90 px-4 py-4 backdrop-blur">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-3">
           <div>

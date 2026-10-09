@@ -600,6 +600,14 @@ const AdminDashboardV2: React.FC = () => {
     setBugs(prev => prev.map(item => item.id === bug.id ? { ...item, status } : item));
   };
 
+  const resetCouponPin = async (code: string) => {
+    const pin = window.prompt('Novo PIN do afiliado (6 a 8 números):');
+    if (pin === null) return;
+    try {
+      await adminFetch('/api/admin/coupons', { method: 'PATCH', body: JSON.stringify({ code, pin }) });
+      setError('');
+    } catch (error: any) { setError(error.message || 'Não foi possível redefinir o PIN.'); }
+  };
   const createCoupon = async (event: React.FormEvent) => {
     event.preventDefault();
     setCouponSaving(true);
@@ -810,7 +818,7 @@ const AdminDashboardV2: React.FC = () => {
                 onChange={(patch) => setCouponDraft(prev => ({ ...prev, ...patch }))}
                 onSubmit={createCoupon}
               />
-              <CouponsTable items={coupons} />
+              <CouponsTable items={coupons} onResetPin={admin?.role === 'viewer' ? undefined : resetCouponPin} />
             </DataSection>
           )}
           {tab === 'sites' && (
@@ -1407,14 +1415,14 @@ function CouponCreator({
   );
 }
 
-function CouponsTable({ items }: { items: CouponItem[] }) {
+function CouponsTable({ items, onResetPin }: { items: CouponItem[]; onResetPin?: (code: string) => void }) {
   if (items.length === 0) return <EmptyState title="Nenhum cupom encontrado." />;
   return (
     <>
       <DesktopTable headers={['Cupom', 'Tipo', 'Uso', 'Comissão', 'Status', 'Criado em']}>
         {items.map(item => (
           <tr key={item.code} className="border-b border-zinc-100 last:border-0 hover:bg-zinc-50">
-            <td className="p-3 font-mono text-xs font-bold">{item.code}</td>
+            <td className="p-3 font-mono text-xs font-bold">{item.code}{onResetPin && <button type="button" className="ml-2 text-blue-700" onClick={() => onResetPin(item.code)}>Redefinir PIN</button>}</td>
             <td className="p-3">{item.type === 'percentage' ? `${item.value}%` : money.format(Number(item.value || 0))}</td>
             <td className="p-3 text-zinc-500">{item.usageCount}/{item.maxUses}</td>
             <td className="p-3">{money.format(Number(item.commissionPerUse || 0))}</td>
@@ -1428,7 +1436,7 @@ function CouponsTable({ items }: { items: CouponItem[] }) {
           <MobileCard key={item.code}>
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="font-mono text-sm font-bold">{item.code}</p>
+                <p className="font-mono text-sm font-bold">{item.code}</p>{onResetPin && <button type="button" className="mt-2 text-xs text-blue-700" onClick={() => onResetPin(item.code)}>Redefinir PIN</button>}
                 <p className="mt-1 text-xs text-zinc-500">{item.usageCount}/{item.maxUses} usos</p>
               </div>
               <Badge tone={item.isActive ? 'green' : 'red'}>{item.isActive ? 'Ativo' : 'Inativo'}</Badge>

@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {readCustomizerPreview} from '../shared/portalPreview.js';
+const parent={}, stranger={};
+const origin='https://controlled.invalid';
+const read=(draft:unknown,overrides:object={})=>readCustomizerPreview({origin,source:parent,data:{type:'store-customizer-preview',draft},...overrides},origin,parent);
+assert.deepEqual(read({'hero.title':'Live', 'hero_2.title':'Duplicate', 'sections.hero_2_visible':'true'}),{'hero.title':'Live','hero_2.title':'Duplicate','sections.hero_2_visible':'true'});
+assert.deepEqual(read({}),{});
+for(const draft of [null,[],{'hero.title':{}},{'hero.title':['text']},{'hero.title':null},{'owner_email':'private'},{'hero.title':'a'.repeat(20_001)},JSON.parse('{"__proto__":"forged"}')])assert.equal(read(draft),null);
+assert.equal(read({'hero.title':'x'},{origin:'https://foreign.invalid'}),null);
+assert.equal(read({'hero.title':'x'},{source:null}),null);
+assert.equal(read({'hero.title':'x'},{source:stranger}),null);
+assert.equal(read({'hero.title':'x'},{data:{type:'another-type',draft:{'hero.title':'x'}}}),null);
+assert.equal(read(Object.fromEntries(Array.from({length:501},(_,i)=>[`hero_${i+1}.title`,'x']))),null);
+assert.equal(read(Object.fromEntries(Array.from({length:60},(_,i)=>[`hero_${i+1}.title`,'x'.repeat(20_000)]))),null);
+console.log('portal-preview: sender, public catalogue, shape and bounds; local updates and reset PASS');

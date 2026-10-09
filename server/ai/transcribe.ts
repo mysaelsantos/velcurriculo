@@ -1,3 +1,4 @@
+import { logServerError } from '../http/safeLogging.js';
 import type { VercelRequest, VercelResponse } from '../http/vercelTypes.js';
 import { dentroDoLimite, ipDaRequisicao, tokenDeServicoValido } from '../http/protection.js';
 import { getSafeErrorMessage } from './validation.js';
@@ -140,7 +141,7 @@ export async function handleTranscribeAudio(req: VercelRequest, res: VercelRespo
     return res.status(200).json({ text: result.text, skipped: result.skipped ?? null });
   } catch (error) {
     const kind = error instanceof TranscribeError ? error.kind : 'provedor';
-    console.error('[transcribe]', { kind, message: getSafeErrorMessage(error) });
+    logServerError('[transcribe]', { kind, message: getSafeErrorMessage(error) });
     if (kind === 'config') return res.status(503).json({ message: 'A transcrição por voz não está disponível agora.' });
     if (kind === 'limite') return res.status(429).json({ message: 'Muitas solicitações no momento. Tente novamente em 1 minuto.' });
     if (kind === 'entrada') return res.status(422).json({ message: 'Não consegui ler esse áudio.' });

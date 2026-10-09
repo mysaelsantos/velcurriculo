@@ -1,7 +1,9 @@
+import UnpaidPrintGuard from '../../components/UnpaidPrintGuard';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FileText } from 'lucide-react';
 import type { ResumeData } from '../../types';
 import type { CanvasDocument } from '../../services/canvaDocument';
+import { A4_HEIGHT_PX, A4_WIDTH_PX } from '../../services/resumeLayout';
 import { buildCanvaResumeDocument } from '../../services/canvaPdfDownload';
 import { getHeaderContrastColors } from '../../services/themeContrast';
 import useSwipeNavigation from '../../hooks/useSwipeNavigation';
@@ -44,7 +46,12 @@ export default function VelResumePreview({ resume, isPaid, showFillHints, onEdit
   useLayoutEffect(() => {
     const slot = slotRef.current;
     if (!slot) return;
-    const measure = () => setFitHeight(Math.max(1, slot.clientHeight));
+    const measure = () => {
+      const height = Math.max(1, slot.clientHeight);
+      setFitHeight(height);
+      const width = Math.min(A4_WIDTH_PX, slot.clientWidth, height * A4_WIDTH_PX / A4_HEIGHT_PX);
+      slot.parentElement?.style.setProperty('--vel-sheet-width', `${width}px`);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(slot);
@@ -100,6 +107,7 @@ export default function VelResumePreview({ resume, isPaid, showFillHints, onEdit
 
   return (
     <div className="vel-preview-layout">
+      <UnpaidPrintGuard active={!isPaid} />
       <div ref={slotRef} className="vel-preview-sheet-slot">
         <div id="resume-preview" className="w-full">
           <div
@@ -179,7 +187,7 @@ export default function VelResumePreview({ resume, isPaid, showFillHints, onEdit
                 disabled={pageCount <= 1}
                 onClick={() => setCurrentPage(index + 1)}
                 className={`pagination-btn ${currentPage === index + 1 ? 'active' : ''}`}
-                style={currentPage === index + 1 ? { backgroundColor: color, borderColor: color, color: paginationTextColor } : undefined}
+                style={currentPage === index + 1 ? { backgroundColor: color, color: paginationTextColor } : undefined}
               >
                 {index + 1}
               </button>

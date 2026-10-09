@@ -1,3 +1,4 @@
+import { rememberDownloadProof } from '../../services/paidDownloads';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Education, Experience, QrLink, ResumeData } from '../../types';
 import { getImportFileValidationError } from '../../services/importFileValidation';
@@ -20,6 +21,8 @@ import { looksLikeRole, nameFromAnswer, noDashes } from '../../shared/velText';
 import { buildQrLinkUrl, MAX_QR_TOTAL } from '../../shared/qrPlatforms';
 import { buildWhatsappQrUrl, getResumeQrEntries } from '../../shared/qrContract';
 import { normalizeVelSuggestions, resolveVelChatIntent, velReplyAfterExecution } from '../../shared/velChatIntents';
+import type {Bin,Flow} from './velFlowTypes';
+export type {Bin,Flow} from './velFlowTypes';
 
 /**
  * Máquina de estados da interface Vel.
@@ -29,31 +32,10 @@ import { normalizeVelSuggestions, resolveVelChatIntent, velReplyAfterExecution }
  * avaliação. O currículo editado é sempre um `ResumeData` completo.
  */
 
-export type Bin = 'yes' | 'no' | null;
 type Toast = { typing?: boolean; text?: string; action?: ChatAction } | null;
 type ImportKind = 'ai' | 'ct';
 type QrEditor = { view: 'list' | 'pick' | 'form'; platformId: string | null; editId: string | null; text: string };
 const emptyQrEditor = (): QrEditor => ({ view: 'list', platformId: null, editId: null, text: '' });
-
-export type Flow = {
-  phase: 1 | 2;
-  view: 'chat' | 'cv';
-  step: StepKey;
-  open: boolean;
-  list: boolean;
-  edit: boolean;
-  dir: 1 | -1;
-  done: FormStep[];
-  msgs: ChatMessage[];
-  bin: Bin;
-  period: Period;
-  rateShown: boolean;
-  /** Experiência e formação em edição (as etapas editam uma de cada vez). */
-  expIdx: number;
-  eduIdx: number;
-  /** Etapa para onde voltar ao confirmar (ex.: o período aberto pelo card da experiência). */
-  returnStep?: StepKey;
-};
 
 type Draft = {
   t: number; resume: ResumeData; flow: Flow; pix?: PixSession | null; fromClassic?: boolean; fromWhatsapp?: boolean;
@@ -241,7 +223,14 @@ export function useVelFlow() {
         .then(async (resposta) => {
           const corpo = await resposta.json().catch(() => ({}));
           const doWhatsapp = resposta.ok ? draftFromWhatsapp(corpo.resume, corpo.etapas) : null;
-          if (doWhatsapp) doWhatsapp.whatsappPagamento = corpo.situacao;
+          if (doWhatsapp) {
+            doWhatsapp.whatsappPagamento = corpo.situacao;
+            rememberDownloadProof(doWhatsapp.resume, { whatsappCode: codigo });
+            if (corpo.downloadAuthorized === true) {
+              rememberPaidSnapshot(versionId(doWhatsapp.resume));
+              setPaidVersion(v => v + 1);
+            }
+          }
           if (doWhatsapp) {
             // O curriculo ja aparece ATRAS do card de boas-vindas (pedido do dono, 07/10/2026):
             // o cliente que saiu do WhatsApp ve o que montou antes de escolher o que fazer.
@@ -759,7 +748,7 @@ export function useVelFlow() {
     const f = flowRef.current;
     const r = resumeRef.current;
     const intent = resolveVelChatIntent(t, r, fromSuggestion);
-    if (intent?.kind === 'steps') { setFlow(x => ({ ...x, open: true, list: true, edit: false })); return; }
+    if (intent?.kind === 'steps') { setFlow(x => ({ ...x, open: true, list: true })); return; }
     if (intent?.kind === 'next') {
       runAction({ label: 'Próxima etapa', step: pending()[0] || 'pay', edit: f.phase === 2 });
       return;
@@ -875,6 +864,7 @@ export function useVelFlow() {
     setPixState('creating');
     try {
       const session = await createPixPayment(r, appliedCoupon?.code || null);
+      rememberDownloadProof(r, session);
       savePixSession(session);
       setPix(session);
       setPixState('waiting');
@@ -907,6 +897,7 @@ export function useVelFlow() {
    */
   const confirmPaid = useCallback((session: PixSession) => {
     const paidResume = session.resume || resumeRef.current;
+    rememberDownloadProof(paidResume, session);
     rememberPaidSnapshot(session.snapshotKey);
     setPaidVersion(v => v + 1);
     setHistory(saveResumeToHistory(paidResume));
@@ -1008,7 +999,7 @@ export function useVelFlow() {
     const next = pending(d.flow.done, d.flow.bin)[0];
     setResume(d.resume);
     resumeRef.current = d.resume;
-    setFlow({ ...d.flow, expIdx: d.flow.expIdx || 0, eduIdx: d.flow.eduIdx || 0, view: d.flow.phase === 2 ? 'cv' : 'chat', step: next || 'pay', open: true, list: false, edit: false });
+    setFlow({ ...d.flow, expIdx: d.flow.expIdx || 0, eduIdx: d.flow.eduIdx || 0, view: d.flow.phase === 2 ? 'cv' : 'chat', step: d.whatsappPagamento === 'pago' && readPaidSnapshots().includes(versionId(d.resume)) ? 'download' : d.flow.phase === 1 ? d.flow.step : next || 'pay', open: true, list: false, edit: d.flow.phase === 1 && d.flow.edit });
     setResumeOffer(null);
 
     // Pix aberto antes de fechar o navegador: reabre onde parou e já consulta se foi pago.

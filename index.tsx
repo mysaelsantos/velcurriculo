@@ -8,6 +8,7 @@ import '@fontsource/poppins/700.css';
 import '@fontsource/lato/400.css';
 import '@fontsource/lato/700.css';
 import './index.css';
+import { velAccountRoute } from './features/vel/velRoutes';
 import { installFocusRingFade } from './services/focusRingFade';
 import { installRoundedCarets } from './services/roundedCaret';
 
@@ -40,7 +41,7 @@ const isUserPortalRoute =
 //
 // So vale nestes hosts: a mesma build atende admin.*, os sites publicos *.velcurriculo.com.br
 // e app.*, que tambem abrem na raiz sem hash e sao escolhidos pelo dominio dentro do App.
-// Rotas com hash (#/perfil, #/admin...) seguem no app clássico.
+// A conta acompanha a interface escolhida; as rotas administrativas seguem no App.
 const VEL_DEFAULT_HOSTS = new Set(['velcurriculo.com.br', 'www.velcurriculo.com.br', 'localhost', '127.0.0.1']);
 const VEL_OPT_IN_HOSTS = new Set([...VEL_DEFAULT_HOSTS, 'teste.velcurriculo.com.br']);
 const uiParam = new URLSearchParams(window.location.search).get('ui');
@@ -69,7 +70,7 @@ const isWhatsappLink = /^#continuar=/.test(hash) && VEL_OPT_IN_HOSTS.has(hostnam
 window.addEventListener('hashchange', () => {
   if (/^#continuar=/.test(window.location.hash)) window.location.reload();
 });
-const isVelRoute = isWhatsappLink || (wantsVel && !isUserPortalRoute && (hash === '' || hash === '#' || hash === '#/' || isCouponLink));
+const isVelRoute = isWhatsappLink || (wantsVel && !isUserPortalRoute && (hash === '' || hash === '#' || hash === '#/' || isCouponLink || velAccountRoute(hash) !== null));
 
 /**
  * Cada tela num carregador proprio, dentro de um objeto — e NAO num ternario nem em `if`s.

@@ -10,6 +10,31 @@
   },
   "headers": [
     {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(self), microphone=(self), geolocation=(self), display-capture=()"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "base-uri 'self'; object-src 'none'; frame-ancestors 'self' https://*.velcurriculo.com.br; form-action 'self'"
+        },
+        {
+          "key": "Content-Security-Policy-Report-Only",
+          "value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://huggingface.co https://*.huggingface.co https://*.hf.co https://cdn.jsdelivr.net https://viacep.com.br https://brasilapi.com.br https://servicodados.ibge.gov.br; frame-src 'self' https://*.velcurriculo.com.br; report-uri /api/analytics/track?security=csp"
+        }
+      ]
+    },
+    {
       "source": "/ort/(.*)",
       "headers": [
         {
@@ -81,6 +106,10 @@
     {
       "source": "/api/portal/me",
       "destination": "/api/profile?route=portal-me"
+    },
+    {
+      "source": "/api/portal/jobs",
+      "destination": "/api/profile?route=portal-jobs"
     },
     {
       "source": "/api/portal/notifications/read",

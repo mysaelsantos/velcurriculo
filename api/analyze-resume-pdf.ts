@@ -1,3 +1,5 @@
+import { safeRequestError } from '../server/http/requestSecurity.js';
+import { logServerError } from '../server/http/safeLogging.js';
 import type { VercelRequest, VercelResponse } from '../server/http/vercelTypes.js';
 import { dentroDoLimite, ipDaRequisicao, tokenDeServicoValido } from '../server/http/protection.js';
 import { ANALYZE_SERVER_MAX_BODY_BYTES } from '../shared/analyzeLimits.js';
@@ -489,13 +491,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
      * (500) e, principalmente, do 422 que manda o usuario reenviar um arquivo que estava bom.
      */
     if (isProviderFailure(String(error?.message ?? ''))) {
-      console.error('[analyze-resume-pdf] falha do provedor de IA:', getSafeErrorMessage(error));
+      logServerError('[analyze-resume-pdf] falha do provedor de IA:', getSafeErrorMessage(error));
       return res.status(502).json({
         message: 'O servico de IA nao respondeu agora. O arquivo NAO foi analisado — tente novamente em instantes.',
       });
     }
 
-    console.error('[analyze-resume-pdf]', { message: getSafeErrorMessage(error) });
+    logServerError('[analyze-resume-pdf]', { message: getSafeErrorMessage(error) });
 
     return res.status(error?.message === 'RESOURCE_EXHAUSTED' ? 429 : 500).json({
       message: error?.message === 'RESOURCE_EXHAUSTED'

@@ -3,6 +3,6 @@ import '@fontsource/inter/400.css';
 import '@fontsource/inter/500.css';
 import '@fontsource/inter/600.css';
 import '@fontsource/inter/700.css';
-import '../../erp-interface-copy/index.css';
+import '../../portal-ui/index.css';
 
-export { default } from '../../erp-interface-copy/pages/PublicSite.tsx';
+export { default } from '../../portal-ui/pages/PublicSite.tsx';

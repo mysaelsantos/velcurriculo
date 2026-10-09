@@ -1,10 +1,14 @@
+import { logServerError } from '../server/http/safeLogging.js';
+import { protectRequest, limitSetting, safeRequestError } from '../server/http/requestSecurity.js';
+import { beginPixRequest, finishPixRequest, releasePixRequest } from '../server/security/pixRequests.js';
 import { randomUUID } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '../server/http/vercelTypes.js';
 import { BASE_PRICE, validateCoupon } from '../server/supabase/coupons.js';
 import { createPixPayment } from '../server/mercadopago/client.js';
-import { createPendingTransaction, attachPaymentToTransaction } from '../server/supabase/transactions.js';
+import { createPendingTransaction, findTransactionByExternalReference, syncTransactionFromPayment } from '../server/supabase/transactions.js';
 import { hasSupabaseServerConfig } from '../server/supabase/serverClient.js';
 import { isValidResumePayload, validateRequestBodySize } from '../server/http/guards.js';
+import {normalizePaymentProduct} from '../shared/paymentProduct.js';
 import {
   createStatusSecret,
   hashResumeSnapshot,
@@ -37,10 +41,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (req.method !== 'POST') return res.status(405).json({ message: 'Method not allowed.' });
 
+  let activeRequest: Awaited<ReturnType<typeof beginPixRequest>> | undefined;
   try {
+    await protectRequest(req, 'pix-create', limitSetting('PIX_CREATE_RATE_LIMIT_PER_HOUR', 30));
     const body = req.body || {};
     if (!validateRequestBodySize(body)) return res.status(413).json({ message: 'Payload muito grande para pagamento.' });
-    if (!body.email) return res.status(400).json({ message: 'Email obrigatorio.' });
+    if (typeof body.email !== 'string' || body.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email.trim())) return res.status(400).json({ message: 'Email válido obrigatório.' });
+    if (['firstName', 'lastName'].some(key => body[key] !== undefined && (typeof body[key] !== 'string' || body[key].length > 120)) ||
+      (body.coupon !== undefined && body.coupon !== null && (typeof body.coupon !== 'string' || body.coupon.length > 120))) return res.status(400).json({ message: 'Dados de pagamento inválidos.' });
     if (!isValidResumePayload(body.resume)) return res.status(400).json({ message: 'Curriculo obrigatorio para criar o Pix.' });
 
     const userEmail = String(body.email).toLowerCase().trim();
@@ -52,15 +60,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     if (!hasSupabaseServerConfig()) return res.status(503).json({ message: 'Backend de pagamento indisponivel.' });
     const resumeHash = hashResumeSnapshot(resumeSnapshot);
-    const statusSecret = createStatusSecret();
-    const statusSecretHash = hashStatusSecret(statusSecret);
-    const product = body.product === 'pdf_plus_site' ? 'pdf_plus_site' : 'pdf_only';
+    let statusSecret = createStatusSecret();
+    const product = normalizePaymentProduct(body.product);
+    if (!product) return res.status(400).json({ message: 'Produto inválido.' });
     const includesSite = product === 'pdf_plus_site';
     let finalAmount = includesSite ? BASE_PRICE + SITE_ADDON_PRICE : BASE_PRICE;
     let description = includesSite ? 'Curriculo Profissional + Site Curriculo' : 'Download Curriculo Profissional';
     let couponCode: string | null = null;
-
-    if (body.coupon && typeof body.coupon === 'string') {
+    const requestedCoupon = String(body.coupon || '').toUpperCase().trim();
+    // The identity is the customer's intent, not mutable prices or current coupon usage.
+    const request = await beginPixRequest(body.requestKey || randomUUID(), hashResumeSnapshot({ resume: resumeSnapshot, email: userEmail, product, couponCode: requestedCoupon } as any), statusSecret);
+    if (request.response) return res.status(200).json(request.response);
+    activeRequest = request;
+    statusSecret = request.secret;
+    const existing = await findTransactionByExternalReference(request.reference);
+    if (existing) {
+      if (existing.resume_hash !== resumeHash || existing.customer_email !== userEmail || existing.product !== product || (existing.coupon_code || '') !== requestedCoupon) throw new Error('Payment request mismatch.');
+      finalAmount = Number(existing.amount);
+      couponCode = existing.coupon_code || null;
+    } else if (requestedCoupon) {
       const validation = await validateCoupon(body.coupon, userEmail);
       if (!validation.valid || !validation.amount || !validation.coupon) {
         return res.status(400).json({ message: validation.message || 'Cupom invalido.' });
@@ -68,18 +86,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       finalAmount = includesSite ? SITE_ADDON_PRICE + validation.amount : validation.amount;
       couponCode = validation.coupon.code;
-      description += ` (Cupom ${couponCode} aplicado)`;
     }
-
-    const externalReference = randomUUID();
+    if (couponCode) description += ` (Cupom ${couponCode} aplicado)`;
+    const statusSecretHash = hashStatusSecret(statusSecret);
+    const externalReference = request.reference;
     let notificationUrl: string;
     try {
       notificationUrl = `${requestOrigin(req)}/api/mercadopago/webhook?source_news=webhooks`;
     } catch (originError) {
-      console.error('[create-pix-payment]', originError);
+      logServerError('[create-pix-payment]', originError);
       return res.status(503).json({ message: 'URL publica do webhook nao configurada.' });
     }
-    const idempotencyKey = randomUUID();
+    const idempotencyKey = externalReference;
 
     await createPendingTransaction({
       externalReference,
@@ -101,16 +119,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       lastName: body.lastName || 'VelCurriculo',
       externalReference,
       notificationUrl,
-      idempotencyKey
+      idempotencyKey,
+      product, resumeHash,
+      expiresAt: new Date(new Date(request.createdAt).getTime() + 600_000).toISOString()
     });
 
     if (!payment.id || !payment.point_of_interaction?.transaction_data) {
       throw new Error('Falha ao obter dados do Pix.');
     }
 
-    await attachPaymentToTransaction(externalReference, String(payment.id), payment);
+    await syncTransactionFromPayment(payment);
 
-    return res.status(200).json({
+    const result = {
       paymentId: payment.id,
       externalReference,
       qrCodeUrl: `data:image/png;base64,${payment.point_of_interaction.transaction_data.qr_code_base64}`,
@@ -120,9 +140,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       userEmail,
       statusSecret,
       product
-    });
+    };
+    await finishPixRequest(request, result);
+    activeRequest = undefined;
+    return res.status(200).json(result);
   } catch (error) {
-    console.error('[create-pix-payment]', error);
-    return res.status(500).json({ message: 'Erro ao processar pagamento.' });
+    logServerError('[create-pix-payment]', error);
+    const safe = safeRequestError(error);
+    return res.status(safe.status).json({ message: safe.message });
+  } finally {
+    if (activeRequest) await releasePixRequest(activeRequest).catch(() => undefined);
   }
 }

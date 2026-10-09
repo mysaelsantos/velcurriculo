@@ -36,6 +36,8 @@
     "features/**/*.ts",
     "features/**/*.tsx",
     "workers/**/*.ts",
+    "portal-ui/**/*.ts",
+    "portal-ui/**/*.tsx",
     "vite.config.ts"
   ],
   "exclude": [

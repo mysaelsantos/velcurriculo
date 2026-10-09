@@ -3,6 +3,11 @@ import '@fontsource/inter/400.css';
 import '@fontsource/inter/500.css';
 import '@fontsource/inter/600.css';
 import '@fontsource/inter/700.css';
-import '../../erp-interface-copy/index.css';
+import '../../portal-ui/index.css';
 
-export { StoreCustomizer as default } from '../../erp-interface-copy/pages/StoreCustomizer.tsx';
+import { StoreCustomizer } from '../../portal-ui/pages/StoreCustomizer.tsx';
+import { ToastProvider } from '../../portal-ui/components/Toast.tsx';
+
+export default function StoreCustomizerBridge() {
+  return <ToastProvider><StoreCustomizer /></ToastProvider>;
+}

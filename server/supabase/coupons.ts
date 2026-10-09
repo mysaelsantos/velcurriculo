@@ -1,11 +1,11 @@
 import type { Coupon } from '../../types.js';
-import { timingSafeEqual } from 'node:crypto';
+import { verifyPin } from '../security/pins.js';
 import { getSupabaseServerClient, hasSupabaseServerConfig } from './serverClient.js';
 
 export interface CouponValidationResult {
   valid: boolean;
   message?: string;
-  coupon?: Coupon;
+  coupon?: Pick<Coupon, 'code' | 'type' | 'value' | 'isActive'>;
   discount?: number;
   amount?: number;
 }
@@ -22,7 +22,7 @@ function mapCoupon(row: any): Coupon {
     maxUsesPerUser: Number(row.max_uses_per_user ?? row.maxUsesPerUser ?? 1),
     usedBy: row.used_by ?? row.usedBy ?? [],
     isActive: Boolean(row.is_active ?? row.isActive),
-    pin: row.pin ?? undefined,
+
     commissionPerUse: Number(row.commission_per_use ?? row.commissionPerUse ?? 1),
     totalWithdrawn: Number(row.total_withdrawn ?? row.totalWithdrawn ?? 0)
   };
@@ -40,17 +40,8 @@ function calculateDiscount(coupon: Coupon) {
   return 0;
 }
 
-function pinMatches(storedPin: unknown, inputPin: unknown) {
-  const stored = String(storedPin || '').trim();
-  const input = String(inputPin || '').trim();
-  if (!stored || !/^\d{4,8}$/.test(input)) return false;
-  const storedBuffer = Buffer.from(stored);
-  const inputBuffer = Buffer.from(input);
-  if (storedBuffer.length !== inputBuffer.length) return false;
-  return timingSafeEqual(storedBuffer, inputBuffer);
-}
-
 async function loadAffiliateCoupon(code: unknown, pin: unknown) {
+  if (!/^\d{6,8}$/.test(String(pin || ''))) return null;
   const cleanCode = String(code || '').toUpperCase().trim();
   if (!cleanCode || !hasSupabaseServerConfig()) return null;
 
@@ -62,7 +53,7 @@ async function loadAffiliateCoupon(code: unknown, pin: unknown) {
     .maybeSingle();
 
   if (error) throw error;
-  if (!data || !pinMatches(data.pin, pin)) return null;
+  if (!data || !await verifyPin(String(pin || ''), data.pin_hash)) return null;
   return mapCoupon(data);
 }
 
@@ -98,7 +89,7 @@ export async function getAffiliateDashboard(code: unknown, pin: unknown) {
     .reduce((sum, item) => sum + Number(item.amount || 0), 0);
 
   return {
-    coupon,
+    coupon: { ...coupon, usedBy: undefined },
     totals: {
       totalEarned: Number((Number(coupon.usageCount || 0) * Number(coupon.commissionPerUse || 0)).toFixed(2)),
       totalWithdrawn: Number(coupon.totalWithdrawn || 0),
@@ -118,43 +109,11 @@ export async function requestAffiliateWithdraw(input: { code?: unknown; pin?: un
     return { ok: false, status: 400, message: 'Informe uma chave PIX valida.' };
   }
 
-  const now = new Date();
-  if (now.getDay() !== 5) {
-    return { ok: false, status: 400, message: 'Saques ficam disponiveis apenas as sextas-feiras.' };
-  }
-
-  if (dashboard.totals.pendingAmount > 0) {
-    return { ok: false, status: 409, message: 'Ja existe um saque pendente para este cupom.' };
-  }
-
-  if (dashboard.totals.availableBalance < 5) {
-    return { ok: false, status: 400, message: 'O saldo minimo para saque e R$ 5,00.' };
-  }
-
-  const supabase = getSupabaseServerClient();
-  const { data, error } = await supabase
-    .from('withdraw_requests')
-    .insert({
-      coupon_code: dashboard.coupon.code,
-      amount: dashboard.totals.availableBalance,
-      pix_key: pixKey,
-      status: 'pending'
-    })
-    .select('id,coupon_code,requested_at,amount,pix_key,status')
-    .single();
-
+  const { data, error } = await getSupabaseServerClient().rpc('request_affiliate_withdraw', {
+    coupon_code_value: dashboard.coupon.code, pix_key_value: pixKey,
+  });
   if (error) throw error;
-  return {
-    ok: true,
-    withdrawRequest: {
-      id: data.id,
-      couponCode: data.coupon_code,
-      requestedAt: data.requested_at,
-      amount: Number(data.amount || 0),
-      pixKey: data.pix_key,
-      status: data.status
-    }
-  };
+  return data;
 }
 
 export async function validateCoupon(code: string, email?: string): Promise<CouponValidationResult> {
@@ -167,7 +126,7 @@ export async function validateCoupon(code: string, email?: string): Promise<Coup
   const supabase = getSupabaseServerClient();
   const { data, error } = await supabase.from('coupons').select('*').eq('code', cleanCode).maybeSingle();
 
-  if (error) return { valid: false, message: error.message };
+  if (error) throw error;
   if (!data) return { valid: false, message: 'Cupom não encontrado' };
 
   const coupon = mapCoupon(data);
@@ -191,7 +150,7 @@ export async function validateCoupon(code: string, email?: string): Promise<Coup
   const discount = Number(calculateDiscount(coupon).toFixed(2));
   return {
     valid: true,
-    coupon,
+    coupon: { code: coupon.code, type: coupon.type, value: coupon.value, isActive: coupon.isActive },
     discount,
     amount: Math.max(0.01, Number((BASE_PRICE - discount).toFixed(2)))
   };
@@ -212,8 +171,8 @@ export async function consumeCouponForPayment(code: string | null | undefined, e
   });
 
   if (error) {
-    console.warn('[coupons] RPC redeem_coupon_usage failed.', error.message);
-    return { ok: false, status: 'failed' as const, message: error.message };
+    console.warn('[coupons] RPC redeem_coupon_usage unavailable.');
+    return { ok: false, status: 'failed' as const, message: 'Consumo de cupom temporariamente indisponível.' };
   }
 
   if (!data) {

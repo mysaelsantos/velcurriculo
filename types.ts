@@ -319,6 +319,7 @@ export interface JobApplication {
 }
 
 export interface UserPortalDashboard {
+  access: 'account' | 'purchase';
   profile: UserProfile;
   resumes: UserResume[];
   site: PublicResumeSite | null;

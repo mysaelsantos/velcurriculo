@@ -1,10 +1,11 @@
+import { downloadPaidResume, profilePaymentProofs } from '../services/paidDownloads';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Download, ExternalLink, FileText, Globe2, Lock, LogOut, Save, UserRound } from 'lucide-react';
 import type { PublicResumeSite, ResumeData, UserProfile, UserResume } from '../types';
 import { downloadCanvaResumePdf } from '../services/canvaPdfDownload';
 import { downloadCanvaResumeDocx } from '../services/canvaDocxExport';
-
-const STORAGE_KEY = '@velcurriculo:profile_session_v1';
+import { useProfileSession } from './useProfileSession';
+import { ProfileLoadError } from './ProfileLoadError';
 
 type DashboardResume = UserResume & { renderToken?: string | null };
 
@@ -38,11 +39,8 @@ function profileFromResume(resume?: ResumeData | null) {
 }
 
 export default function ProfileModal({ isOpen, onClose, initialEmail = '', setupToken, showToast }: ProfileModalProps) {
-  const [sessionToken, setSessionToken] = useState('');
   const [email, setEmail] = useState(initialEmail);
   const [pin, setPin] = useState('');
-  const [dashboard, setDashboard] = useState<Dashboard | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
   const [isSavingSite, setIsSavingSite] = useState(false);
   const [selectedResumeId, setSelectedResumeId] = useState('');
   const [slug, setSlug] = useState('');
@@ -53,6 +51,22 @@ export default function ProfileModal({ isOpen, onClose, initialEmail = '', setup
   const [portfolioUrl, setPortfolioUrl] = useState('');
   const [linkedinUrl, setLinkedinUrl] = useState('');
   const [whatsappUrl, setWhatsappUrl] = useState('');
+  const {sessionToken,dashboard,isLoading,setIsLoading,loadError,loadDashboard,authenticate,logout}=useProfileSession<Dashboard>({
+    enabled:isOpen,
+    onError:message=>showToast(message,'warning'),
+    onDashboard:data=>{
+      const site=data.site, firstResume=data.resumes[0];
+      setSelectedResumeId(site?.resumeId || firstResume?.id || '');
+      setSlug(site?.slug || data.suggestedSlug || '');
+      setIsPublished(Boolean(site?.isPublished));
+      setTitle(site?.title || firstResume?.resumeSnapshot?.personalInfo?.jobTitle || '');
+      setBio(site?.bio || firstResume?.resumeSnapshot?.summary || '');
+      setAbout(site?.about || firstResume?.resumeSnapshot?.summary || '');
+      setPortfolioUrl(site?.portfolioUrl || '');
+      setLinkedinUrl(site?.linkedinUrl || firstResume?.resumeSnapshot?.personalInfo?.linkedin || '');
+      setWhatsappUrl(site?.whatsappUrl || firstResume?.resumeSnapshot?.personalInfo?.whatsappPhone || firstResume?.resumeSnapshot?.personalInfo?.phone || '');
+    },
+  });
 
   const selectedResume = useMemo(
     () => dashboard?.resumes.find(resume => resume.id === selectedResumeId) || dashboard?.resumes[0],
@@ -66,86 +80,19 @@ export default function ProfileModal({ isOpen, onClose, initialEmail = '', setup
     && dashboard.site.resumeId === selectedResume?.id
   );
 
-  const loadDashboard = async (token: string) => {
-    setIsLoading(true);
-    try {
-      const response = await fetch('/api/profile/me', {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.message || 'Sessão expirada.');
-      setDashboard(data);
-      const site = data.site as PublicResumeSite | null;
-      const firstResume = data.resumes?.[0] as DashboardResume | undefined;
-      setSelectedResumeId(site?.resumeId || firstResume?.id || '');
-      setSlug(site?.slug || data.suggestedSlug || '');
-      setIsPublished(Boolean(site?.isPublished));
-      setTitle(site?.title || firstResume?.resumeSnapshot?.personalInfo?.jobTitle || '');
-      setBio(site?.bio || firstResume?.resumeSnapshot?.summary || '');
-      setAbout(site?.about || firstResume?.resumeSnapshot?.summary || '');
-      setPortfolioUrl(site?.portfolioUrl || '');
-      setLinkedinUrl(site?.linkedinUrl || firstResume?.resumeSnapshot?.personalInfo?.linkedin || '');
-      setWhatsappUrl(site?.whatsappUrl || firstResume?.resumeSnapshot?.personalInfo?.whatsappPhone || firstResume?.resumeSnapshot?.personalInfo?.phone || '');
-    } catch (error) {
-      localStorage.removeItem(STORAGE_KEY);
-      setSessionToken('');
-      showToast((error as Error).message, 'warning');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   useEffect(() => {
     if (!isOpen) return;
     setEmail(initialEmail || email);
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored) {
-      try {
-        const parsed = JSON.parse(stored);
-        if (parsed.token) {
-          setSessionToken(parsed.token);
-          loadDashboard(parsed.token);
-        }
-      } catch {
-        localStorage.removeItem(STORAGE_KEY);
-      }
-    }
   }, [isOpen]);
 
-  const saveSession = (data: any) => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ token: data.token, expiresAt: data.expiresAt }));
-    setSessionToken(data.token);
-    loadDashboard(data.token);
-  };
-
   const submitAccess = async () => {
-    setIsLoading(true);
     try {
-      const endpoint = setupToken ? '/api/profile/setup-pin' : '/api/profile/login';
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, pin, setupToken })
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.message || 'Não foi possível acessar o perfil.');
-      saveSession(data);
+      if(!await authenticate({email,pin,setupToken,paymentProofs:profilePaymentProofs()}))return;
       setPin('');
       showToast(setupToken ? 'PIN criado. Seu perfil está pronto.' : 'Perfil aberto com sucesso.', 'success');
     } catch (error) {
       showToast((error as Error).message, 'error');
-    } finally {
-      setIsLoading(false);
     }
-  };
-
-  const logout = async () => {
-    if (sessionToken) {
-      await fetch('/api/profile/logout', { method: 'POST', headers: { Authorization: `Bearer ${sessionToken}` } }).catch(() => null);
-    }
-    localStorage.removeItem(STORAGE_KEY);
-    setSessionToken('');
-    setDashboard(null);
   };
 
   const downloadResume = async (resume: DashboardResume, format: 'pdf' | 'docx' = 'pdf') => {
@@ -155,8 +102,7 @@ export default function ProfileModal({ isOpen, onClose, initialEmail = '', setup
     }
     setIsLoading(true);
     try {
-      if (format === 'docx') await downloadCanvaResumeDocx(resume.resumeSnapshot);
-      else await downloadCanvaResumePdf(resume.resumeSnapshot);
+      await downloadPaidResume(resume.resumeSnapshot, format, { bearer: sessionToken });
       await loadDashboard(sessionToken);
     } catch (error) {
       showToast((error as Error).message || `Erro ao baixar ${format === 'docx' ? 'Word' : 'PDF'}.`, 'error');
@@ -232,6 +178,10 @@ export default function ProfileModal({ isOpen, onClose, initialEmail = '', setup
               {isLoading ? 'Aguarde...' : setupToken ? 'Criar PIN e entrar' : 'Entrar'}
             </button>
           </div>
+        ) : loadError && !dashboard ? (
+          <ProfileLoadError message={loadError} onRetry={()=>void loadDashboard(sessionToken)} onLogout={logout} />
+        ) : isLoading && !dashboard ? (
+          <div role="status" className="flex min-h-[50vh] items-center justify-center gap-3 text-sm text-slate-600"><Globe2 className="h-5 w-5 animate-spin" />Carregando perfil...</div>
         ) : (
           <div className="grid max-h-[calc(90vh-73px)] gap-0 overflow-y-auto lg:grid-cols-[330px_1fr]">
             <aside className="border-r border-gray-100 bg-gray-50 p-5">

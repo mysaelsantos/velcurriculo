@@ -1,0 +1,25 @@
+{
+  "source": "Common UI retained after authorized removal of ERP flows; Vel portal entry and API adapters",
+  "files": [
+    "components/CustomDropdown.tsx",
+    "components/ResponsivePhonePreview.tsx",
+    "components/Toast.tsx",
+    "components/customizer/PracticalControls.tsx",
+    "components/ui/Button.tsx",
+    "components/ui/Input.tsx",
+    "components/ui/Label.tsx",
+    "components/ui/Modal.tsx",
+    "components/ui/Select.tsx",
+    "components/ui/Separator.tsx",
+    "components/ui/Switch.tsx",
+    "components/ui/Textarea.tsx",
+    "hooks/useStoreCustomization.ts",
+    "index.css",
+    "lib/appLinks.ts",
+    "lib/storage.ts",
+    "lib/supabase.ts",
+    "lib/utils.ts",
+    "pages/PublicSite.tsx",
+    "pages/StoreCustomizer.tsx"
+  ]
+}

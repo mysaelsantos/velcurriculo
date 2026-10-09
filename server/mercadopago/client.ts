@@ -7,6 +7,9 @@ interface CreatePixPaymentInput {
   externalReference: string;
   notificationUrl: string;
   idempotencyKey: string;
+  expiresAt?: string;
+  product?: 'pdf_only' | 'pdf_plus_site';
+  resumeHash?: string;
 }
 
 const API_BASE = 'https://api.mercadopago.com/v1';
@@ -47,8 +50,9 @@ export async function createPixPayment(input: CreatePixPaymentInput): Promise<an
       transaction_amount: input.amount,
       description: input.description,
       payment_method_id: 'pix',
-      date_of_expiration: new Date(Date.now() + 600000).toISOString(),
+      date_of_expiration: input.expiresAt || new Date(Date.now() + 600000).toISOString(),
       external_reference: input.externalReference,
+      metadata: { product: input.product, resume_hash: input.resumeHash },
       notification_url: input.notificationUrl,
       payer: {
         email: input.email,

@@ -228,8 +228,8 @@ assert(!pdfPreviewSource.includes('1.35 * scale'), 'PDF.js preview must fit the 
 assert(pdfPreviewSource.includes('devicePixelRatio'), 'PDF.js preview should use devicePixelRatio for sharpness without changing CSS size.');
 assert(resumePdfSource.includes('margin: [margins[0], 22, 0, 15]'), 'Modern pdfmake header must keep left/top padding instead of placing text at page origin.');
 assert(resumePdfSource.includes('contactRows(resume)'), 'Modern pdfmake header contacts must use rows/columns instead of one overflowing line.');
-assert(createPixSource.includes("body.product === 'pdf_plus_site'") && createPixSource.includes('SITE_ADDON_PRICE + validation.amount'), 'PDF + site price must be calculated by the backend, including coupon handling.');
-assert(profileSource.includes('scryptSync') && profileSource.includes('timingSafeEqual'), 'Profile PIN must be hashed and verified with constant-time comparison.');
+assert(createPixSource.includes('normalizePaymentProduct(body.product)') && createPixSource.includes('SITE_ADDON_PRICE + validation.amount'), 'PDF + site price must be calculated by the backend, including coupon handling.');
+assert(profileSource.includes("../security/pins.js") && fs.readFileSync('server/security/pins.ts','utf8').includes('timingSafeEqual'), 'Profile PIN must be hashed and verified with constant-time comparison.');
 assert(profileSource.includes('RESERVED_SLUGS') && profileSource.includes('checkPublicSlugAvailability'), 'Public subdomain slugs must validate reserved names and uniqueness.');
 assert(appSource.includes('publicSiteSlug') && appSource.includes('<PublicResumeSite slug={publicSiteSlug} />'), 'Wildcard subdomains must render the public resume site instead of the main app.');
 

@@ -41,6 +41,7 @@ create table if not exists coupons (
   used_by text[] not null default '{}',
   is_active boolean not null default true,
   pin text,
+  pin_hash text,
   commission_per_use numeric not null default 1,
   total_withdrawn numeric not null default 0,
   created_at timestamptz not null default now()
@@ -326,9 +327,9 @@ drop policy if exists "public read active coupons" on public.coupons;
 drop policy if exists "public insert reviews" on public.reviews;
 drop policy if exists "public insert bugs" on public.bug_reports;
 
-create policy "public read active coupons" on public.coupons for select using (is_active = true);
-create policy "public insert reviews" on public.reviews for insert with check (true);
-create policy "public insert bugs" on public.bug_reports for insert with check (true);
+-- Coupon credentials are only accessible to the server.
+-- Reviews are inserted through the moderated API.
+-- Bug reports are inserted through the validated API.
 
 insert into storage.buckets (id, name, public)
 values ('pdf-renders', 'pdf-renders', false)
@@ -337,9 +338,9 @@ on conflict (id) do nothing;
 grant usage on schema public to anon, authenticated, service_role;
 grant all on all tables in schema public to service_role;
 grant all on all sequences in schema public to service_role;
-grant select on public.coupons to anon, authenticated;
-grant insert on public.reviews to anon, authenticated;
-grant insert on public.bug_reports to anon, authenticated;
+revoke all on public.coupons from anon, authenticated;
+revoke all on public.reviews from anon, authenticated;
+revoke all on public.bug_reports from anon, authenticated;
 grant all on public.user_profiles to service_role;
 grant all on public.profile_sessions to service_role;
 grant all on public.profile_setup_tokens to service_role;

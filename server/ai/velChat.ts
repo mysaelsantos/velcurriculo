@@ -1,3 +1,4 @@
+import { logServerError } from '../http/safeLogging.js';
 import type { VercelRequest, VercelResponse } from '../http/vercelTypes.js';
 import { dentroDoLimite, ipDaRequisicao, tokenDeServicoValido } from '../http/protection.js';
 import { cleanPrompt, generateTextWithAI, type AiMessage } from './client.js';
@@ -204,7 +205,7 @@ export async function handleVelChat(req: VercelRequest, res: VercelResponse) {
     }
     return res.status(200).json(inferVelOpen(parseVelChatReply(raw)));
   } catch (error: any) {
-    console.error('[vel-chat]', { message: getSafeErrorMessage(error) });
+    logServerError('[vel-chat]', { message: getSafeErrorMessage(error) });
     return res.status(error?.message === 'RESOURCE_EXHAUSTED' ? 429 : 502).json({
       message: error?.message === 'RESOURCE_EXHAUSTED'
         ? 'Muitas solicitações no momento. Tente novamente em 1 minuto.'

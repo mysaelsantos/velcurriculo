@@ -1,5 +1,7 @@
 # Vel Portal ERP UX Action Plan
 
+> Atualização de 8 de outubro de 2026: o conteúdo abaixo registra o plano e as evidências históricas da cópia do ERP. O plano de segurança aprovado depois substituiu a decisão de manter `erp-interface-copy` intacto; os componentes necessários foram extraídos para `portal-ui`. As marcações antigas de conclusão remota não comprovam a aplicação das migrações de segurança atuais. A sondagem atual encontrou contratos de banco ausentes e 11 rotas legadas sem implementação neste repositório. Para o estado atual, critérios de publicação e próxima frente, consultar [revisão de segurança](security-hardening-2026-10-08.md) e [plano de integração e impactos](portal-integration-impact-plan-2026-10-08.md).
+
 Documento vivo para guiar a copia fiel da experiencia publica/admin do ERP para o Vel Curriculo. Cada etapa so deve avancar quando houver evidencia tecnica registrada.
 
 ## Decisoes

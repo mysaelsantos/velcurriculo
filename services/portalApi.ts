@@ -1,4 +1,5 @@
-import type { ProfileSession, StoreSetting, UserPortalDashboard } from '../types';
+import type { JobApplication,JobPost,SavedJob,ProfileSession, StoreSetting, UserPortalDashboard } from '../types';
+import {readProfileResponse,ProfileRequestError} from './profileAccess';
 
 export type PortalSettingsMap = Record<string, string>;
 
@@ -22,10 +23,10 @@ export const DEFAULT_PORTAL_SETTINGS: PortalSettingsMap = {
   'navbar.tab_feed_visible': 'true',
   'navbar.tab_planos_visible': 'true',
   'navbar.tab_perfil_visible': 'true',
-  'navbar.tab_agendar_label': 'Agendar',
-  'navbar.tab_historico_label': 'Historico',
-  'navbar.tab_feed_label': 'Feed',
-  'navbar.tab_planos_label': 'Projetos',
+  'navbar.tab_agendar_label': 'Currículos',
+  'navbar.tab_historico_label': 'Site',
+  'navbar.tab_feed_label': 'Vagas',
+  'navbar.tab_planos_label': 'Avisos',
   'navbar.tab_perfil_label': 'Perfil',
   'loading.enabled': 'true',
   'loading.title': 'Vel Curriculo',
@@ -38,7 +39,7 @@ export const DEFAULT_PORTAL_SETTINGS: PortalSettingsMap = {
   'site.empty_title': 'Site publico',
   'site.empty_body': 'Publique uma pagina profissional a partir do seu curriculo.',
   'vagas.empty_title': 'Vagas chegando',
-  'vagas.empty_body': 'Este modulo fica preparado para oportunidades e candidaturas.',
+  'vagas.empty_body': 'Novas oportunidades aparecerão aqui.',
   'notificacoes.empty_title': 'Sem notificacoes',
   'notificacoes.empty_body': 'Alertas sobre curriculos, sites e vagas vao aparecer aqui.',
   'profile.title': 'Meu Perfil',
@@ -81,39 +82,82 @@ export function settingsArrayToMap(settings: StoreSetting[] = []): PortalSetting
 }
 
 export async function fetchPortalSettings(): Promise<PortalSettingsMap> {
-  const data = await readJson<{ settings: StoreSetting[] }>(await fetch('/api/portal/settings', { cache: 'no-store' }));
-  return settingsArrayToMap(data.settings);
+  return settingsArrayToMap(await fetchPortalSettingRows());
 }
 
-export async function fetchPortalDashboard(token: string): Promise<UserPortalDashboard> {
-  return readJson<UserPortalDashboard>(await fetch('/api/portal/me', {
+function readSettingRows(data: unknown): StoreSetting[] {
+  const rows = (data as {settings?: unknown} | null)?.settings;
+  if (!Array.isArray(rows) || rows.some(item => !item || typeof item.key !== 'string' || (item.value !== null && typeof item.value !== 'string'))) {
+    throw new Error('Não foi possível carregar as configurações. Tente novamente.');
+  }
+  return rows;
+}
+
+export async function fetchPortalSettingRows(): Promise<StoreSetting[]> {
+  return readSettingRows(await readJson(await fetch('/api/portal/settings', {cache:'no-store'})));
+}
+
+export async function saveAdminPortalSettingRows(token: string, settings: Array<{key: string; value: string}>): Promise<StoreSetting[]> {
+  const data = await readJson<{settings: StoreSetting[]; skipped?: boolean}>(await fetch('/api/admin/portal-settings', {
+    method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify({settings}),
+  }));
+  if (data?.skipped) throw new Error('Não foi possível salvar agora. Suas alterações continuam aqui para tentar novamente.');
+  return readSettingRows(data);
+}
+
+export async function fetchPortalDashboard(token: string,signal?:AbortSignal): Promise<UserPortalDashboard> {
+  const data=await readProfileResponse<UserPortalDashboard>(await fetch('/api/portal/me', {
     cache: 'no-store',
     headers: { Authorization: `Bearer ${token}` },
+    signal,
   }));
+  const text=(value:unknown)=>value==null||typeof value==='string';
+  if(!data.profile?.id || typeof data.profile.email!=='string'||!text(data.profile.name)||typeof data.suggestedSlug!=='string'
+    || !['account','purchase'].includes(data.access) || !Array.isArray(data.resumes)
+    || !Array.isArray(data.jobs)||!Array.isArray(data.notifications)||!Array.isArray(data.savedJobs)||!Array.isArray(data.applications)
+    ||data.resumes.some(row=>!row?.id||row.profileId!==data.profile.id||!row.resumeSnapshot?.personalInfo||!text(row.resumeSnapshot.personalInfo.name)||!text(row.resumeSnapshot.personalInfo.jobTitle))
+    ||data.jobs.some(row=>!row?.id||typeof row.title!=='string'||!text(row.description))
+    ||data.notifications.some(row=>!row?.id||typeof row.title!=='string'||typeof row.read!=='boolean'||!text(row.message))
+    ||data.savedJobs.some(row=>!row?.id||row.profileId!==data.profile.id||typeof row.jobId!=='string')
+    ||data.applications.some(row=>!row?.id||row.profileId!==data.profile.id||typeof row.jobId!=='string')
+    ||(data.site!==null&&(!data.site?.id||data.site.profileId!==data.profile.id)))
+    throw new ProfileRequestError(503,'Não foi possível carregar seu portal. Tente novamente.');
+  return data;
+}
+
+export async function fetchPublishedPortalJobs(signal?:AbortSignal):Promise<JobPost[]> {
+  const data=await readProfileResponse<{jobs:JobPost[]}>(await fetch('/api/portal/jobs',{cache:'no-store',signal}));
+  if(!Array.isArray(data.jobs)||data.jobs.some(job=>!job?.id||job.status!=='published'||typeof job.title!=='string'||(job.description!=null&&typeof job.description!=='string')))throw new Error('Não foi possível carregar as vagas. Tente novamente.');
+  return data.jobs;
 }
 
 export async function loginPortalWithPin(email: string, pin: string): Promise<ProfileSession> {
   return readJson<ProfileSession>(await fetch('/api/profile/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, pin }),
+    body: JSON.stringify({ email, pin, paymentProofs:(await import('./paidDownloads')).profilePaymentProofs() }),
   }));
 }
 
-export async function markPortalNotificationRead(token: string, id: string) {
-  return readJson(await fetch('/api/portal/notifications/read', {
+export async function markPortalNotificationRead(token: string, id: string,signal?:AbortSignal) {
+  const data=await readProfileResponse<{notification:UserPortalDashboard['notifications'][number]}>(await fetch('/api/portal/notifications/read', {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ id }),
+    signal,
   }));
+  if(data.notification?.id!==id||data.notification.read!==true)throw new Error('Não foi possível confirmar a leitura do aviso.');
+  return data;
 }
 
-export async function togglePortalSavedJob(token: string, jobId: string) {
-  return readJson(await fetch('/api/portal/saved-job', {
+export async function togglePortalSavedJob(token: string, jobId: string,saved:boolean,signal?:AbortSignal) {
+  const data=await readProfileResponse<{saved:boolean;jobId:string;item:SavedJob|null}>(await fetch('/api/portal/saved-job', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ jobId }),
+    body: JSON.stringify({ jobId,saved }),signal,
   }));
+  if(data.saved!==saved||data.jobId!==jobId||(saved&&(!data.item?.id||data.item.jobId!==jobId))||(!saved&&data.item!==null))throw new Error('Não foi possível confirmar a alteração.');
+  return data;
 }
 
 export async function savePortalSite(token: string, payload: Record<string, unknown>) {
@@ -124,22 +168,16 @@ export async function savePortalSite(token: string, payload: Record<string, unkn
   }));
 }
 
-export async function startPortalJobApplication(token: string, payload: Record<string, unknown>) {
-  return readJson(await fetch('/api/portal/job-application', {
+export async function startPortalJobApplication(token: string, payload: Record<string, unknown>,signal?:AbortSignal) {
+  const data=await readProfileResponse<{application:JobApplication}>(await fetch('/api/portal/job-application', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify(payload),
+    body: JSON.stringify(payload),signal,
   }));
+  if(!data.application?.id||data.application.jobId!==payload.jobId)throw new Error('Não foi possível confirmar o registro.');
+  return data;
 }
 
 export async function saveAdminPortalSettings(token: string, settings: Array<{ key: string; value: string }>) {
-  const data = await readJson<{ settings: StoreSetting[]; skipped?: boolean }>(await fetch('/api/admin/portal-settings', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ settings }),
-  }));
-  if (data.skipped) {
-    throw new Error('A migration do portal ainda nao foi aplicada no Supabase. O preview funciona, mas salvar exige a tabela store_settings.');
-  }
-  return settingsArrayToMap(data.settings);
+  return settingsArrayToMap(await saveAdminPortalSettingRows(token,settings));
 }

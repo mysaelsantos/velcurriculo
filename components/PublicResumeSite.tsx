@@ -1,3 +1,5 @@
+import { downloadPaidResume } from '../services/paidDownloads';
+import { safeWebLink } from '../shared/webLinks';
 ﻿import React, { useEffect, useState } from 'react';
 import { Briefcase, Calendar, ChevronDown, Download, FileText, GraduationCap, Languages, Linkedin, Mail, MessageCircle, Sparkles } from 'lucide-react';
 import type { PublicResumeSite as PublicResumeSiteType, ResumeData } from '../types';
@@ -95,8 +97,8 @@ export default function PublicResumeSite({ slug }: PublicResumeSiteProps) {
     setDownloadingFormat(format);
     try {
       if (!resume) throw new Error('Currículo indisponível.');
-      if (format === 'docx') await downloadCanvaResumeDocx(resume);
-      else await downloadCanvaResumePdf(resume);
+      if (format === 'docx') await downloadPaidResume(resume, 'docx', { publicSlug: slug });
+      else await downloadPaidResume(resume, 'pdf', { publicSlug: slug });
     } catch (error) {
       alert((error as Error).message);
     } finally {
@@ -135,7 +137,7 @@ export default function PublicResumeSite({ slug }: PublicResumeSiteProps) {
   const personal = resume.personalInfo;
   const title = site.title || personal.jobTitle || 'Profissional';
   const about = site.about || resume.summary || '';
-  const linkedinUrl = site.linkedinUrl || personal.linkedin || '';
+  const linkedinUrl = safeWebLink(site.linkedinUrl || personal.linkedin);
   const whatsUrl = whatsappHref(site.whatsappUrl || personal.whatsappPhone || personal.phone);
   const experiences = (resume.experiences || []).slice(0, MAX_PROFESSIONAL_EXPERIENCES);
 

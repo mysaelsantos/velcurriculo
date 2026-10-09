@@ -1,3 +1,4 @@
+import { RequestSecurityError } from '../http/requestSecurity.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { getSupabaseServerClient, hasSupabaseServerConfig } from './serverClient.js';
 
@@ -30,7 +31,7 @@ export async function createRenderToken(paymentId: string, email?: string | null
 
 export async function claimRenderToken(token?: string | null) {
   const cleanToken = String(token || '').trim();
-  if (!cleanToken || !hasSupabaseServerConfig()) return { valid: false, message: 'Token invalido.' };
+  if (!/^[a-f0-9]{64}$/i.test(cleanToken) || !hasSupabaseServerConfig()) return { valid: false, message: 'Token invalido.' };
 
   const supabase = getSupabaseServerClient();
   const tokenHash = hashToken(cleanToken);
@@ -52,7 +53,7 @@ export async function claimRenderToken(token?: string | null) {
     .select('payment_id, customer_email, resume_hash')
     .maybeSingle();
 
-  if (error) return { valid: false, message: error.message };
+  if (error) throw new RequestSecurityError(503, 'Autorização temporariamente indisponível.');
   if (!data) return { valid: false, message: 'Token expirado, ja utilizado ou em processamento.' };
 
   return {
@@ -69,12 +70,19 @@ export async function completeRenderTokenClaim(claimId?: string | null) {
   if (!cleanClaimId || !hasSupabaseServerConfig()) return false;
 
   const supabase = getSupabaseServerClient();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('render_tokens')
     .update({ used_at: new Date().toISOString() })
     .eq('claim_id', cleanClaimId)
-    .is('used_at', null);
+    .is('used_at', null).select('id');
 
   if (error) throw error;
+  if (!data?.length) throw new RequestSecurityError(503, 'Autorização temporariamente indisponível. Tente novamente.');
   return true;
+}
+
+export async function releaseRenderTokenClaim(claimId: string) {
+  const { error } = await getSupabaseServerClient().from('render_tokens')
+    .update({ claimed_at: null, claim_expires_at: null, claim_id: null }).eq('claim_id', claimId).is('used_at', null);
+  if (error) throw error;
 }

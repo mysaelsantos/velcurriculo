@@ -8,7 +8,7 @@ export function jsonSize(value: unknown) {
 }
 
 export function validateRequestBodySize(value: unknown) {
-  return jsonSize(value) <= MAX_JSON_BODY_BYTES;
+  try { return jsonSize(value) <= MAX_JSON_BODY_BYTES; } catch { return false; }
 }
 
 export function validatePdfResponseSize(byteLength: number) {
@@ -16,8 +16,40 @@ export function validatePdfResponseSize(byteLength: number) {
 }
 
 export function isValidResumePayload(resume: unknown): resume is ResumeData {
-  const candidate = resume as Partial<ResumeData> | undefined;
-  return Boolean(candidate?.personalInfo && candidate?.style);
+  if (!resume || typeof resume !== 'object' || Array.isArray(resume)) return false;
+  const candidate = resume as Partial<ResumeData>;
+  if (!candidate.personalInfo || typeof candidate.personalInfo !== 'object' || Array.isArray(candidate.personalInfo) ||
+      !candidate.style || typeof candidate.style !== 'object' || Array.isArray(candidate.style)) return false;
+  for (const [key, value] of Object.entries(candidate.personalInfo)) {
+    if (value !== undefined && typeof value !== 'string') return false;
+    if (typeof value === 'string' && value.length > (key === 'profilePicture' ? MAX_JSON_BODY_BYTES : 2000)) return false;
+  }
+  if (candidate.summary !== undefined && (typeof candidate.summary !== 'string' || candidate.summary.length > 20000)) return false;
+  if (typeof candidate.style.template !== 'string' || typeof candidate.style.color !== 'string') return false;
+  if (!/^#[a-f0-9]{3,8}$/i.test(candidate.style.color) || candidate.style.template.length > 80) return false;
+  for (const key of ['showQRCode', 'showLinkedinQr']) {
+    const value = (candidate.style as any)[key];
+    if (value !== undefined && typeof value !== 'boolean') return false;
+  }
+  const arrays = ['experiences', 'education', 'courses', 'languages', 'skills', 'qrLinks'];
+  for (const key of arrays) {
+    const value = (candidate as any)[key];
+    if (value !== undefined && (!Array.isArray(value) || value.length > 100)) return false;
+  }
+  if (candidate.skills?.some(skill => typeof skill !== 'string' || skill.length > 2000)) return false;
+  for (const key of ['experiences', 'education', 'courses', 'languages', 'qrLinks']) {
+    const rows = (candidate as any)[key] as unknown[] | undefined;
+    if (rows?.some(row => !row || typeof row !== 'object' || Array.isArray(row) ||
+        Object.values(row).some(value => value !== undefined && (typeof value !== 'string' || value.length > 20000)))) return false;
+  }
+  const scan = (value: unknown, depth = 0): boolean => {
+    if (depth > 12) return false;
+    if (typeof value === 'string') return value.length <= MAX_JSON_BODY_BYTES;
+    if (typeof value === 'number') return Number.isFinite(value);
+    if (!value || typeof value !== 'object') return true;
+    return Object.values(value).every(item => scan(item, depth + 1));
+  };
+  return scan(candidate);
 }
 
 export function isValidPdfRenderRequest(body: unknown): body is PdfRenderRequest {

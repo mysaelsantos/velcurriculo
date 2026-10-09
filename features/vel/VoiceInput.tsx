@@ -22,6 +22,10 @@ type Props = {
   label?: string;
   /** Avisa só quando a sessão começa/termina, sem propagar atualizações do nível do microfone. */
   onActiveChange?(active: boolean): void;
+  /** Só fica ligado enquanto o microfone está ouvindo. */
+  onListeningChange?(listening: boolean): void;
+  /** Atualiza o medidor no pai sem redesenhar o painel a cada mudança de volume. */
+  levelRef?: { current: number };
 };
 
 const MicIcon = () => (
@@ -50,13 +54,17 @@ const Spinner = ({ color, active }: { color: string; active: boolean }) => (
   </svg>
 );
 
-export default function VoiceInput({ value, onChange, textareaRef, maxLength, size = 40, style, label = 'Ditar por voz', onActiveChange }: Props) {
+export default function VoiceInput({ value, onChange, textareaRef, maxLength, size = 40, style, label = 'Ditar por voz', onActiveChange, onListeningChange, levelRef }: Props) {
   const voice = useVoiceDictation({ value, onChange, textareaRef, maxLength });
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [bubble, setBubble] = useState<{ text: string; top: number } | null>(null);
   const active = voice.state === 'preparing' || voice.state === 'listening' || voice.state === 'working';
   useLayoutEffect(() => { onActiveChange?.(active); }, [active, onActiveChange]);
   useLayoutEffect(() => () => { onActiveChange?.(false); }, [onActiveChange]);
+  useLayoutEffect(() => { onListeningChange?.(voice.state === 'listening'); }, [voice.state, onListeningChange]);
+  useLayoutEffect(() => () => { onListeningChange?.(false); }, [onListeningChange]);
+  useLayoutEffect(() => { if (levelRef) levelRef.current = voice.state === 'listening' ? voice.level : 0; }, [levelRef, voice.level, voice.state]);
+  useLayoutEffect(() => () => { if (levelRef) levelRef.current = 0; }, [levelRef]);
 
   // Aviso/erro: balão fora do painel (que tem overflow oculto), some sozinho.
   useEffect(() => {

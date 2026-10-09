@@ -21,11 +21,17 @@ const USUARIOS: Record<string, { id: string; email: string }> = {
   'tok-porcento': { id: 'u-porcento', email: '%@vel.test' },
   // admin LEGITIMO com `_` no e-mail: o escape tem de preservar o `_` literal, nao apaga-lo
   'tok-sublinhado': { id: 'u-sem-id-2', email: 'Ana_Lima@vel.test' },
+  'tok-bound-other': { id: 'u-bound-other', email: 'bound@vel.test' },
+  'tok-unconfirmed': { id: 'u-unconfirmed', email: 'unconfirmed@vel.test' },
+  'tok-inactive': { id: 'u-inactive', email: 'inactive@vel.test' },
 };
-const POR_ID: Record<string, { role: string; is_active: boolean }> = { 'u-dono': { role: 'owner', is_active: true } };
+const POR_ID: Record<string, { role: string; is_active: boolean }> = { 'u-dono': { role: 'owner', is_active: true },'u-inactive':{role:'owner',is_active:false} };
 const POR_EMAIL = [
   { email: 'dono@vel.test', role: 'owner', is_active: true },
   { email: 'ana_lima@vel.test', role: 'admin', is_active: true },
+  { email: 'bound@vel.test', role: 'owner', is_active: true, user_id:'u-already-bound' },
+  { email: 'unconfirmed@vel.test', role: 'owner', is_active: true },
+  { email: 'inactive@vel.test', role: 'owner', is_active: true },
 ];
 
 function ilike(valor: string, padrao: string) {
@@ -46,7 +52,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => 
   const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } });
   if (u.pathname.endsWith('/auth/v1/user')) {
     const tok = (new Headers(init.headers).get('authorization') || '').replace(/^Bearer\s+/i, '');
-    return USUARIOS[tok] ? json({ ...USUARIOS[tok], aud: 'authenticated' }) : json({ msg: 'invalid JWT' }, 401);
+    return USUARIOS[tok] ? json({ ...USUARIOS[tok], aud: 'authenticated', email_confirmed_at: tok==='tok-unconfirmed'?null:'2026-10-01T00:00:00Z' }) : json({ msg: 'invalid JWT' }, 401);
   }
   if (u.pathname.endsWith('/rest/v1/admin_users')) {
     const id = u.searchParams.get('user_id')?.replace(/^eq\./, '');
@@ -73,6 +79,9 @@ conferir((await verifySupabaseAdmin('tok-curinga')) === null, '"d_no@" NAO vira 
 conferir((await verifySupabaseAdmin('tok-porcento')) === null, '"%@" NAO vira admin (curinga %)');
 conferir((await verifySupabaseAdmin('tok-sublinhado'))?.role === 'admin', 'admin com "_" no e-mail entra (o "_" e literal, nao some)');
 conferir((await verifySupabaseAdmin('tok-inventado')) === null, 'token invalido nao entra');
+conferir((await verifySupabaseAdmin('tok-bound-other')) === null, 'email nao substitui identidade administrativa vinculada');
+conferir((await verifySupabaseAdmin('tok-unconfirmed')) === null, 'email nao confirmado nao entra');
+conferir((await verifySupabaseAdmin('tok-inactive')) === null, 'identidade desativada nao usa outro grant por email');
 // vivacidade: o caminho do e-mail precisa ter sido exercitado, senao o teste nao prova nada
 conferir(consultasPorEmail >= 3, `fallback por e-mail exercitado (${consultasPorEmail} consultas)`);
 

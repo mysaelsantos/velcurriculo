@@ -1,3 +1,6 @@
+import { logServerError } from '../server/http/safeLogging.js';
+import { validateRequestBodySize as safeBodySize } from '../server/http/guards.js';
+import { protectRequest, limitSetting, safeRequestError } from '../server/http/requestSecurity.js';
 import type { VercelRequest, VercelResponse } from '../server/http/vercelTypes.js';
 import { cleanPrompt, generateTextWithAI } from '../server/ai/client.js';
 import { buildSkillsMessages } from '../server/ai/prompts.js';
@@ -10,6 +13,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ message: 'Method Not Allowed' });
 
   try {
+    await protectRequest(req, 'skills', limitSetting('SKILLS_RATE_LIMIT_PER_HOUR', 60));
+    if (!safeBodySize(req.body) && req.body?.task !== 'transcribe_audio') return res.status(413).json({ message: 'Pedido muito grande.' });
     const jobTitle = cleanPrompt(req.body?.jobTitle, 200);
     const experience = cleanPrompt(req.body?.experience, 2000);
     const existingSkills = Array.isArray(req.body?.existingSkills)
@@ -69,7 +74,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     return res.status(200).json({ skills });
   } catch (error: any) {
-    console.error('[suggest-skills]', { message: getSafeErrorMessage(error) });
+    if (error?.status === 429 || error?.status === 503) { const safe = safeRequestError(error); return res.status(safe.status).json({ message: safe.message }); }
+    logServerError('[suggest-skills]', { message: getSafeErrorMessage(error) });
     return res.status(error?.message === 'RESOURCE_EXHAUSTED' ? 429 : 500).json({
       message: error?.message === 'RESOURCE_EXHAUSTED'
         ? 'O sistema esta com alta demanda. Tente novamente em alguns segundos.'

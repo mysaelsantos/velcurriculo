@@ -1,3 +1,4 @@
+import { logServerError } from '../server/http/safeLogging.js';
 import type { VercelRequest, VercelResponse } from '../server/http/vercelTypes.js';
 import { getPayment } from '../server/mercadopago/client.js';
 import { createRenderToken } from '../server/supabase/renderTokens.js';
@@ -6,11 +7,14 @@ import {
   syncTransactionFromPayment
 } from '../server/supabase/transactions.js';
 import { createProfileSetupToken, provisionProfileFromTransaction } from '../server/supabase/profiles.js';
+import { protectRequest, limitSetting, safeRequestError } from '../server/http/requestSecurity.js';
+import { validateRequestBodySize } from '../server/http/guards.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'no-store');
 
   if (req.method !== 'POST') return res.status(405).json({ message: 'Metodo nao permitido.' });
+  if (!validateRequestBodySize(req.body)) return res.status(413).json({ message: 'Pedido muito grande.' });
 
   const body = req.body || {};
   const paymentId = body.paymentId;
@@ -26,6 +30,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
+    await protectRequest(req, 'payment-status', limitSetting('PAYMENT_STATUS_RATE_LIMIT_PER_HOUR', 1200));
     let transaction = await findAuthorizedStatusTransaction({
       paymentId: String(paymentId),
       externalReference: String(externalReference),
@@ -72,7 +77,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     return res.status(200).json(response);
   } catch (error: any) {
-    console.error('[get-payment-status]', error);
-    return res.status(error?.status === 404 ? 404 : 500).json({ message: 'Erro ao verificar status.' });
+    logServerError('[get-payment-status]', error);
+    const safe = safeRequestError(error);
+    return res.status(safe.status).json({ message: safe.message });
   }
 }

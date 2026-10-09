@@ -1,0 +1,40 @@
+.vel-portal { min-height: 100dvh; --portal-card:#222; }
+.vel-portal-container { height:100dvh; max-width:500px; margin:auto; display:flex; flex-direction:column; overflow:hidden; }
+.vel-portal-header { display:flex; justify-content:space-between; align-items:center; padding:calc(16px + env(safe-area-inset-top)) 20px 12px; }
+.vel-portal-header>span { font-weight:700; }
+.vel-portal-main { flex:1; min-height:0; overflow-y:auto; padding:12px 20px calc(112px + env(safe-area-inset-bottom)); overscroll-behavior:contain; }
+.vel-portal h1 { font-size:26px; font-weight:750; line-height:1.2; margin:0 0 16px; }
+.vel-portal h2 { font-size:19px; font-weight:650; margin:8px 0 12px; }
+.vel-portal h3 { font-size:17px; font-weight:650; }
+.vel-portal p { font-size:14px; line-height:1.65; opacity:.8; margin:8px 0; }
+.vel-portal small { font-size:12px; opacity:.7; }
+.vel-portal-card { padding:20px; background:var(--portal-card); border-radius:var(--portal-radius); box-shadow:var(--portal-card-shadow); margin:14px 0; }
+.vel-portal h1,.vel-portal h2,.vel-portal h3 { font-family:var(--portal-heading-font); }
+.vel-portal-main { zoom:var(--portal-scale); }
+.vel-portal-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:16px; }
+.vel-portal button:not(.booking-nav-item),.vel-portal-button { display:inline-flex; align-items:center; justify-content:center; gap:7px; padding:10px 15px; border:0; border-radius:var(--portal-button-radius); background:var(--portal-button); color:var(--portal-button-text); font-size:13px; font-weight:600; cursor:pointer; }
+.vel-portal button:disabled { opacity:.5; cursor:default; }
+.vel-portal a { font-size:13px; text-decoration:underline; }
+.vel-portal a.vel-portal-button { text-decoration:none; margin-top:15px; }
+.vel-portal button:focus-visible,.vel-portal a:focus-visible { outline:2px solid var(--booking-primary); outline-offset:3px; }
+.vel-portal form { display:grid; gap:14px; margin-top:18px; }
+.vel-portal label { display:grid; gap:7px; font-size:13px; }
+.vel-portal input:not([type=checkbox]),.vel-portal textarea,.vel-portal select { width:100%; min-height:44px; padding:10px 12px; background:rgba(127,127,127,.1); color:inherit; border:1px solid rgba(127,127,127,.3); border-radius:var(--portal-button-radius); font:inherit; }
+.vel-portal textarea { min-height:110px; resize:vertical; }
+.vel-portal option { color:#111; background:#fff; }
+.vel-portal input:focus,.vel-portal textarea:focus,.vel-portal select:focus { outline:2px solid var(--booking-primary); outline-offset:1px; }
+.vel-portal-checkbox { display:flex!important; align-items:center; }
+.vel-portal-hero { position:relative; overflow:hidden; border-radius:var(--portal-radius); margin-bottom:28px; }
+.vel-portal-hero-bg,.vel-portal-hero>video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.vel-portal-hero-copy { position:relative; padding:22px 4px; }
+.vel-portal-hero:has(.vel-portal-hero-bg) .vel-portal-hero-copy,.vel-portal-hero:has(video) .vel-portal-hero-copy { padding:24px; background:rgba(0,0,0,.65); color:white; }
+.vel-portal-logo { width:64px; height:64px; object-fit:contain; margin-bottom:20px; }
+.vel-portal-hero small { display:block; margin-bottom:12px; }
+.vel-portal-description { white-space:pre-wrap; overflow-wrap:anywhere; }
+.vel-portal-announcement { padding:12px 20px; display:flex; align-items:center; gap:12px; background:var(--portal-card); font-size:13px; }
+.vel-portal footer { margin-top:32px; font-size:12px; opacity:.55; text-align:center; }
+.vel-portal-dialog { position:fixed; inset:0; z-index:90; background:rgba(0,0,0,.7); color:inherit; display:flex; align-items:flex-end; justify-content:center; padding:20px; overflow-y:auto; border:0; margin:0; width:100%; height:100%; max-width:none; max-height:none; }
+.vel-portal-dialog::backdrop { background:transparent; }
+.vel-portal-dialog>.vel-portal-card { width:100%; max-width:460px; margin:auto auto 0; }
+.vel-portal .booking-nav-item { background:transparent; border:0; }
+@media(prefers-reduced-motion:reduce){.vel-portal *{animation:none!important;transition:none!important;}}

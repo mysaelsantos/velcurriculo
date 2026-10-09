@@ -30,7 +30,7 @@ export const VelLogo = ({ style }: { style?: React.CSSProperties }) => (
   </svg>
 );
 
-export default function VelIntro({ leaving, onBegin, rootRef }: { leaving: boolean; onBegin: (idx: number) => void; rootRef: React.RefObject<HTMLDivElement> }) {
+export default function VelIntro({ leaving, onBegin, rootRef, desktop = false }: { leaving: boolean; onBegin: (idx: number) => void; rootRef: React.RefObject<HTMLDivElement>; desktop?: boolean }) {
   const [inn, setInn] = useState(false);
   const [settled, setSettled] = useState(false);
   const [idx, setIdx] = useState(1);
@@ -119,20 +119,20 @@ export default function VelIntro({ leaving, onBegin, rootRef }: { leaving: boole
 
   return (
     <>
-      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 54, zIndex: 31, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', opacity: inn ? 1 : 0, transform: leaving ? 'none' : 'translateY(36px) scale(1.5)', transition: 'opacity .8s ease .2s, transform .85s cubic-bezier(.65,0,.35,1)' }}>
+      <div style={{ position: 'absolute', top: 0, left: desktop ? 70 : 0, right: desktop ? undefined : 0, height: 54, zIndex: 31, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', opacity: inn ? 1 : 0, transformOrigin: desktop ? 'left center' : 'center', transform: leaving ? 'none' : 'translateY(36px) scale(1.5)', transition: 'opacity .8s ease .2s, transform .85s cubic-bezier(.65,0,.35,1)' }}>
         <VelLogo />
       </div>
-      <div style={{ position: 'absolute', inset: 0, zIndex: 30, background: '#fff', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 40, padding: '70px 24px 48px', boxSizing: 'border-box', opacity: leaving ? 0 : 1, transform: leaving ? 'scale(.97)' : 'none', transition: 'opacity .55s ease, transform .7s cubic-bezier(.16,1,.3,1)', pointerEvents: leaving ? 'none' : 'auto' }}>
-        <div onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} style={{ position: 'relative', width: '100%', maxWidth: 380, height: 340, perspective: 1200, perspectiveOrigin: '50% 40%', touchAction: 'pan-y', userSelect: 'none', WebkitUserSelect: 'none', cursor: dragging ? 'grabbing' : 'grab' }}>
+      <div className={desktop ? 'vel-intro-content is-desktop' : 'vel-intro-content'} style={{ position: 'absolute', inset: 0, zIndex: 30, background: '#fff', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 40, padding: '70px 24px 48px', boxSizing: 'border-box', opacity: leaving ? 0 : 1, transform: leaving ? 'scale(.97)' : 'none', transition: 'opacity .55s ease, transform .7s cubic-bezier(.16,1,.3,1)', pointerEvents: leaving ? 'none' : 'auto' }}>
+        <div onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} style={{ position: 'relative', width: '100%', maxWidth: 'var(--vel-intro-carousel-width, 380px)', height: 'var(--vel-intro-carousel-height, 340px)', flexShrink: desktop ? 0 : 1, perspective: 1200, perspectiveOrigin: '50% 40%', touchAction: 'pan-y', userSelect: 'none', WebkitUserSelect: 'none', cursor: dragging ? 'grabbing' : 'grab' }}>
           {CARDS.map((c, i) => {
             const r = rel(i, idx), p = wrap3(r + dx / STEP), ap = Math.abs(p), a1 = Math.min(ap, 1);
             const t = inn
-              ? `translate3d(${(p * 112).toFixed(1)}px,${(a1 * 10).toFixed(1)}px,${(30 - ap * 120).toFixed(1)}px) rotateY(${(-p * 22).toFixed(1)}deg) rotateZ(${(p * 1.5).toFixed(2)}deg) scale(${(1 - 0.16 * a1).toFixed(3)})`
+              ? `translate3d(calc(${p.toFixed(3)} * var(--vel-intro-card-spread, 112px)),${(a1 * 10).toFixed(1)}px,${(30 - ap * 120).toFixed(1)}px) rotateY(${(-p * 22).toFixed(1)}deg) rotateZ(${(p * 1.5).toFixed(2)}deg) scale(${(1 - 0.16 * a1).toFixed(3)})`
               : 'translate3d(-560px,-10px,-160px) rotateY(60deg) rotateZ(-6deg)';
             const mine = viewer?.idx === i;
             const cr = crop(i);
             return (
-              <div key={c.src} data-ci={i} style={{ position: 'absolute', left: '50%', top: '50%', width: 186, marginLeft: -93, marginTop: -Math.round(186 / cr.ar) / 2, zIndex: ap < 0.5 ? 3 : ap > 1.02 || (!dragging && i === wrapI) ? 1 : 2, transformStyle: 'preserve-3d', transform: t, opacity: inn ? Math.max(0, Math.min(1, 1 - (ap - 1) * 4)) : 0, transition: !settled ? `transform 1.5s cubic-bezier(.16,1,.3,1) ${c.d}, opacity .6s ease ${c.d}` : dragging ? 'none' : 'transform .7s cubic-bezier(.16,1,.3,1), opacity .4s ease' }}>
+              <div key={c.src} data-ci={i} style={{ position: 'absolute', left: '50%', top: '50%', width: 'var(--vel-intro-card-width, 186px)', marginLeft: 'calc(var(--vel-intro-card-width, 186px) / -2)', marginTop: `calc(var(--vel-intro-card-width, 186px) / ${-2 * cr.ar})`, zIndex: ap < 0.5 ? 3 : ap > 1.02 || (!dragging && i === wrapI) ? 1 : 2, transformStyle: 'preserve-3d', transform: t, opacity: inn ? Math.max(0, Math.min(1, 1 - (ap - 1) * 4)) : 0, transition: !settled ? `transform 1.5s cubic-bezier(.16,1,.3,1) ${c.d}, opacity .6s ease ${c.d}` : dragging ? 'none' : 'transform .7s cubic-bezier(.16,1,.3,1), opacity .4s ease' }}>
                 <div style={{ animation: inn && !mine ? `vfloat 4.2s ease-in-out ${1.6 + c.fd}s infinite` : 'none' }}>
                   <div data-front={r === 0 ? 'y' : 'n'} style={{ position: 'relative', aspectRatio: String(cr.ar), borderRadius: 8, overflow: 'hidden', background: '#fff', visibility: mine ? 'hidden' : 'visible', boxShadow: SHADOW }}>
                     <img src={c.src} alt={c.alt} draggable={false} style={{ position: 'absolute', display: 'block', maxWidth: 'none', height: 'auto', left: cr.il, top: cr.it, width: cr.iw, pointerEvents: 'none' }} />
@@ -143,11 +143,11 @@ export default function VelIntro({ leaving, onBegin, rootRef }: { leaving: boole
             );
           })}
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, textAlign: 'center', maxWidth: 320, marginTop: -34, ...txt, transition: 'opacity .8s ease .9s, transform .9s cubic-bezier(.16,1,.3,1) .9s' }}>
-          <span style={{ fontSize: 24, fontWeight: 600, letterSpacing: '-.02em', lineHeight: 1.2, color: '#0f1729', textWrap: 'balance' } as React.CSSProperties}>Seu currículo pronto em poucos minutos</span>
-          <span style={{ fontSize: 14.5, lineHeight: 1.55, color: '#5f6b7f' }}>Escolha entre 3 modelos profissionais. A Vel monta tudo com você, passo a passo.</span>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, textAlign: 'center', maxWidth: 'var(--vel-intro-copy-width, 320px)', marginTop: 'var(--vel-intro-copy-offset, -34px)', flexShrink: desktop ? 0 : 1, ...txt, transition: 'opacity .8s ease .9s, transform .9s cubic-bezier(.16,1,.3,1) .9s' }}>
+          <span style={{ fontSize: 'var(--vel-intro-title-size, 24px)', fontWeight: 600, letterSpacing: '-.02em', lineHeight: 1.2, color: '#0f1729', textWrap: 'balance' } as React.CSSProperties}>Seu currículo pronto em poucos minutos</span>
+          <span style={{ fontSize: 'var(--vel-intro-description-size, 14.5px)', lineHeight: 1.55, color: '#5f6b7f' }}>Escolha entre 3 modelos profissionais. A Vel monta tudo com você, passo a passo.</span>
         </div>
-        <button onClick={() => { if (!viewer) onBegin(idx); }} className="vel-hover-primary vel-press" style={{ height: 54, minWidth: 220, border: 'none', borderRadius: 999, background: '#0056d6', color: '#fff', fontSize: 16, fontWeight: 500, padding: '0 36px', cursor: 'pointer', ...txt, transition: 'opacity .8s ease 1.1s, transform .9s cubic-bezier(.16,1,.3,1) 1.1s, background .2s' }}>Começar</button>
+        <button onClick={() => { if (!viewer) onBegin(idx); }} className="vel-hover-primary vel-press" style={{ height: 54, minWidth: 220, flexShrink: desktop ? 0 : 1, marginTop: 'var(--vel-intro-button-gap, 0px)', border: 'none', borderRadius: 999, background: '#0056d6', color: '#fff', fontSize: 16, fontWeight: 500, padding: '0 36px', cursor: 'pointer', ...txt, transition: 'opacity .8s ease 1.1s, transform .9s cubic-bezier(.16,1,.3,1) 1.1s, background .2s' }}>Começar</button>
       </div>
 
       {viewer && (

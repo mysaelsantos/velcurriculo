@@ -27,7 +27,7 @@ export type StoredCanvaFile = {
 export async function persistCanvaFiles(
   files: Array<{ format: 'pdf' | 'png' | 'docx'; fileName: string; contentType: string; bytes: Buffer; page?: number }>,
   resume: ResumeData,
-  meta: { template: string; pageCount: number },
+  meta: { template: string; pageCount: number; cacheKey?: string },
 ): Promise<StoredCanvaFile[]> {
   if (!hasSupabaseServerConfig()) throw new Error('Supabase storage is not configured.');
   const supabase = getSupabaseServerClient();
@@ -37,10 +37,10 @@ export async function persistCanvaFiles(
   const stored: StoredCanvaFile[] = [];
 
   for (const file of files) {
-    const path = `${day}/${email}/${batch}-${file.fileName}`;
+    const path = meta.cacheKey ? `cache/${meta.cacheKey}/${file.format}-${file.page || 1}.${file.format}` : `${day}/${email}/${batch}-${file.fileName}`;
     const upload = await supabase.storage.from(PDF_BUCKET).upload(path, file.bytes, {
       contentType: file.contentType,
-      upsert: false,
+      upsert: Boolean(meta.cacheKey),
     });
     if (upload.error) throw upload.error;
     stored.push({
@@ -65,7 +65,7 @@ export async function persistCanvaFiles(
         diagnostics: { engine: 'canva', formats: files.map(item => item.format) },
       });
       // O registro no admin e informativo: falhar nele nao pode impedir a entrega ao cliente.
-      if (insert.error) console.warn('[persistCanvaFiles] pdf_renders:', insert.error.message);
+      if (insert.error) console.warn('[persistCanvaFiles] admin record unavailable');
     }
   }
 
@@ -75,7 +75,7 @@ export async function persistCanvaFiles(
 export async function persistPdfRender(
   result: PdfRenderResult,
   resume: ResumeData,
-  options: { requireStorage?: boolean } = {}
+  options: { requireStorage?: boolean; cacheKey?: string } = {}
 ) {
   if (!hasSupabaseServerConfig()) {
     if (options.requireStorage) throw new Error('Supabase storage is not configured.');
@@ -83,14 +83,14 @@ export async function persistPdfRender(
   }
 
   const supabase = getSupabaseServerClient();
-  const path = storagePathFor(result, resume);
+  const path = options.cacheKey ? `cache/${options.cacheKey}/pdf-1.pdf` : storagePathFor(result, resume);
   const bytes = Buffer.from(result.pdfBase64, 'base64');
 
   const upload = await supabase.storage
     .from(PDF_BUCKET)
     .upload(path, bytes, {
       contentType: 'application/pdf',
-      upsert: false
+      upsert: Boolean(options.cacheKey)
     });
 
   if (upload.error) {
@@ -99,7 +99,8 @@ export async function persistPdfRender(
     return result;
   }
 
-  const signed = await supabase.storage.from(PDF_BUCKET).createSignedUrl(path, 60 * 60);
+  const signed = await supabase.storage.from(PDF_BUCKET).createSignedUrl(path, 300);
+  if (signed.error && options.requireStorage) throw signed.error;
 
   const insert = await supabase.from('pdf_renders').insert({
     storage_path: path,

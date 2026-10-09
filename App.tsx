@@ -1,3 +1,5 @@
+import { buildCheckoutPayload } from './services/paymentCheckout';
+import { downloadPaidResume, rememberDownloadProof } from './services/paidDownloads';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import ReactDOM from 'react-dom/client';
 import {
@@ -725,14 +727,14 @@ const DEFAULT_LIQUID_NAV_CONFIG: LiquidNavConfig = {
   contrast: 160,
   tint: 0.08,
   activeColor: '#0b43bd',
-  
+
   // Customização do Botão Esquerdo (Anterior)
   prevBgColor: '#c2c2c2',
   prevBgAlpha: 0.65,
   prevColor: '#ffffff',
   prevBorderAlpha: 0.4,
   prevBlur: 10,
-  
+
   // Customização do Botão Direito (Próximo)
   nextBgStart: '#0056d6',
   nextBgEnd: '#3b82f6',
@@ -2233,211 +2235,51 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
     // --- FUNÇÃO EXPORT TO PDF OTIMIZADA (COMPRESSÃO JPEG) ---
     const exportToPdf = useCallback(async (dataToExport: ResumeData, tokenOverride?: string | null, paymentIdOverride?: string | null, options: { forceLegacy?: boolean; forceCanva?: boolean } = {}) => {
         setIsPaymentProcessing(true);
-        setGeneratingStatus('Preparando documento...');
-
-        const canForceCanvaExport = options.forceCanva && isDevModeActive && isDevToolsAllowed;
-        const shouldUseCanvaExport = !options.forceLegacy && (isCanvaMainEngineEnabled || canForceCanvaExport);
-
-        if (shouldUseCanvaExport) {
-            try {
-                setGeneratingStatus('Montando PDF Canva...');
-                const { documentModel } = await buildCanvaResumeDocument(dataToExport);
-                setCanvaDocument(documentModel);
-                setGeneratingStatus('Renderizando paginas A4...');
-                const result = await exportCanvaResumeDocument(documentModel, 'image/jpeg');
-                setCanvaExportDiagnostics(formatCanvaExportDiagnostics(result.diagnostics));
-                setGeneratingStatus('Finalizando PDF...');
-                await savePdfFromCanvaExport(result, getCanvaPdfFileName(dataToExport));
-                triggerFeedback();
-                trackResumeGenerated(dataToExport);
-                setIsPaymentProcessing(false);
-                setGeneratingStatus('');
-                return;
-            } catch (error) {
-                console.error('[Canva Main] Erro ao gerar PDF:', error);
-                const uiError = createCanvaUiError(
-                    error,
-                    'Não foi possível gerar o PDF agora. Tente novamente em instantes.',
-                    import.meta.env.DEV || isCanvaDiagnosticsVisible
-                );
-                setCanvaExportDiagnostics(`Falha: ${uiError.detail}`);
-                showToast(uiError.message, 'error');
-                setIsPaymentProcessing(false);
-                setGeneratingStatus('');
-                return;
-            }
-        }
-
-        if (NEW_PDF_ENGINE_ENABLED && !options.forceLegacy) {
-            try {
-                let effectiveToken = tokenOverride || paymentRenderToken;
-                const effectivePaymentId = paymentIdOverride || paidPaymentId;
-                if (!effectiveToken) {
-                    if (!effectivePaymentId) throw new Error('Pagamento confirmado sem token de renderização.');
-                    if (!paidExternalReference || !paidStatusSecret) throw new Error('Sessão de pagamento incompleta para renovar o token.');
-                    const tokenResponse = await fetch('/api/get-payment-status', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            paymentId: effectivePaymentId,
-                            externalReference: paidExternalReference,
-                            statusSecret: paidStatusSecret
-                        })
-                    });
-                    const tokenData = await tokenResponse.json();
-                    if (!tokenResponse.ok || !tokenData.renderToken) {
-                        throw new Error(tokenData.message || 'Não foi possível renovar o token do PDF.');
-                    }
-                    effectiveToken = tokenData.renderToken;
-                    setPaymentRenderToken(effectiveToken);
-                }
-                setGeneratingStatus('Gerando PDF vetorial...');
-                const result = await renderCleanServerPdf(dataToExport, effectiveToken as string);
-                setRealPdfPreview(result);
-                setGeneratingStatus('Finalizando PDF...');
-                downloadPdfResult(result);
-                const pdfWarning = describePdfWarnings(result);
-                if (pdfWarning) showToast(pdfWarning, 'warning');
-                setPaymentRenderToken(null);
-                triggerFeedback();
-                trackResumeGenerated(dataToExport);
-                setIsPaymentProcessing(false);
-                return;
-            } catch (error) {
-                console.error('Erro no novo motor PDF:', error);
-                setPaymentRenderToken(null);
-                showToast((error as Error).message || 'Não foi possível gerar o PDF pago.', 'error');
-                setIsPaymentProcessing(false);
-                setGeneratingStatus('');
-                return;
-            }
-        }
-
-        // Safari/iOS: Detecta para aplicar otimizações específicas
-        const needsSafariOptimizations = isSafariLikeBrowser();
-
-        // Garante que as fontes estão carregadas para evitar layout shift
-        await waitForResumeFonts();
-
-        const printArea = document.getElementById('print-area');
-        if (!printArea) {
-            console.error("Print area not found");
-            setIsPaymentProcessing(false);
-            return;
-        }
-
-        // Delay para garantir renderização do DOM (especialmente QR Codes e Imagens)
-        // Safari/iOS precisa de mais tempo para estabilizar o layout
+        setGeneratingStatus('Preparando seu arquivo...');
         try {
-            setGeneratingStatus('Gerando imagens otimizadas...');
-            const [{ jsPDF }, captures] = await Promise.all([
-                import('jspdf'),
-                captureLegacyResumePages(printArea)
-            ]);
-            const legacyCaptures = captures;
-
-            if (legacyCaptures.length === 0) throw new Error("Nenhuma página encontrada.");
-
-            // 1. Configuração do jsPDF com compressão ativada
-            const pdf = new jsPDF({
-                orientation: 'portrait',
-                unit: 'mm',
-                format: 'a4',
-                compress: true // ATIVADO: Comprime a estrutura interna do PDF
-            });
-
-            const pdfWidth = A4_WIDTH_MM;
-            const pdfHeight = A4_HEIGHT_MM;
-
-            for (let i = 0; i < legacyCaptures.length; i++) {
-                if (i > 0) pdf.addPage();
-                pdf.addImage(legacyCaptures[i].dataUrl, legacyCaptures[i].format, 0, 0, pdfWidth, pdfHeight, undefined, 'FAST');
-            }
-
-            setGeneratingStatus('Finalizando PDF...');
-            const fileName = `curriculo-${dataToExport.personalInfo.name.replace(/\s+/g, '-').toLowerCase() || 'profissional'}.pdf`;
-
-            pdf.save(fileName);
+            const proof = pixPaymentData?.statusSecret ? pixPaymentData : paidStatusSecret ? { paymentId: paidPaymentId, externalReference: paidExternalReference, statusSecret: paidStatusSecret } : undefined;
+            await downloadPaidResume(dataToExport, 'pdf', proof);
             triggerFeedback();
             trackResumeGenerated(dataToExport);
-
         } catch (error) {
-            console.error("Erro ao gerar PDF:", error);
-            // Safari/iOS: Mensagem de erro mais específica e útil
-            const errorMsg = needsSafariOptimizations
-                ? "Erro ao gerar PDF no Safari. Tente fechar outras abas ou use o Chrome para melhor compatibilidade."
-                : "Erro ao gerar PDF. Tente usar um computador se persistir.";
-            showToast(errorMsg, "error");
+            showToast((error as Error).message || 'Não foi possível baixar. Tente novamente.', 'error');
         } finally {
             setIsPaymentProcessing(false);
             setGeneratingStatus('');
         }
-
-    }, [triggerFeedback, paymentRenderToken, paidPaymentId, paidExternalReference, paidStatusSecret, isCanvaMainEngineEnabled, isDevModeActive, isDevToolsAllowed, isCanvaDiagnosticsVisible]);
+    }, [triggerFeedback, paymentRenderToken, paidPaymentId, paidExternalReference, paidStatusSecret, isCanvaMainEngineEnabled, isDevModeActive, isDevToolsAllowed, isCanvaDiagnosticsVisible, pixPaymentData]);
 
     const exportToDocx = useCallback(async (dataToExport: ResumeData) => {
         setIsPaymentProcessing(true);
-        setGeneratingStatus('Montando Word editavel...');
-
+        setGeneratingStatus('Preparando seu arquivo...');
         try {
-            const result = await downloadCanvaResumeDocx(dataToExport);
-            setCanvaDocument(result.documentModel);
-            setCanvaExportDiagnostics(`DOCX editável: ${result.pageCount} página(s) A4 com fundo Canva e textos editáveis.`);
+            const proof = pixPaymentData?.statusSecret ? pixPaymentData : paidStatusSecret ? { paymentId: paidPaymentId, externalReference: paidExternalReference, statusSecret: paidStatusSecret } : undefined;
+            await downloadPaidResume(dataToExport, 'docx', proof);
             triggerFeedback();
             trackResumeGenerated(dataToExport);
         } catch (error) {
-            console.error('[Canva DOCX] Erro ao gerar Word:', error);
-            const uiError = createCanvaUiError(
-                error,
-                'Não foi possível gerar o Word agora. Tente novamente em instantes.',
-                import.meta.env.DEV || isCanvaDiagnosticsVisible
-            );
-            setCanvaExportDiagnostics(`Falha DOCX: ${uiError.detail}`);
-            showToast(uiError.message, 'error');
+            showToast((error as Error).message || 'Não foi possível baixar. Tente novamente.', 'error');
         } finally {
             setIsPaymentProcessing(false);
             setGeneratingStatus('');
         }
-    }, [triggerFeedback, isCanvaDiagnosticsVisible]);
+    }, [triggerFeedback, isCanvaDiagnosticsVisible, pixPaymentData, paidExternalReference, paidStatusSecret, paidPaymentId]);
 
     const exportToPng = useCallback(async (dataToExport: ResumeData) => {
         setIsPaymentProcessing(true);
-        setGeneratingStatus('Renderizando PNG...');
-
+        setGeneratingStatus('Preparando seu arquivo...');
         try {
-            const { documentModel } = await buildCanvaResumeDocument(dataToExport);
-            setCanvaDocument(documentModel);
-            const result = await exportCanvaResumeDocument(documentModel, 'image/png');
-            setCanvaExportDiagnostics(formatCanvaExportDiagnostics(result.diagnostics));
-            const baseName = getResumeDownloadBaseName(dataToExport);
-
-            if (result.pages.length <= 1) {
-                downloadBlobFile(new Blob([dataUrlToBytes(result.pages[0]?.dataUrl || '')], { type: 'image/png' }), `${baseName}.png`);
-            } else {
-                const { zipSync } = await import('fflate');
-                const files = Object.fromEntries(result.pages.map((page, index) => [
-                    `${baseName}-pagina-${index + 1}.png`,
-                    dataUrlToBytes(page.dataUrl),
-                ]));
-                downloadBlobFile(new Blob([zipSync(files)], { type: 'application/zip' }), `${baseName}-png.zip`);
-            }
-
+            const proof = pixPaymentData?.statusSecret ? pixPaymentData : paidStatusSecret ? { paymentId: paidPaymentId, externalReference: paidExternalReference, statusSecret: paidStatusSecret } : undefined;
+            await downloadPaidResume(dataToExport, 'png', proof);
             triggerFeedback();
             trackResumeGenerated(dataToExport);
         } catch (error) {
-            console.error('[Canva PNG] Erro ao gerar PNG:', error);
-            const uiError = createCanvaUiError(
-                error,
-                'Não foi possível gerar o PNG agora. Tente novamente em instantes.',
-                import.meta.env.DEV || isCanvaDiagnosticsVisible
-            );
-            setCanvaExportDiagnostics(`Falha PNG: ${uiError.detail}`);
-            showToast(uiError.message, 'error');
+            showToast((error as Error).message || 'Não foi possível baixar. Tente novamente.', 'error');
         } finally {
             setIsPaymentProcessing(false);
             setGeneratingStatus('');
         }
-    }, [triggerFeedback, isCanvaDiagnosticsVisible]);
+    }, [triggerFeedback, isCanvaDiagnosticsVisible, pixPaymentData, paidExternalReference, paidStatusSecret, paidPaymentId]);
 
     useEffect(() => {
         const isLegacyExportTestHost = window.location.hostname === 'teste.velcurriculo.com.br'
@@ -2694,14 +2536,7 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
             const backendUrl = '/api/create-pix-payment';
 
             // Envia o cupom aplicado para o backend validar novamente
-            const payload = {
-                coupon: appliedCoupon?.code || null,
-                email: targetResume.personalInfo.email,
-                firstName: targetResume.personalInfo.name.split(' ')[0],
-                lastName: targetResume.personalInfo.name.split(' ').slice(1).join(' '),
-                resume: targetResume,
-                product
-            };
+            const payload = buildCheckoutPayload(targetResume,product,appliedCoupon?.code || null);
 
             const response = await fetch(backendUrl, {
                 method: 'POST',
@@ -2719,6 +2554,7 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
                 setPaymentAmount(data.amount);
             }
 
+            rememberDownloadProof(targetResume, data);
             setPixPaymentData({ ...data, resumeSnapshotKey: targetSnapshotKey, downloadFormat });
             setIsPixModalOpen(true);
         } catch (error) {
@@ -3183,51 +3019,7 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
         requestPreviewConversionSheet,
     ]);
 
-    useEffect(() => {
-        const handleVisibilityChange = () => {
-            if (document.visibilityState === 'hidden') {
-                previewHiddenAtRef.current = Date.now();
-                return;
-            }
 
-            const hiddenAt = previewHiddenAtRef.current;
-            previewHiddenAtRef.current = null;
-            if (!hiddenAt || Date.now() - hiddenAt < PREVIEW_CONVERSION_RETURN_MIN_MS) return;
-            if (!isFinished && !isPreviewWrapperVisible()) return;
-            handlePreviewCaptureIntent();
-        };
-
-        const handlePrintIntent = () => {
-            handlePreviewCaptureIntent();
-        };
-
-        const handleShortcutIntent = (event: KeyboardEvent) => {
-            const key = event.key.toLowerCase();
-            const isPrintShortcut = (event.ctrlKey || event.metaKey) && key === 'p';
-            const isCaptureShortcut = event.key === 'PrintScreen'
-                || (event.metaKey && event.shiftKey && (key === '3' || key === '4' || key === '5'))
-                || (event.metaKey && event.shiftKey && key === 's');
-            if (!isPrintShortcut && !isCaptureShortcut) return;
-
-            window.setTimeout(() => {
-                handlePreviewCaptureIntent();
-            }, isPrintShortcut ? 900 : 300);
-        };
-
-        document.addEventListener('visibilitychange', handleVisibilityChange);
-        window.addEventListener('beforeprint', handlePrintIntent);
-        window.addEventListener('afterprint', handlePrintIntent);
-        window.addEventListener('keydown', handleShortcutIntent);
-        window.addEventListener('keyup', handleShortcutIntent);
-
-        return () => {
-            document.removeEventListener('visibilitychange', handleVisibilityChange);
-            window.removeEventListener('beforeprint', handlePrintIntent);
-            window.removeEventListener('afterprint', handlePrintIntent);
-            window.removeEventListener('keydown', handleShortcutIntent);
-            window.removeEventListener('keyup', handleShortcutIntent);
-        };
-    }, [handlePreviewCaptureIntent, isFinished, isPreviewWrapperVisible]);
 
     useEffect(() => {
         return () => {
@@ -4036,7 +3828,9 @@ const Router: React.FC = () => {
         currentRoutePath === '#/portal' ||
         currentRoutePath === '#portal' ||
         currentRoutePath === '#/app' ||
-        currentRoutePath === '#app'
+        currentRoutePath === '#app' ||
+        currentRoutePath === '#/site' ||
+        currentRoutePath === '#site'
     ) {
         return (
             <React.Suspense fallback={<RouteLoading />}>

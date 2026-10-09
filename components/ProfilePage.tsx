@@ -1,3 +1,4 @@
+import { downloadPaidResume, profilePaymentProofs } from '../services/paidDownloads';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Cropper from 'react-easy-crop';
 import type { Area } from 'react-easy-crop';
@@ -5,8 +6,10 @@ import type { PublicResumeSite, ResumeData, UserProfile, UserResume } from '../t
 import { downloadCanvaResumePdf } from '../services/canvaPdfDownload';
 import { downloadCanvaResumeDocx } from '../services/canvaDocxExport';
 import { StableModalOverlay } from './StableModalOverlay';
+import { useProfileSession } from './useProfileSession';
+import { ProfileLoadError } from './ProfileLoadError';
+import { readLocalCache,writeLocalCache } from '../services/profileAccess';
 
-const STORAGE_KEY = '@velcurriculo:profile_session_v1';
 const PROFILE_PHOTO_STORAGE_PREFIX = '@velcurriculo:profile_photo:';
 export const PROFILE_SETUP_CONTEXT_KEY = '@velcurriculo:profile_setup_context_v1';
 
@@ -53,7 +56,10 @@ function formatDate(date?: string) {
 function readSetupContext(): SetupContext {
   try {
     const raw = sessionStorage.getItem(PROFILE_SETUP_CONTEXT_KEY);
-    return raw ? JSON.parse(raw) : {};
+    const value=raw ? JSON.parse(raw) : null;
+    if(!value || typeof value!=='object' || Array.isArray(value))return {};
+    return {email:typeof value.email==='string'?value.email.slice(0,254):undefined,
+      setupToken:typeof value.setupToken==='string'&&/^[a-f0-9]{64}$/i.test(value.setupToken)?value.setupToken:null};
   } catch { return {}; }
 }
 
@@ -301,11 +307,8 @@ const IcoChevronDown = () => (
 export default function ProfilePage({ initialView = 'profile', embedded = false }: ProfilePageProps) {
   const [view, setView] = useState<ProfileView>(initialView);
   const [setupContext, setSetupContext] = useState<SetupContext>(() => readSetupContext());
-  const [sessionToken, setSessionToken] = useState('');
   const [email, setEmail] = useState(() => setupContext.email || '');
   const [pin, setPin] = useState('');
-  const [dashboard, setDashboard] = useState<Dashboard | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
   const [isSavingSite, setIsSavingSite] = useState(false);
   const [selectedResumeId, setSelectedResumeId] = useState('');
   const [slug, setSlug] = useState('');
@@ -320,6 +323,22 @@ export default function ProfilePage({ initialView = 'profile', embedded = false 
   const [profilePhoto, setProfilePhoto] = useState('');
   const [pendingProfileCropImage, setPendingProfileCropImage] = useState<string | null>(null);
   const profilePhotoInputRef = useRef<HTMLInputElement>(null);
+
+  const {sessionToken,dashboard,isLoading,setIsLoading,loadError,loadDashboard,authenticate,logout:closeSession}=useProfileSession<Dashboard>({
+    onError:message=>showNotice(message,'warning'),
+    onDashboard:data=>{
+      const site=data.site, first=data.resumes[0];
+      setSelectedResumeId(site?.resumeId || first?.id || '');
+      setSlug(site?.slug || data.suggestedSlug || '');
+      setIsPublished(Boolean(site?.isPublished));
+      setTitle(site?.title || first?.resumeSnapshot?.personalInfo?.jobTitle || '');
+      setBio(site?.bio || first?.resumeSnapshot?.summary || '');
+      setAbout(site?.about || first?.resumeSnapshot?.summary || '');
+      setPortfolioUrl(site?.portfolioUrl || '');
+      setLinkedinUrl(site?.linkedinUrl || first?.resumeSnapshot?.personalInfo?.linkedin || '');
+      setWhatsappUrl(site?.whatsappUrl || first?.resumeSnapshot?.personalInfo?.whatsappPhone || first?.resumeSnapshot?.personalInfo?.phone || '');
+    },
+  });
 
   const setupToken = setupContext.setupToken || null;
   const selectedResume = useMemo(
@@ -338,7 +357,7 @@ export default function ProfilePage({ initialView = 'profile', embedded = false 
 
   useEffect(() => {
     if (!dashboard?.profile?.id) return;
-    const storedPhoto = localStorage.getItem(`${PROFILE_PHOTO_STORAGE_PREFIX}${dashboard.profile.id}`) || '';
+    const storedPhoto = readLocalCache(`${PROFILE_PHOTO_STORAGE_PREFIX}${dashboard.profile.id}`) || '';
     setProfilePhoto(storedPhoto || profileFromResume(selectedResume?.resumeSnapshot).photo || '');
   }, [dashboard?.profile?.id, selectedResume?.resumeSnapshot]);
 
@@ -357,7 +376,7 @@ export default function ProfilePage({ initialView = 'profile', embedded = false 
   const handleProfileCropConfirm = (croppedBase64: string) => {
     setProfilePhoto(croppedBase64);
     if (dashboard?.profile?.id) {
-      localStorage.setItem(`${PROFILE_PHOTO_STORAGE_PREFIX}${dashboard.profile.id}`, croppedBase64);
+      writeLocalCache(`${PROFILE_PHOTO_STORAGE_PREFIX}${dashboard.profile.id}`, croppedBase64);
     }
     setPendingProfileCropImage(null);
     showNotice('Foto de perfil atualizada.', 'success');
@@ -366,33 +385,6 @@ export default function ProfilePage({ initialView = 'profile', embedded = false 
   const navigateView = (nextView: ProfileView) => {
     setView(nextView);
     window.location.hash = nextView === 'site' ? '/perfil/site' : '/perfil';
-  };
-
-  const loadDashboard = async (token: string) => {
-    setIsLoading(true);
-    try {
-      const res = await fetch('/api/profile/me', { headers: { Authorization: `Bearer ${token}` } });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || 'Sessão expirada.');
-      setDashboard(data);
-      const site = data.site as PublicResumeSite | null;
-      const first = data.resumes?.[0] as DashboardResume | undefined;
-      setSelectedResumeId(site?.resumeId || first?.id || '');
-      setSlug(site?.slug || data.suggestedSlug || '');
-      setIsPublished(Boolean(site?.isPublished));
-      setTitle(site?.title || first?.resumeSnapshot?.personalInfo?.jobTitle || '');
-      setBio(site?.bio || first?.resumeSnapshot?.summary || '');
-      setAbout(site?.about || first?.resumeSnapshot?.summary || '');
-      setPortfolioUrl(site?.portfolioUrl || '');
-      setLinkedinUrl(site?.linkedinUrl || first?.resumeSnapshot?.personalInfo?.linkedin || '');
-      setWhatsappUrl(site?.whatsappUrl || first?.resumeSnapshot?.personalInfo?.whatsappPhone || first?.resumeSnapshot?.personalInfo?.phone || '');
-    } catch (err) {
-      localStorage.removeItem(STORAGE_KEY);
-      setSessionToken('');
-      showNotice((err as Error).message, 'warning');
-    } finally {
-      setIsLoading(false);
-    }
   };
 
   useEffect(() => {
@@ -408,51 +400,22 @@ export default function ProfilePage({ initialView = 'profile', embedded = false 
     const ctx = readSetupContext();
     setSetupContext(ctx);
     if (ctx.email) setEmail(ctx.email);
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (!stored) return;
-    try {
-      const parsed = JSON.parse(stored);
-      if (parsed.token) { setSessionToken(parsed.token); loadDashboard(parsed.token); }
-    } catch { localStorage.removeItem(STORAGE_KEY); }
   }, []);
 
-  const saveSession = (data: { token: string; expiresAt: string }) => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ token: data.token, expiresAt: data.expiresAt }));
-    sessionStorage.removeItem(PROFILE_SETUP_CONTEXT_KEY);
-    setSetupContext({});
-    setSessionToken(data.token);
-    loadDashboard(data.token);
-  };
-
   const submitAccess = async () => {
-    setIsLoading(true);
     try {
-      const endpoint = setupToken ? '/api/profile/setup-pin' : '/api/profile/login';
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, pin, setupToken }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || 'Não foi possível acessar o perfil.');
-      saveSession(data);
+      if(!await authenticate({email,pin,setupToken,paymentProofs:profilePaymentProofs()}))return;
+      try{sessionStorage.removeItem(PROFILE_SETUP_CONTEXT_KEY);}catch{/* Optional convenience state. */}
+      setSetupContext({});
       setPin('');
       showNotice(setupToken ? 'PIN criado. Perfil pronto.' : 'Perfil aberto com sucesso.', 'success');
     } catch (err) {
       showNotice((err as Error).message, 'error');
-    } finally { setIsLoading(false); }
+    }
   };
 
-  const logout = async () => {
-    if (sessionToken) {
-      await fetch('/api/profile/logout', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${sessionToken}` },
-      }).catch(() => null);
-    }
-    localStorage.removeItem(STORAGE_KEY);
-    setSessionToken('');
-    setDashboard(null);
+  const logout = () => {
+    closeSession();
     navigateView('profile');
   };
 
@@ -460,8 +423,7 @@ export default function ProfilePage({ initialView = 'profile', embedded = false 
     if (!resume.resumeSnapshot) { showNotice('Currículo indisponível para download.', 'warning'); return; }
     setIsLoading(true);
     try {
-      if (format === 'docx') await downloadCanvaResumeDocx(resume.resumeSnapshot);
-      else await downloadCanvaResumePdf(resume.resumeSnapshot);
+      await downloadPaidResume(resume.resumeSnapshot, format, { bearer: sessionToken });
       await loadDashboard(sessionToken);
     } catch (err) {
       showNotice((err as Error).message || `Erro ao baixar ${format === 'docx' ? 'Word' : 'PDF'}.`, 'error');
@@ -852,6 +814,8 @@ export default function ProfilePage({ initialView = 'profile', embedded = false 
           ? renderAuth()
           : isLoading && !dashboard
             ? renderLoading()
+            : loadError && !dashboard
+              ? <ProfileLoadError message={loadError} onRetry={()=>void loadDashboard(sessionToken)} onLogout={logout} />
             : view === 'site'
               ? renderSiteEditor()
               : renderProfileHome()}

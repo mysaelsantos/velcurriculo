@@ -1,3 +1,6 @@
+import { logServerError } from '../../server/http/safeLogging.js';
+import { validateRequestBodySize as safeBodySize } from '../../server/http/guards.js';
+import { protectRequest, limitSetting, safeRequestError } from '../../server/http/requestSecurity.js';
 import type { VercelRequest, VercelResponse } from '../../server/http/vercelTypes.js';
 import type { PdfRenderRequest } from '../../types.js';
 import { validatePdfResponseSize, validateRequestBodySize, isValidPdfRenderRequest } from '../../server/http/guards.js';
@@ -23,6 +26,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
+    await protectRequest(req, 'pdf-preview', limitSetting('PDF_PREVIEW_RATE_LIMIT_PER_HOUR', 20));
     const body = req.body as PdfRenderRequest;
 
     // Motor Canva (o visual do site): previa como IMAGEM com marca d'agua - e o que o
@@ -67,7 +71,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     return res.status(200).json(rendered);
   } catch (error) {
-    console.error('[pdf/preview]', error);
-    return res.status(500).json({ message: 'Erro ao gerar preview do PDF.' });
+    logServerError('[pdf/preview]', error);
+    const safe = safeRequestError(error);
+    return res.status(safe.status).json({ message: safe.message });
   }
 }

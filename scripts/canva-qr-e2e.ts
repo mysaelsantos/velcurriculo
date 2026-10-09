@@ -152,7 +152,7 @@ for (const fixture of fixtures) {
 
   // Monta a pagina como o export monta: pixelRatio 2, fundo branco, QR nas coordenadas do modelo.
   const escala = PIXEL_RATIO;
-  const composicoes: sharp.OverlayOptions[] = [];
+  const composicoes: import('sharp').OverlayOptions[] = [];
   for (const [indice, item] of qrNode.items.entries()) {
     const dataUrl = item.qrDataUrl || item.dataUrl;
     if (!dataUrl?.startsWith('data:image/')) { fail(`${fixture.nome}/${item.id}: QR nao foi hidratado.`); continue; }

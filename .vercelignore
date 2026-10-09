@@ -4,5 +4,6 @@ dist/
 .env
 .env.*
 .secrets/
+supabase/.temp/
 # Laboratorio de transcricao (480 MB com node_modules proprio): ferramenta de estudo, nunca vai no deploy.
 whisper-lab/
