@@ -253,7 +253,7 @@ export function applyVelEdits(resume: ResumeData, edits: VelEdit[]): { resume: R
         break;
       case 'collection_filter': {
         const keys=new Set(e.keep);
-        r = e.collection==='skills' ? {...r,skills:r.skills.filter(s=>keys.has(s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR').trim()))} : {...r,[e.collection]:r[e.collection].filter(item=>keys.has(item.id))};
+        r = e.collection==='skills' ? {...r,skills:r.skills.filter(s=>keys.has(s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR').replace(/\s+/g,' ').trim()))} : {...r,[e.collection]:r[e.collection].filter(item=>keys.has(item.id))};
         changed.push({experiences:'experiência',education:'formação',courses:'cursos',languages:'idiomas',skills:'habilidades'}[e.collection]);
         break;
       }

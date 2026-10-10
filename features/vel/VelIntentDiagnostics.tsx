@@ -4,9 +4,10 @@ import {OptionCard,Toggle} from './VelSteps';
 import './velIntentDiagnostics.css';
 import {getIntentEngineStatus,prepareIntentEngine} from '../../services/velIntentEngine';
 import {getAiSessionState,setAiSessionEnabled} from '../../services/velAiSession';
-import {clearIntentTrials,exportIntentMeasurements,getIntentMeasurements,intentTestEnabled,intentTestFromUrl,intentUsage,rateIntentTrial,saveIntentExample,exportIntentExamples,getIntentExamples,type IntentExample} from '../../services/velIntentTelemetry';
+import {clearIntentTrials,exportIntentMeasurements,getIntentMeasurements,intentTestEnabled,intentTestFromUrl,intentUsage,intentTaskSummary,rateIntentTrial,saveIntentExample,exportIntentExamples,getIntentExamples,type IntentExample} from '../../services/velIntentTelemetry';
 const ms=(value:number|undefined)=>value===undefined?'—':value<1000?`${Math.round(value)} ms`:`${(value/1000).toFixed(2)} s`;
-const labels:Record<string,string>={name:'Nome',age:'Idade',jobTitle:'Cargo',phone:'Telefone',email:'E-mail',address:'Endereço',cnh:'CNH',maritalStatus:'Estado civil',summary:'Resumo',experiences:'Experiência',education:'Formação',courses:'Cursos',languages:'Idiomas',skills:'Habilidades',style:'Visual',photo:'Foto',qr:'QR'};
+const labels:Record<string,string>={name:'Nome',age:'Idade',jobTitle:'Cargo',phone:'Telefone',whatsappPhone:'WhatsApp',linkedin:'LinkedIn',email:'E-mail',address:'Endereço',cnh:'CNH',maritalStatus:'Estado civil',summary:'Resumo',experiences:'Experiência',education:'Formação',courses:'Cursos',languages:'Idiomas',skills:'Habilidades',style:'Visual',photo:'Foto',qr:'QR'};
+const taskLabels:Record<string,string>={completed:'Tarefa concluída',partial:'Concluída parcialmente',needs_information:'Preciso de mais informação',unrecognized:'Pedido não compreendido',rejected:'Edição rejeitada',cancelled:'Pedido cancelado',failed:'Falha ao responder',conversation:'Conversa'};
 function UsageBar({name,percent,count,total,local}:{name:string;percent:number;count:number;total:number;local?:boolean}){
  return <div className="vel-intent-usage-row" data-path={local?'local':'ai'}>
   <div className="vel-intent-usage-title"><span>{local?<Cpu size={16}/>:<Sparkles size={16}/>} {name}</span><strong>{percent}%</strong></div>
@@ -22,6 +23,7 @@ export default function VelIntentDiagnostics({embedded=false,disabled=false,onCo
  if(!intentTestEnabled())return null;
  const load=measurements.loading,latest=measurements.trials.at(-1),rated=measurements.trials.filter(t=>t.rating),correct=rated.filter(t=>t.rating==='correct').length,usage=intentUsage(measurements.trials);
  const preparing=busy||load.state==='loading';
+ const tasks=intentTaskSummary(measurements.trials);
  const prepareTitle=preparing?'Carregando…':engine.state==='ready'?'Verificar modelo carregado':'Preparar modelo';
  const prepare=async()=>{setBusy(true);setError('');try{await prepareIntentEngine();}catch(e){setError(e instanceof Error?e.message:'Falha no carregamento.');}finally{setBusy(false);}};
  const downloadJson=(value:unknown,name:string)=>{const blob=new Blob([JSON.stringify(value,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
@@ -36,6 +38,7 @@ export default function VelIntentDiagnostics({embedded=false,disabled=false,onCo
     <UsageBar name="Motor local" percent={usage.localPercent} count={usage.local} total={usage.total} local/>
     <p>Barras mostram uso no chat, não chance de acerto. Pedidos mistos contam nas duas.</p>
    </div>
+   <div data-intent-task-summary className="vel-intent-tasks"><strong>Resultado das tarefas</strong><dl>{[['Concluídas',tasks.completed],['Aguardando informação',tasks.needsInformation],['Não compreendidas',tasks.unrecognized],['Edições marcadas como erradas',tasks.incorrectEdits],['Rejeitadas',tasks.rejected],['Concluídas parcialmente',tasks.partial]].map(([label,count])=><div key={label}><dt>{label}</dt><dd>{count}</dd></div>)}</dl><p>Uma pergunta e sua resposta contam como uma tarefa. Acertos são avaliados por você. O painel guarda os últimos 100 pedidos.</p></div>
    <Toggle label="IA externa nesta sessão" sub={ai.enabled?'Permitir conversa e geração de textos':'Bloqueada · motor local continua ativo'} on={ai.enabled} disabled={disabled} onChange={setAiSessionEnabled}/>
    {ai.inFlight>0&&<p className="vel-intent-live"><Loader2 size={14} className="vel-intent-spinner"/>Aguardando IA…</p>}
    <OptionCard ariaLabel={prepareTitle} title={prepareTitle} subtitle={engine.state==='ready'?'Disponível neste aparelho':'Carregar o modelo no seu aparelho'} icon={preparing?<Loader2 size={22} className="vel-intent-spinner"/>:<Cpu size={22}/>} onClick={()=>void prepare()} disabled={preparing||disabled}/>
@@ -43,7 +46,7 @@ export default function VelIntentDiagnostics({embedded=false,disabled=false,onCo
    {(error||engine.error)&&<p role="alert" className="vel-intent-error">{error||engine.error}</p>}
    {latest&&<div data-intent-trial className="vel-intent-latest">
     <div className="vel-intent-latest-title"><strong>Pedido {latest.id}</strong><span className="vel-intent-path" data-source={latest.providerBlocked?'blocked':latest.source}>{path}</span></div>
-    <p>{latest.targets.map(t=>labels[t]||t).join(', ')||'Sem campo identificado'} · {latest.cancelled?'Pedido cancelado':latest.outcome==='pending'?'Aguardando esclarecimento':latest.changed?'Currículo alterado':'Sem alteração'}</p>
+    <p>{latest.targets.map(t=>labels[t]||t).join(', ')||'Sem campo identificado'} · {latest.cancelled?'Pedido cancelado':taskLabels[latest.taskStatus||'']||(latest.outcome==='pending'?'Aguardando esclarecimento':latest.changed?'Currículo alterado':'Sem alteração')}</p>
     {!!latest.undoConflicts?.length&&<p role="status">{latest.undoConflicts.join(' ')}</p>}
     <strong className="vel-intent-response">{latest.visibleMs!==undefined?`Resposta em ${ms(latest.visibleMs)}`:latest.processingMs!==undefined?'Aguardando a resposta aparecer':'Processando pedido…'}</strong>
     <div className="vel-intent-actions"><button disabled={disabled||latest.processingMs===undefined||latest.cancelled} aria-pressed={latest.rating==='correct'} onClick={()=>rateIntentTrial(latest.id,'correct')}>Acertou</button><button disabled={disabled||latest.processingMs===undefined||latest.cancelled} aria-pressed={latest.rating==='incorrect'} onClick={()=>{rateIntentTrial(latest.id,'incorrect');setReview(latest.id);setSaved(false);}}>Errou</button></div>

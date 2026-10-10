@@ -33,11 +33,15 @@ function validDialogue(d:any) {
   if(d===undefined)return true;
   if(!d||typeof d.session!=='string'||d.session.length>80||!Number.isSafeInteger(d.revision)||d.revision<0||!Number.isFinite(d.touchedAt)||d.touchedAt>Date.now()+1000)return false;
   if(d.preferredName!==undefined&&(typeof d.preferredName!=='string'||d.preferredName.length>70))return false;
+  if(d.focus!==undefined&&!['experiences','education','courses','languages','skills'].includes(d.focus))return false;
   if(d.lastTargets!==undefined&&(!Array.isArray(d.lastTargets)||d.lastTargets.length>20||d.lastTargets.some((v:any)=>!velEditableFields.some(f=>f.id===v))))return false;
   if(d.selected!==undefined&&(!d.selected||typeof d.selected!=='object'||Object.entries(d.selected).some(([k,v])=>!['experiences','education','courses','languages'].includes(k)||typeof v!=='string'||v.length>80)))return false;
   if(d.queued!==undefined&&(!Array.isArray(d.queued)||d.queued.length>12||d.queued.some((p:any)=>!validDialogue({...d,queued:undefined,pending:p}))))return false;
   const p=d.pending;if(!p)return true;
-  return typeof p.message==='string'&&p.message.length<=4000&&velEditableFields.some(f=>f.id===p.target)&&['level','target','company','jobTitle','confirm','value'].includes(p.slot)&&Array.isArray(p.operations)&&p.operations.length<=12&&sanitizeVelEdits(p.operations).length===p.operations.length&&(p.fingerprint===undefined||typeof p.fingerprint==='string'&&p.fingerprint.length<=16000)&&(p.targetIds===undefined||Array.isArray(p.targetIds)&&p.targetIds.length<=100&&p.targetIds.every((v:any)=>typeof v==='string'&&v.length<=80))&&(p.options===undefined||Array.isArray(p.options)&&p.options.length<=100&&p.options.every((v:any)=>typeof v==='string'&&v.length<=4000));
+  const collection=p.slot==='collection'&&p.target==='collections';
+  if(p.slot==='collection'&&!collection)return false;
+  if(collection&&(!Array.isArray(p.targetIds)||!p.targetIds.length||p.targetIds.length>5||p.targetIds.some((id:any)=>!['courses','experiences','education','languages','skills'].includes(id))||!Array.isArray(p.options)||p.options.length!==p.targetIds.length||p.operations?.length))return false;
+  return typeof p.message==='string'&&p.message.length<=4000&&(collection||velEditableFields.some(f=>f.id===p.target))&&['level','target','collection','company','jobTitle','confirm','value'].includes(p.slot)&&Array.isArray(p.operations)&&p.operations.length<=12&&sanitizeVelEdits(p.operations).length===p.operations.length&&(p.taskId===undefined||Number.isSafeInteger(p.taskId)&&p.taskId>0)&&(p.fingerprint===undefined||typeof p.fingerprint==='string'&&p.fingerprint.length<=16000)&&(p.targetIds===undefined||Array.isArray(p.targetIds)&&p.targetIds.length<=100&&p.targetIds.every((v:any)=>typeof v==='string'&&v.length<=80))&&(p.options===undefined||Array.isArray(p.options)&&p.options.length<=100&&p.options.every((v:any)=>typeof v==='string'&&v.length<=4000));
 }
 const clients = new Map<string,{start:number;count:number}>();
 const server = createServer(async (req,res) => {

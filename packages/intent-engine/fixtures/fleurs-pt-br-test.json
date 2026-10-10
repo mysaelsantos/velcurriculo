@@ -1,0 +1,363 @@
+{
+  "source": "Google FLEURS",
+  "language": "pt_br",
+  "split": "test",
+  "revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+  "url": "https://huggingface.co/datasets/google/fleurs/resolve/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data/pt_br/test.tsv",
+  "license": "CC-BY-4.0",
+  "attribution": "Conneau et al., FLEURS: Few-shot Learning Evaluation of Universal Representations of Speech (2022). https://huggingface.co/datasets/google/fleurs",
+  "metadataSha256": "4a7b8ae8ce07c355dcd2cf087a6486c7c3ab931d751b9a9218a9ee0cd798964b",
+  "selection": "First 50 distinct utterance IDs in the pinned test TSV. Human-reviewed background speech negatives. Recorded read speech; not ASR-generated or spontaneous curriculum commands.",
+  "samples": [
+    {
+      "id": "1860",
+      "recording": "3120476782377592022.wav",
+      "transcript": "O gabinete do governador afirmou que 19 dos feridos eram agentes policiais.",
+      "normalized": "o gabinete do governador afirmou que 19 dos feridos eram agentes policiais",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1907",
+      "recording": "16465353713071621886.wav",
+      "transcript": "Logo após o início das hostilidades, a Grã-Bretanha começou um bloqueio naval à Alemanha.",
+      "normalized": "logo após o início das hostilidades a grã-bretanha começou um bloqueio naval à alemanha",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1776",
+      "recording": "14489787904327624501.wav",
+      "transcript": "Durante a noite foram feitas em torno de 150 a 200 cópias, agora conhecidas como \"ataques Dunlap\".",
+      "normalized": "durante a noite foram feitas em torno de 150 a 200 cópias agora conhecidas como ataques dunlap",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1937",
+      "recording": "11683751341396655038.wav",
+      "transcript": "No entanto, esses planos tornaram-se obsoletos quase da noite para o dia, quando mais de 800 mil soldados do Exército Vermelho da União Soviética criaram as frentes bielorrussa e ucraniana após invadir as regiões orientais da Polônia em violação do Tratado de Paz de Riga, o Pacto de Não Agressão Soviética-Polonesa, e outros tratados internacionais, bilaterais e multilaterais.",
+      "normalized": "no entanto esses planos tornaram-se obsoletos quase da noite para o dia quando mais de 800 mil soldados do exército vermelho da união soviética criaram as frentes bielorrussa e ucraniana após invadir as regiões orientais da polônia em violação do tratado de paz de riga o pacto de não agressão soviética-polonesa e outros tratados internacionais bilaterais e multilaterais",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1690",
+      "recording": "10336892012774138351.wav",
+      "transcript": "Concordamos com a declaração do USOC de que os interesses de nossos atletas e clubes, e seus esportes, podem ser melhor servidos ao avançarmos com mudanças significativas dentro de nossa organização, ao invés da descertificação.",
+      "normalized": "concordamos com a declaração do usoc de que os interesses de nossos atletas e clubes e seus esportes podem ser melhor servidos ao avançarmos com mudanças significativas dentro de nossa organização ao invés da descertificação",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1832",
+      "recording": "17857703682678104542.wav",
+      "transcript": "Os esportes populares incluem futebol, basquete, vôlei, polo aquático, esgrima, rúgbi, ciclismo, hóquei no gelo, hóquei em patins e corridas de F1.",
+      "normalized": "os esportes populares incluem futebol basquete vôlei polo aquático esgrima rúgbi ciclismo hóquei no gelo hóquei em patins e corridas de f1",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1931",
+      "recording": "12232741499785750591.wav",
+      "transcript": "O serviço é frequentemente usado para transporte, incluindo embarcações de recreação, bem como expedições que possuem necessidades remotas de dados e voz.",
+      "normalized": "o serviço é frequentemente usado para transporte incluindo embarcações de recreação bem como expedições que possuem necessidades remotas de dados e voz",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1749",
+      "recording": "10559649525180085600.wav",
+      "transcript": "Era governado pelos franceses \"Vichy\". Eram franceses que fizeram as pazes com os alemães em 1940 e trabalharam com os invasores em vez de combatê-los.",
+      "normalized": "era governado pelos franceses vichy eram franceses que fizeram as pazes com os alemães em 1940 e trabalharam com os invasores em vez de combatê-los",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1786",
+      "recording": "11471798728231481632.wav",
+      "transcript": "A composição de tais cristais corresponde ao composto encontrado na urina de animais de estimação que foram atingidos, quando essas duas composições são comparadas utilizando-se  infravermelho por transformada de Fourier  (FTIR).",
+      "normalized": "a composição de tais cristais corresponde ao composto encontrado na urina de animais de estimação que foram atingidos quando essas duas composições são comparadas utilizando-se  infravermelho por transformada de fourier  ftir",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1990",
+      "recording": "2336722721509297.wav",
+      "transcript": "Os blogues também podem ajudar na melhoria da escrita dos estudantes. Já que os alunos, com frequência, iniciam o seu contato com os blogues usando gramática e ortografia ruins, então a presença dum público geralmente muda isso.",
+      "normalized": "os blogues também podem ajudar na melhoria da escrita dos estudantes já que os alunos com frequência iniciam o seu contato com os blogues usando gramática e ortografia ruins então a presença dum público geralmente muda isso",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1936",
+      "recording": "13124312480136300283.wav",
+      "transcript": "Perry disse que iria \"voltar ao Texas para olhar os resultados da convenção partidária desta noite e determinar se há para mim um caminho a seguir nesta corrida\", porém mais tarde afirmou que permaneceria na corrida e participaria das preliminares do dia 21 de janeiro na Carolina do Sul.",
+      "normalized": "perry disse que iria voltar ao texas para olhar os resultados da convenção partidária desta noite e determinar se há para mim um caminho a seguir nesta corrida porém mais tarde afirmou que permaneceria na corrida e participaria das preliminares do dia 21 de janeiro na carolina do sul",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1852",
+      "recording": "390003470157081112.wav",
+      "transcript": "O uso apropriado de blogs \"pode tornar os alunos mais analíticos e críticos; interagindo com os conteúdos da Internet de modo ativo, os alunos podem se posicionar no contexto dos escritos de outros, bem como definir suas próprias perspectivas sobre questões específicas (Oravec, 2002).",
+      "normalized": "o uso apropriado de blogs pode tornar os alunos mais analíticos e críticos; interagindo com os conteúdos da internet de modo ativo os alunos podem se posicionar no contexto dos escritos de outros bem como definir suas próprias perspectivas sobre questões específicas oravec 2002",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1969",
+      "recording": "1936908021614841599.wav",
+      "transcript": "Segundo ele, a interseção das linhas que dividem a imagem em terços verticais e horizontais (veja o exemplo) é o lugar mais eficaz para o assunto principal.",
+      "normalized": "segundo ele a interseção das linhas que dividem a imagem em terços verticais e horizontais veja o exemplo é o lugar mais eficaz para o assunto principal",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1917",
+      "recording": "3957461466990127186.wav",
+      "transcript": "Várias TVs grandes foram instaladas em diversos lugares de Roma para que o povo pudesse assistir à cerimônia.",
+      "normalized": "várias tvs grandes foram instaladas em diversos lugares de roma para que o povo pudesse assistir à cerimônia",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1685",
+      "recording": "10682118876457325678.wav",
+      "transcript": "Como exemplo, a forma de fotografia de imagem estática mais comum no planeta é a de 35 mm, que era o tamanho de filme que mais tinha em circulação no fim da era do filme analógico.",
+      "normalized": "como exemplo a forma de fotografia de imagem estática mais comum no planeta é a de 35 mm que era o tamanho de filme que mais tinha em circulação no fim da era do filme analógico",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1737",
+      "recording": "9879928031549014185.wav",
+      "transcript": "Leões são os felinos mais sociais, vivendo em grandes grupos chamados de alcateias.",
+      "normalized": "leões são os felinos mais sociais vivendo em grandes grupos chamados de alcateias",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1693",
+      "recording": "12008382662525551240.wav",
+      "transcript": "Mas, depois de não atingir o alvo do capitão, a Índia só conseguiu fazer 36 corridas e perdeu 7 alvos, finalizando as entradas.",
+      "normalized": "mas depois de não atingir o alvo do capitão a índia só conseguiu fazer 36 corridas e perdeu 7 alvos finalizando as entradas",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1799",
+      "recording": "15853103659805187314.wav",
+      "transcript": "Além do evento de quarta-feira, Carpanedo competiu em duas corridas individuais nos Campeonatos.",
+      "normalized": "além do evento de quarta-feira carpanedo competiu em duas corridas individuais nos campeonatos",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1679",
+      "recording": "5749381395454330053.wav",
+      "transcript": "O Aerosmith cancelou os shows restantes da sua turnê.",
+      "normalized": "o aerosmith cancelou os shows restantes da sua turnê",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1822",
+      "recording": "14223060720248375710.wav",
+      "transcript": "O sultão marroquino reconstruiu a cidade como Daru l-Badya, que recebeu o nome de Casablanca pelos comerciantes espanhóis que estabeleceram bases comerciais lá.",
+      "normalized": "o sultão marroquino reconstruiu a cidade como daru l-badya que recebeu o nome de casablanca pelos comerciantes espanhóis que estabeleceram bases comerciais lá",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1879",
+      "recording": "6145986351404589809.wav",
+      "transcript": "Só podemos imaginar o que o teclado irá se tornar quando algo mais novo surgir.",
+      "normalized": "só podemos imaginar o que o teclado irá se tornar quando algo mais novo surgir",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1830",
+      "recording": "5498720018138537102.wav",
+      "transcript": "O partido que se encontra no poder,  Organização do Povo do Sudoeste Africano (OPSA), também obteve maioria nas eleições parlamentares.",
+      "normalized": "o partido que se encontra no poder  organização do povo do sudoeste africano opsa também obteve maioria nas eleições parlamentares",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1921",
+      "recording": "5051998071671731802.wav",
+      "transcript": "Por outro lado, as condições de gelo e neve são normais em muitos países, e o tráfego permanece quase que sem interrupção durante todo o ano.",
+      "normalized": "por outro lado as condições de gelo e neve são normais em muitos países e o tráfego permanece quase que sem interrupção durante todo o ano",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1956",
+      "recording": "17648505361293086287.wav",
+      "transcript": "O uso de navios para transportar mercadorias é de longe o meio mais eficiente para movimentar pessoas e bens em larga escala pelos oceanos.",
+      "normalized": "o uso de navios para transportar mercadorias é de longe o meio mais eficiente para movimentar pessoas e bens em larga escala pelos oceanos",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1724",
+      "recording": "9972601464943978466.wav",
+      "transcript": "Sua fama de epicentro do luxo começou por volta de 400 d.C. e durou até cerca de 1100 d.C.",
+      "normalized": "sua fama de epicentro do luxo começou por volta de 400 d.c. e durou até cerca de 1100 d.c",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1842",
+      "recording": "18174769213400383339.wav",
+      "transcript": "As penas dos dinossauros, conhecidas como raque, não têm uma haste bem desenvolvida, mas possuem outras características, como farpas e bárbulas. Em vista disso, os pesquisadores concluíram que a raque era possivelmente o resultado de um desenvolvimento evolutivo posterior a essas outras características.",
+      "normalized": "as penas dos dinossauros conhecidas como raque não têm uma haste bem desenvolvida mas possuem outras características como farpas e bárbulas em vista disso os pesquisadores concluíram que a raque era possivelmente o resultado de um desenvolvimento evolutivo posterior a essas outras características",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1836",
+      "recording": "3390499030480741411.wav",
+      "transcript": "Desde a antiguidade, as pessoas conhecem elementos químicos básicos como ouro, prata e cobre, porque todos podem ser descobertos na natureza na forma natural e são relativamente simples de extrair com ferramentas primitivas.",
+      "normalized": "desde a antiguidade as pessoas conhecem elementos químicos básicos como ouro prata e cobre porque todos podem ser descobertos na natureza na forma natural e são relativamente simples de extrair com ferramentas primitivas",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1787",
+      "recording": "6252377061056485719.wav",
+      "transcript": "Escrever em blogues é uma ferramenta que inspira a colaboração e incentiva os alunos, para que eles estendam a aprendizagem para muito além do tradicional dia letivo.",
+      "normalized": "escrever em blogues é uma ferramenta que inspira a colaboração e incentiva os alunos para que eles estendam a aprendizagem para muito além do tradicional dia letivo",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1999",
+      "recording": "3982201751940046913.wav",
+      "transcript": "Através dos anos 60, Brzezinski trabalhou para John F. Kennedy e seu assessor e, depois, para a administração Lyndon B. Johnson.",
+      "normalized": "através dos anos 60 brzezinski trabalhou para john f kennedy e seu assessor e depois para a administração lyndon b johnson",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1952",
+      "recording": "1145590958879539657.wav",
+      "transcript": "Sempre que alguém for dirigir em lugares com altas latitudes ou em estradas sobre as montanhas, deve levar em consideração a possibilidade de enfrentar neve, gelo ou temperaturas congelantes.",
+      "normalized": "sempre que alguém for dirigir em lugares com altas latitudes ou em estradas sobre as montanhas deve levar em consideração a possibilidade de enfrentar neve gelo ou temperaturas congelantes",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1837",
+      "recording": "5960125853219846556.wav",
+      "transcript": "A crítica liberal sobre o esforço de reconstrução focou na concessão de contratos de reconstrução a pessoas com influência em Washington.",
+      "normalized": "a crítica liberal sobre o esforço de reconstrução focou na concessão de contratos de reconstrução a pessoas com influência em washington",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1794",
+      "recording": "16355813146149837367.wav",
+      "transcript": "Uma civilização é uma cultura única compartilhada por um grande grupo significativo de pessoas que vivem e trabalham de forma cooperativa, uma sociedade.",
+      "normalized": "uma civilização é uma cultura única compartilhada por um grande grupo significativo de pessoas que vivem e trabalham de forma cooperativa uma sociedade",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1714",
+      "recording": "4475279566824189371.wav",
+      "transcript": "O satélite foi enviado para o espaço por um foguete. Os cientistas usam telescópios no espaço porque a atmosfera da Terra distorce parte da nossa luz e visão.",
+      "normalized": "o satélite foi enviado para o espaço por um foguete os cientistas usam telescópios no espaço porque a atmosfera da terra distorce parte da nossa luz e visão",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1783",
+      "recording": "5027323632236786446.wav",
+      "transcript": "Os severos fenômenos climáticos regionais e sazonais incluem nevascas, além de tempestades de neve, de gelo e de poeira.",
+      "normalized": "os severos fenômenos climáticos regionais e sazonais incluem nevascas além de tempestades de neve de gelo e de poeira",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1753",
+      "recording": "3995159429786124326.wav",
+      "transcript": "Embora isto muitas vezes seja apenas um estereótipo inadequado, a melhor maneira de se dar bem em Paris ainda é o bom comportamento, agir como alguém que seja \"bien élevé\" (bem-educado). Isso facilitará consideravelmente a viagem.",
+      "normalized": "embora isto muitas vezes seja apenas um estereótipo inadequado a melhor maneira de se dar bem em paris ainda é o bom comportamento agir como alguém que seja bien élevé bem-educado. isso facilitará consideravelmente a viagem",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1867",
+      "recording": "281412617821265197.wav",
+      "transcript": "As plantas produzem o oxigênio que os humanos respiram e absorvem dióxido de carbono que os humanos exalam (isto é, expiram)",
+      "normalized": "as plantas produzem o oxigênio que os humanos respiram e absorvem dióxido de carbono que os humanos exalam isto é expiram",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1661",
+      "recording": "10605163429114699143.wav",
+      "transcript": "Ele não definiu um valor para os cortes, falando que eles serão feitos de acordo com a produção econômica da China.",
+      "normalized": "ele não definiu um valor para os cortes falando que eles serão feitos de acordo com a produção econômica da china",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1876",
+      "recording": "15731814405806574118.wav",
+      "transcript": "O escritório de gerência de emergência das Marianas do Norte disseram que não havia danos reportados no país.",
+      "normalized": "o escritório de gerência de emergência das marianas do norte disseram que não havia danos reportados no país",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1802",
+      "recording": "9431763040569587878.wav",
+      "transcript": "A internet combina elementos de comunicação tanto interpessoais quanto de massa.",
+      "normalized": "a internet combina elementos de comunicação tanto interpessoais quanto de massa",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1665",
+      "recording": "5672808224396520931.wav",
+      "transcript": "O documento, de acordo com o vazamento, vai se referir à disputa de fronteiras, que a Palestina quer com base nas fronteiras antes da Guerra dos Seis Dias, em 1967.",
+      "normalized": "o documento de acordo com o vazamento vai se referir à disputa de fronteiras que a palestina quer com base nas fronteiras antes da guerra dos seis dias em 1967",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1853",
+      "recording": "10083615766068544069.wav",
+      "transcript": "Giancarlo Fisichella perdeu o controle do carro e acabou a corrida logo após a largada.",
+      "normalized": "giancarlo fisichella perdeu o controle do carro e acabou a corrida logo após a largada",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1864",
+      "recording": "5010193649743153935.wav",
+      "transcript": "A senhora Kirchner anunciou sua intenção de se candidatar a presidente no Teatro Argentina, o mesmo local que ela usou para iniciar sua campanha ao senado em 2005 como membro da delegação da província de Buenos Aires.",
+      "normalized": "a senhora kirchner anunciou sua intenção de se candidatar a presidente no teatro argentina o mesmo local que ela usou para iniciar sua campanha ao senado em 2005 como membro da delegação da província de buenos aires",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1919",
+      "recording": "9714581831395159017.wav",
+      "transcript": "A cidade também é a base para escalar o vulcão Nyiragongo, junto com algumas das trilhas montanhosas com gorilas mais baratas da África.",
+      "normalized": "a cidade também é a base para escalar o vulcão nyiragongo junto com algumas das trilhas montanhosas com gorilas mais baratas da áfrica",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1692",
+      "recording": "12329115479330096951.wav",
+      "transcript": "De acordo com a agência nuclear japonesa, foram identificados cálcio e iodo radioativos na usina.",
+      "normalized": "de acordo com a agência nuclear japonesa foram identificados cálcio e iodo radioativos na usina",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1785",
+      "recording": "10116774789336634117.wav",
+      "transcript": "O scaffolding não é um método de aprendizado, mas sim uma ajuda para alunos que estão passando por uma nova experiência de aprendizado, como usar um novo computador ou começar um novo projeto.",
+      "normalized": "o scaffolding não é um método de aprendizado mas sim uma ajuda para alunos que estão passando por uma nova experiência de aprendizado como usar um novo computador ou começar um novo projeto",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1762",
+      "recording": "11526365449433304049.wav",
+      "transcript": "A doença é transmitida por porcos e depois migra para humanos através de mosquitos.",
+      "normalized": "a doença é transmitida por porcos e depois migra para humanos através de mosquitos",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1689",
+      "recording": "17780978272268912774.wav",
+      "transcript": "A Europa é um continente relativamente pequeno mas com muitos países independentes. Em circunstâncias normais, viajar por vários países significaria ter que passar por pedidos de visto e controle de passaporte várias vezes.",
+      "normalized": "a europa é um continente relativamente pequeno mas com muitos países independentes em circunstâncias normais viajar por vários países significaria ter que passar por pedidos de visto e controle de passaporte várias vezes",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1989",
+      "recording": "8812987886891779022.wav",
+      "transcript": "Ele também estava envolvido na gravação de cédulas para muitos países, e exemplos recentes de seu trabalho incluíram os retratos do primeiro-ministro nas novas notas de 5 e 100 dólares canadenses.",
+      "normalized": "ele também estava envolvido na gravação de cédulas para muitos países e exemplos recentes de seu trabalho incluíram os retratos do primeiro-ministro nas novas notas de 5 e 100 dólares canadenses",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1808",
+      "recording": "7795262731486938046.wav",
+      "transcript": "Dois anos após o fim da guerra, os ex-aliados eram agora inimigos, e a Guerra Fria começou.",
+      "normalized": "dois anos após o fim da guerra os ex-aliados eram agora inimigos e a guerra fria começou",
+      "expected": "no_edit"
+    },
+    {
+      "id": "1803",
+      "recording": "10664866445887618820.wav",
+      "transcript": "A umidade das mãos reage com as camadas externas, o que causa uma sensação estranha e forma um tipo de concha.",
+      "normalized": "a umidade das mãos reage com as camadas externas o que causa uma sensação estranha e forma um tipo de concha",
+      "expected": "no_edit"
+    }
+  ]
+}

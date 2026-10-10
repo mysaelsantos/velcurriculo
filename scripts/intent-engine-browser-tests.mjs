@@ -51,7 +51,7 @@ try {
     const after=(await read(page)).resume;for(const key of Object.keys(original))if(key!==collection)assert.deepEqual(after[key],original[key],message+' preserves '+key);
     await page.waitForFunction(()=>window.__intentMeasurements?.trials.at(-1)?.visibleMs!==undefined);
     if(collection==='courses'){
-     await waitMessage(page,'Removi 20 curso(s).');
+     await waitMessage(page,'Removi 20 cursos.');
      await page.screenshot({path:`artifacts/intent-engine/browser/collections-${viewport.width}.png`});
      await send(message);await waitMessage(page,'O currículo já está assim.');
     }

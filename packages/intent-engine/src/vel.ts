@@ -7,7 +7,7 @@ import { validateOperationValues, validateEditGroup } from './execution.js';
 import { readAssignment, semanticQuery, blockedSemanticMessage, pendingField } from './semantic.js';
 import { clearCollectionTargets } from './collections.js';
 import { analyzeMessage, isFreeIntakeAnswer } from './analysis.js';
-import { interpretNatural, referencedId, type NaturalOptions } from './natural.js';
+import { interpretNatural, referencedId, itemChoiceLabel, type NaturalOptions } from './natural.js';
 import { normalize, rank, type Descriptor, type Embed, type InterpretRequest, type InterpretResult, type Segment, type SemanticBank, type DialogueContext, type PendingIntent } from './index.js';
 
 export const VEL_CATALOG_VERSION = catalog.version;
@@ -41,6 +41,7 @@ function capture(raw: string, re: RegExp): string | null {
   const start = m[0].lastIndexOf(m[1]) + (m.index || 0);
   return f.value(start, start + m[1].length);
 }
+function unquoted(raw:string){let quote='';return raw.split('').map((char,index)=>{if(quote){if(char===quote&&raw[index-1]!=='\\')quote='';return ' ';}if(char==='"'||char==='“'||char==='‘'||char==="'"&&(index===0||/[\s:=]/.test(raw[index-1]))){quote=char==='“'?'”':char==='‘'?'’':char;return ' ';}return char;}).join('');}
 function fieldFromText(text: string): Descriptor | undefined {
   const n = normalize(text);
   // Subfield aliases belong to their parent descriptor for extraction and card routing.
@@ -54,10 +55,10 @@ function fieldFromText(text: string): Descriptor | undefined {
 function segment(text: string, kind: Segment<VelEdit>['kind'], target?: string, operations: VelEdit[] = [], reason?: string): Segment<VelEdit> {
   return { text, kind, target, operations, evidence: 'rule', ...(reason ? { reason } : {}) };
 }
-const clarify = (text: string, target?: string, reason = 'Informe um valor válido ou use o card correspondente.') => segment(text, 'clarify', target, [], reason);
+const clarify = (text: string, target?: string, reason = 'Informe um valor válido ou use o card correspondente.',issue:Segment['issue']=target?'missing_value':'unsupported'):Segment<VelEdit> => ({...segment(text, 'clarify', target, [], reason),issue});
 const edit = (text: string, target: string, operations: VelEdit[]) => {
   const invalid = operations.map(validateOperationValues).find(Boolean);
-  if (invalid) return clarify(text, target, invalid);
+  if (invalid) return clarify(text, target, invalid,'invalid_value');
   const clean = sanitizeVelEdits(operations);
   return clean.length === operations.length ? segment(text, 'edit', target, clean) : clarify(text, target);
 };
@@ -65,12 +66,12 @@ function textValue(d: Descriptor, raw: string, value: string): Segment<VelEdit> 
   value = value.trim().replace(/^(["“])(.*)["”]$/s, '$2');
   if (d.id === 'age') {
     const age = parseVelAge(value);
-    return age ? edit(raw, d.id, [{ op: 'set', field: 'age', value: age }]) : clarify(raw, d.id, 'Informe uma idade inteira entre 14 e 99 anos.');
+    return age ? edit(raw, d.id, [{ op: 'set', field: 'age', value: age }]) : clarify(raw, d.id, 'Informe uma idade inteira entre 14 e 99 anos.','invalid_value');
   }
   if (d.id === 'cnh') { const category = normalize(value).replace(/^categoria /, ''); value = /^a\s*(?:e|\+)?\s*b$/.test(category) ? 'A+B' : category.toUpperCase(); }
-  if (!value || value.length > d.limit) return clarify(raw, d.id, `Informe um valor com até ${d.limit} caracteres.`);
-  if (d.validator === 'phone' && (!/^[\d\s()+.-]+$/.test(value) || !/^(?:\d{10,11}|55\d{10,11})$/.test(value.replace(/\D/g, '')))) return clarify(raw, d.id, 'Informe o telefone completo com DDD.');
-  if (d.id === 'linkedin') { try { const u = new URL(value); if (u.protocol !== 'https:' || !/^(?:www\.)?linkedin\.com$/.test(u.hostname) || !u.pathname.startsWith('/in/')) return clarify(raw, d.id); } catch { return clarify(raw, d.id); } }
+  if (!value || value.length > d.limit) return clarify(raw, d.id, `Informe um valor com até ${d.limit} caracteres.`,'invalid_value');
+  if (d.validator === 'phone' && (!/^[\d\s()+.-]+$/.test(value) || !/^(?:\d{10,11}|55\d{10,11})$/.test(value.replace(/\D/g, '')))) return clarify(raw, d.id, 'Informe o telefone completo com DDD.','invalid_value');
+  if (d.id === 'linkedin') { try { const u = new URL(value); if (u.protocol !== 'https:' || !/^(?:www\.)?linkedin\.com$/.test(u.hostname) || !u.pathname.startsWith('/in/')) return clarify(raw, d.id,undefined,'invalid_value'); } catch { return clarify(raw, d.id,undefined,'invalid_value'); } }
   if (d.id === 'maritalStatus') {
     const key = normalize(value);
     const options: Record<string, string> = { solteiro: 'Solteiro(a)', solteira: 'Solteiro(a)', casado: 'Casado(a)', casada: 'Casado(a)', divorciado: 'Divorciado(a)', divorciada: 'Divorciado(a)', viuvo: 'Viúvo(a)', viuva: 'Viúvo(a)' };
@@ -160,6 +161,9 @@ function interpretLegacySegment(raw: string, resume: ResumeData): Segment<VelEdi
     const aliases = d.aliases.map(a => escape(normalize(a))).sort((a,b) => b.length-a.length).join('|');
     const value = capture(source, new RegExp(`^(?:${action} (?:(?:o|a|meu|minha|o meu|a minha) )?|(?:meu|minha|o|a) )?(?:${aliases})(?: (?:para|pra|como|em|e|eh|sera|agora e)|:| =)(?: )?(.+)$`));
     if (value !== null) return textValue(d, raw, value);
+    // An exact field header authorizes compact commands; never approximate values.
+    const compact=capture(source,new RegExp(`^(?:${action} (?:(?:o|a|meu|minha) )?${['age','maritalStatus','cnh'].includes(d.id)?'|':''}${['age','maritalStatus','cnh'].includes(d.id)?'(?:(?:meu|minha|o|a) )?':''})(?:${aliases}) (.+)$`));
+    if(compact!==null)return textValue(d,raw,compact);
     if (new RegExp(`^${remove} (?:(?:o|a|meu|minha|o meu|a minha) )?(?:${aliases})(?: do curriculo)?$`).test(t)) {
       return d.id === 'name' ? clarify(raw, d.id, 'O nome não pode ficar vazio.') : edit(raw, d.id, [{ op: 'set', field: d.id as 'name', value: '' }]);
     }
@@ -252,6 +256,8 @@ function interpretLegacySegment(raw: string, resume: ResumeData): Segment<VelEdi
 
 const levelChoices=['Básico','Intermediário','Avançado','Fluente'];
 function fingerprint(resume:ResumeData,p:PendingIntent<VelEdit>):string|undefined {
+  if(p.slot==='collection')return undefined;
+  if(p.slot==='value')return JSON.stringify(p.target==='summary'?resume.summary:resume.personalInfo[p.target as keyof ResumeData['personalInfo']]);
   const ids=p.targetIds;if(!ids?.length)return undefined;
   return JSON.stringify(['experiences','education','courses','languages'].flatMap(key=>resume[key as 'courses'].filter(x=>ids.includes(x.id))));
 }
@@ -267,7 +273,18 @@ function needLanguageLevel(s:Segment<VelEdit>,resume:ResumeData):Segment<VelEdit
 /** Common gate used by shortcuts, async ranking and intake. */
 export function interpretVelSegment(raw:string,resume:ResumeData,options:NaturalOptions={}):Segment<VelEdit> {
   const analysis=analyzeMessage(raw,velEditableFields);
-  if(analysis.condition||analysis.reason)return clarify(raw,analysis.field,analysis.reason);
+  if(analysis.condition||analysis.reason)return clarify(raw,analysis.field,analysis.reason,'condition');
+  if(analysis.correction&&/(?:,\s*(?:mas\s+)?é\s+|\s+mas\s+[eé]\s+)/iu.test(unquoted(readAssignment(analysis.text)?.value||'')))return clarify(raw,analysis.field,'Há mais de um valor afirmado. Qual devo usar?','condition');
+  const denied=analysis.text.match(/^(.*?)\s+n[aã]o\s+[eé]\s+(.+)$/iu);
+  if(denied){
+    const header=normalize(denied[1]).replace(new RegExp(`^${action} `),'').replace(/^(?:meu|minha|o|a) /,'');
+    const descriptor=velCatalog.find(d=>['text','email','phone','age','enum','url'].includes(d.extractor)&&d.aliases.some(alias=>normalize(alias)===header));
+    if(descriptor){
+      // A plain conjunction can be part of the denied name. Require affirmation.
+      const affirmed=unquoted(denied[2]).match(/^.+?(?:,\s*(?:mas\s+)?[eé]\s+|\s+(?:mas\s+)?é\s+|\s+mas\s+e\s+)/iu);
+      return affirmed?textValue(descriptor,raw,denied[2].slice(affirmed[0].length)):clarify(raw,descriptor.id,`Qual valor devo usar para ${descriptor.aliases[0]}?`,'condition');
+    }
+  }
   const natural=interpretNatural(analysis.text,resume,options);
   if(natural){if(natural.pending?.targetIds)natural.pending.fingerprint=fingerprint(resume,natural.pending);return natural.kind==='edit'?{...natural,...edit(raw,natural.target!,natural.operations)}:natural;}
   if(analysis.candidates.length && (analysis.approximateAction||!fieldFromText(readAssignment(analysis.text)?.field||''))) {
@@ -290,25 +307,43 @@ export function interpretVelSegment(raw:string,resume:ResumeData,options:Natural
 }
 function continuePending(message:string,resume:ResumeData,dialogue:DialogueContext<VelEdit>,options:NaturalOptions):Segment<VelEdit>|undefined {
   const p=dialogue.pending;if(!p)return;
-  if(p.fingerprint&&p.fingerprint!==fingerprint(resume,p))return clarify(message,p.target,'Esse item mudou desde o pedido. Faça a alteração novamente escolhendo o item atual.');
   const n=normalize(message).replace(/[.!?…]+$/u,'');
+  const accept=(s:Segment<VelEdit>)=>p.fingerprint&&p.fingerprint!==fingerprint(resume,p)?clarify(message,p.target,'Esse item mudou desde o pedido. Faça a alteração novamente escolhendo o item atual.','stale_context'):s;
+  if(p.slot==='value'){
+    const descriptor=velCatalog.find(d=>d.id===p.target&&['text','email','phone','age','enum','url'].includes(d.extractor));
+    const correction=message.match(/^n[aã]o(?:,\s*(?:[eé]\s+)?|\s+[eé]\s+)(.+)$/iu),value=correction?.[1]||message;
+    if(descriptor&&(correction||isFreeIntakeAnswer(message)||descriptor.validator==='url'&&/^https:\/\//.test(message))&&(descriptor.id!=='name'||nameFromAnswer(value,true))&&(descriptor.id!=='jobTitle'||looksLikeRole(value)))return accept(textValue(descriptor,message,value));
+    return;
+  }
+  if(p.slot==='collection'){
+    const labels:Record<string,string>={courses:'cursos',experiences:'experiencias',education:'formacoes',languages:'idiomas',skills:'habilidades'};
+    const index=p.targetIds?.findIndex(id=>id===n||labels[id]===n||labels[id]?.replace(/s$/,'')===n)??-1;
+    if(index>=0&&p.options?.[index])return interpretVelSegment(p.options[index],resume,{...options,dialogue:{...dialogue,focus:p.targetIds![index] as DialogueContext['focus']}});
+    return;
+  }
   if(p.slot==='level') {
     const level=levelChoices.find(l=>normalize(l)===n.replace(/^(?:sou |tenho (?:o )?nivel |nivel (?:e )?|meu nivel e )/,''));if(!level)return;
-    return edit(message,p.target,p.operations.map(e=>e.op==='language'&&!e.remove&&!e.level?{...e,level:level as 'Básico'}:e));
+    return accept(edit(message,p.target,p.operations.map(e=>e.op==='language'&&!e.remove&&!e.level?{...e,level:level as 'Básico'}:e)));
   }
-  if(p.slot==='confirm'&&/^(?:sim|pode|adicione|confirmo)$/.test(n))return edit(message,p.target,p.operations);
-  if(p.slot==='jobTitle'&&isFreeIntakeAnswer(message))return edit(message,p.target,p.operations.map(e=>e.op==='experience_add'?{...e,fields:{...e.fields,jobTitle:message.trim()}}:e));
-  if(p.slot==='company'&&isFreeIntakeAnswer(message))return edit(message,p.target,p.operations.map(e=>e.op==='experience_add'?{...e,fields:{...e.fields,company:message.trim()}}:e));
-  if(p.slot==='target'&&p.targetIds?.includes(message.trim())) {
-    const selected={...dialogue.selected,[p.target]:message.trim()},reference=p.options?.[0];
-    const replaced=reference?p.message.replace(reference,`${p.target==='courses'?'curso':p.target==='education'?'formação':'experiência'} ${message.trim()}`):p.message;
-    return interpretVelSegment(replaced,resume,{...options,dialogue:{...dialogue,selected}});
+  if(p.slot==='confirm'&&/^(?:sim|pode|adicione|confirmo)$/.test(n))return accept(edit(message,p.target,p.operations));
+  if(p.slot==='jobTitle'&&isFreeIntakeAnswer(message))return accept(edit(message,p.target,p.operations.map(e=>e.op==='experience_add'?{...e,fields:{...e.fields,jobTitle:message.trim()}}:e)));
+  if(p.slot==='company'&&isFreeIntakeAnswer(message))return accept(edit(message,p.target,p.operations.map(e=>e.op==='experience_add'?{...e,fields:{...e.fields,company:message.trim()}}:e)));
+  if(p.slot==='target'&&['courses','experiences','education'].includes(p.target)) {
+    const rows=(resume[p.target as 'courses'|'experiences'|'education'] as Array<{id:string;startDate?:string;endDate?:string;completionDate?:string}>).filter(item=>p.targetIds?.includes(item.id));
+    const ordinal={primeira:0,primeiro:0,segunda:1,segundo:1,terceira:2,terceiro:2}[n]??(/^\d{1,2}$/.test(n)?Number(n)-1:undefined);
+    const year=n.match(/^(?:a |o )?(?:de )?(\d{4})$/)?.[1];
+    const dated=year?rows.filter(item=>[item.startDate,item.endDate,item.completionDate].some(date=>date?.includes(year))):[];
+    const id=p.targetIds?.includes(message.trim())?message.trim():/^(?:ultima|ultimo)$/.test(n)?rows.at(-1)?.id:ordinal!==undefined?rows[ordinal]?.id:dated.length===1?dated[0].id:undefined;
+    if(!id){if(!year&&ordinal===undefined)return;const s=clarify(message,p.target,dated.length>1?'Esse ano aparece em mais de uma opção. Escolha o item pela posição ou pelo botão.':'Essa opção não corresponde aos itens encontrados. Escolha um dos itens abaixo.','ambiguous_target');s.pending=p;s.choices=rows.map((item,index)=>({id:item.id,label:itemChoiceLabel(item,index),message:item.id}));return accept(s);}
+    const selected={...dialogue.selected,[p.target]:id},reference=p.options?.[0];
+    const replaced=reference?p.message.replace(reference,`${p.target==='courses'?'curso':p.target==='education'?'formação':'experiência'} ${id}`):p.message;
+    return accept(interpretVelSegment(replaced,resume,{...options,dialogue:{...dialogue,selected}}));
   }
 }
 
 /** Split only at a new action; never on the conjunction inside a name/address/value. */
 export function splitVelMessage(message: string) {
-  const boundaries=new RegExp(`(?:;\\s*|\\n+|\\s+(?:e(?: depois)?|mas)\\s+|,\\s*(?:(?:e|mas)\\s+)?)(?=(?:(?:por favor[, ]*|quero |pode )?(?:nao |não )?(?:${action}|${remove}|coloka|substitua|copie|mantenha|escreva|gere|melhore|reescreva|revise|quanto|qual|como|meu (?:nome|cargo|telefone|email|endereço|estado civil)|minha idade|(?:o |a )?(?:estado civil|e-mail|email|telefone) (?:é|e|como|para)|tenho|moro))(?![\\p{L}\\p{N}_]))`,'giu');
+  const boundaries=new RegExp(`(?:;\\s*|\\n+|\\s+(?:e(?: depois)?|mas)\\s+|,\\s*(?:(?:e|mas)\\s+)?)(?=(?:(?:por favor[, ]*|quero |pode )?(?:nao |não )?(?:${action}|${remove}|coloka|substitua|copie|mantenha|escreva|gere|melhore|reescreva|revise|quanto|qual|como|meu (?:nome|cargo|telefone|email|endereço|estado civil)|minha idade|(?:o |a )?(?:estado civil|idade|cnh)(?=\\s+\\S)|(?:o |a )?(?:e-mail|email|telefone) (?:é|e|como|para)|tenho|moro))(?![\\p{L}\\p{N}_]))`,'giu');
   const parts:string[]=[];let start=0,cursor=0,quote='';
   for(const match of message.matchAll(boundaries)) {
     const at=match.index!;
@@ -320,6 +355,10 @@ export function splitVelMessage(message: string) {
     cursor=at+match[0].length;
     if(quote) continue;
     if(/^por favor$/iu.test(message.slice(start,at).trim()))continue;
+    const preceding=message.slice(start,at).trim(),field=fieldFromText(readAssignment(preceding)?.field||preceding)?.id;
+    // A bare scalar after "e" is an assignment only in a scalar command. In free
+    // text it may be part of an address/name; require an explicit delimiter/action.
+    if(['name','jobTitle','address','summary','experiences.description'].includes(field||'')&&/^(?:o |a )?(?:idade|estado civil|cnh)\s+(?!(?:é|e|eh|como|para|pra|em)\b)/iu.test(message.slice(cursor)))continue;
     parts.push(message.slice(start,at).trim());start=cursor;
   }
   parts.push(message.slice(start).trim());return parts.filter(Boolean);
@@ -329,24 +368,23 @@ export async function interpret(request: InterpretRequest<ResumeData>, options: 
   if (!request.message.trim() || request.message.length > 4000) throw new Error('Mensagem vazia ou acima de 4000 caracteres.');
   const now=request.requestedAt??Date.now();
   const dialogue:DialogueContext<VelEdit>=request.dialogue?structuredClone(request.dialogue) as DialogueContext<VelEdit>:{session:'api',revision:0,touchedAt:now};
-  if(now-dialogue.touchedAt>300000){delete dialogue.pending;delete dialogue.queued;delete dialogue.lastTargets;delete dialogue.selected;}
+  if(now-dialogue.touchedAt>300000){delete dialogue.pending;delete dialogue.queued;delete dialogue.lastTargets;delete dialogue.selected;delete dialogue.focus;}
   const normalized=normalize(trimRequest(request.message));
   if(/^(?:esquece|esqueca|cancela|cancelar|deixa pra la)(?:,? deixa como estava)?$/.test(normalized))return {version:VEL_CATALOG_VERSION,segments:[segment(request.message,'ignore',undefined,[],'Pedido pendente cancelado.')],dialogue:{...dialogue,pending:undefined,queued:undefined,touchedAt:now},control:'cancel'};
   if(/^(?:deixa como estava|deixe como estava|desfaca|desfazer)$/.test(normalized)&&!dialogue.pending)return {version:VEL_CATALOG_VERSION,segments:[],dialogue:{...dialogue,touchedAt:now},control:'undo'};
   if(/^(?:desfaca|desfazer)\b/.test(normalized)){const target=fieldFromText(normalized)?.id;if(target)return {version:VEL_CATALOG_VERSION,segments:[],dialogue:{...dialogue,touchedAt:now},control:'undo',controlTarget:target.split('.').at(-1)};}
   const continuation=continuePending(request.message,request.context,dialogue,request);
   const correction=request.message.match(/^n[aã]o(?:,\s*(?:[eé]\s+)?|\s+[eé]\s+)(.+)$/iu);
-  const explicit=analyzeMessage(request.message).explicit;
-  let segments = continuation&&!explicit?[continuation]:splitVelMessage(request.message).map(text => interpretVelSegment(text, request.context,{...request,dialogue}));
-  if(correction&&dialogue.lastTargets?.length===1&&velCatalog.find(d=>d.id===dialogue.lastTargets![0]&&['text','email','phone','age','enum','url'].includes(d.extractor)))segments=[textValue(velCatalog.find(d=>d.id===dialogue.lastTargets![0])!,request.message,trimRequest(correction[1]))];
-  else if(correction&&dialogue.lastTargets?.length===1&&dialogue.lastTargets[0].includes('.')){
+  let segments = continuation?[continuation]:splitVelMessage(request.message).map(text => interpretVelSegment(text, request.context,{...request,dialogue}));
+  if(!continuation&&correction&&dialogue.lastTargets?.length===1&&velCatalog.find(d=>d.id===dialogue.lastTargets![0]&&['text','email','phone','age','enum','url'].includes(d.extractor)))segments=[textValue(velCatalog.find(d=>d.id===dialogue.lastTargets![0])!,request.message,trimRequest(correction[1]))];
+  else if(!continuation&&correction&&dialogue.lastTargets?.length===1&&dialogue.lastTargets[0].includes('.')){
     const [parent,field]=dialogue.lastTargets[0].split('.');
     if(['courses','education','experiences'].includes(parent)){
       const collection=parent as 'courses'|'education'|'experiences',id=dialogue.selected?.[parent];
       segments=id&&request.context[collection].some(item=>item.id===id)?[{...edit(request.message,parent,[{op:parent==='courses'?'course_update':parent==='education'?'education_update':'experience_update',id,changes:{[field]:trimRequest(correction[1])}} as VelEdit]),subfield:dialogue.lastTargets[0]}]:[clarify(request.message,parent,'Escolha novamente o item que deseja corrigir.')];
     }else segments=[clarify(request.message,parent,'Informe o campo que deseja corrigir.')];
   }
-  else if(correction&&dialogue.lastTargets?.length){const s=clarify(request.message,undefined,'Qual dos campos do último pedido deseja corrigir?');s.choices=dialogue.lastTargets.map(id=>({id,label:velEditableFields.find(d=>d.id===id)?.aliases[0]||id,message:`Altere ${velEditableFields.find(d=>d.id===id)?.aliases[0]||id} para ${trimRequest(correction[1])}`}));segments=[s];}
+  else if(!continuation&&correction&&dialogue.lastTargets?.length){const s=clarify(request.message,undefined,'Qual dos campos do último pedido deseja corrigir?');s.choices=dialogue.lastTargets.map(id=>({id,label:velEditableFields.find(d=>d.id===id)?.aliases[0]||id,message:`Altere ${velEditableFields.find(d=>d.id===id)?.aliases[0]||id} para ${trimRequest(correction[1])}`}));segments=[s];}
   if(segments.every(s=>s.kind==='conversation')&&request.intake&&['name','jobTitle'].includes(request.intake)&&isFreeIntakeAnswer(request.message)&&(request.intake==='name'?nameFromAnswer(request.message):looksLikeRole(request.message)&&normalize(request.message)!==normalize(request.context.personalInfo.name)))segments=[textValue(velCatalog.find(d=>d.id===request.intake)!,request.message,request.message)];
   const assigned=new Map<string,Set<string>>();
   for(const s of segments)for(const op of s.operations){const fields=op.op==='set'?{[op.field]:op.value}:'changes' in op?op.changes:{};for(const [field,value]of Object.entries(fields)){const key=('id' in op?op.id+':':'')+field,values=assigned.get(key)||new Set<string>();values.add(value);assigned.set(key,values);}}
@@ -356,7 +394,7 @@ export async function interpret(request: InterpretRequest<ResumeData>, options: 
     if (options.signal?.aborted) break;
     try {
       const analysis=analyzeMessage(current.text,velEditableFields);
-      if(current.pending||current.choices?.length||analysis.condition||analysis.reason||blockedSemanticMessage(current.text))continue;
+      if(current.pending||current.choices?.length||['condition','stale_context','invalid_value'].includes(current.issue||'')||analysis.condition||analysis.reason||blockedSemanticMessage(current.text))continue;
       const [vector] = await options.embed([semanticQuery(current.text,options.bank.queryVersion ?? 1)], options.signal);
       const ranks = rank(vector, options.bank), best = ranks[0];
       if (!best || best.score < best.threshold || best.score <= best.negative || best.score - (ranks[1]?.score ?? -1) < best.margin) continue;
@@ -377,8 +415,9 @@ export async function interpret(request: InterpretRequest<ResumeData>, options: 
   for (const current of segments) {
     if (current.kind !== 'edit') continue;
     const reason = validateEditGroup(request.context,current.operations);
-    if (reason) Object.assign(current,clarify(current.text,current.target,reason));
+    if (reason) Object.assign(current,clarify(current.text,current.target,reason,'invalid_value'));
   }
+  for(const s of segments){const descriptor=velCatalog.find(d=>d.id===s.target&&['text','email','phone','age','enum','url'].includes(d.extractor));if(descriptor&&!s.pending&&!s.choices?.length&&['clarify','open'].includes(s.kind)){s.pending={message:s.text,target:descriptor.id,slot:'value',operations:[]};s.pending.fingerprint=fingerprint(request.context,s.pending);}}
   const newPendings=segments.flatMap(s=>s.pending?[s.pending]:[]);
   if(newPendings.length){
     const previous=dialogue.pending;
@@ -394,6 +433,7 @@ export async function interpret(request: InterpretRequest<ResumeData>, options: 
   dialogue.touchedAt=now;
   const preferred=analyzeMessage(request.message,velEditableFields).preferredName;if(preferred&&preferred.length<=70)dialogue.preferredName=preferred;
   const targets=[...new Set(segments.filter(s=>s.kind==='edit').flatMap(s=>s.target?[s.subfield||s.target]:[]))];if(targets.length)dialogue.lastTargets=targets;
-  return { version: VEL_CATALOG_VERSION, segments,dialogue,groups:segments.flatMap((s,i)=>s.kind==='edit'?[{id:`g${i}`,atomic:true as const,segment:i,operations:s.operations}]:[]) };
+  const focused=segments.filter(s=>s.target&&['courses','experiences','education','languages','skills'].includes(s.target)).at(-1)?.target;if(focused)dialogue.focus=focused as DialogueContext['focus'];
+  return { version: VEL_CATALOG_VERSION, segments,dialogue,continued:!!continuation,groups:segments.flatMap((s,i)=>s.kind==='edit'?[{id:`g${i}`,atomic:true as const,segment:i,operations:s.operations}]:[]) };
 }
 export function cardFor(target?: string): VelOpenStep | undefined { return velCatalog.find(d => d.id === target?.split('.')[0])?.card as VelOpenStep | undefined; }

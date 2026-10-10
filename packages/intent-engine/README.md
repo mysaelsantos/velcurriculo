@@ -61,6 +61,8 @@ Use `contextForIntentApi(resume)` para enviar uma cópia sem o base64 da foto, m
 
 ## Compatibilidade
 
+Consulte [a revisão de operações naturais](docs/natural-completion-validation.md) para seleção de seção implícita, respostas curtas, negações, escolhas por período e métricas de conclusão. `issue`, `continued`, `focus` e o identificador opcional de tarefa ampliam o protocolo v2; a versão v1 mantém seu formato legado. A amostra FLEURS é somente para testes de recusa e não treina o modelo.
+
 Não acrescentar metadados do motor a `ResumeData`: isso alteraria o hash de versões pagas. Manter `qrLinks` ausente quando vazio. Conversa com DeepSeek usa `mode=conversation` e descarta operações; geração usa `mode=generate`, limitada a resumo ou descrição de uma experiência existente. Chamadas antigas sem `mode` preservam o protocolo existente.
 
 ## Conversa, execução e regressão v2

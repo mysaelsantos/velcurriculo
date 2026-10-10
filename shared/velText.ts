@@ -41,14 +41,14 @@ const CONNECTORS = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'di', 'du', 'de
  * Nome completo contido na resposta, ou `null` se ela não parece um nome.
  * Aceita "Ana Silva", "meu nome é Ana Silva", "sou a Ana Silva", "me chamo Ana Silva".
  */
-export function nameFromAnswer(text: string): string | null {
+export function nameFromAnswer(text: string, allowSingle = false): string | null {
   let t = String(text ?? '').trim().replace(/[.!]+$/, '').trim();
   if (!t || /[?\d@#/:;()[\]{}<>=+*_|\\"]/.test(t) || t.length > 70) return null;
   if (/^(?:mude|mudar|troque|trocar|altere|alterar|adicione|adicionar|inclua|incluir|remova|remover|exclua|excluir|coloque|colocar|escreva|escrever|melhore|melhorar|revise|revisar|sugira|sugerir|abra|abrir|editar|preencher)\b/.test(norm(t))) return null;
   t = t.replace(/^(?:(?:oi|ol[aá]|opa|bom dia|boa tarde|boa noite)[,!.]?\s+)?(?:(?:o\s+)?meu nome (?:é|e|eh)|me chamo|eu sou(?:\s+[oa])?|sou(?:\s+[oa])?)\s+/i, '');
   t = t.replace(/,/g, ' ').replace(/\s{2,}/g, ' ').trim();
   const words = t.split(' ');
-  if (words.length < 2 || words.length > 7) return null;
+  if (words.length < (allowSingle ? 1 : 2) || words.length > 7) return null;
   for (const w of words) {
     if (!/^[\p{L}][\p{L}'’.-]*$/u.test(w)) return null;
     const n = norm(w);

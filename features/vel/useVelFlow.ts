@@ -22,7 +22,8 @@ import { resumeForAssistant, type VelEdit } from '../../shared/velChatEdits';
 import { executeVelGroups,executionReply,validateResumeRestoration } from '../../packages/intent-engine/src/execution';
 import { ResumeJournal } from '../../packages/intent-engine/src/journal';
 import type { DialogueContext } from '../../packages/intent-engine/src/index';
-import {activeIntentTrial,beginIntentTrial,finishIntentTrial,markIntentResponseVisible,updateIntentTrial} from '../../services/velIntentTelemetry';
+import {activeIntentTrial,beginIntentTrial,finishIntentTrial,markIntentResponseVisible,updateIntentTrial,recordIntentProviderResult} from '../../services/velIntentTelemetry';
+import {taskStatus} from '../../packages/intent-engine/src/task';
 import {isAiSessionBlockedError} from '../../services/velAiSession';
 import { cardFor, resolveDescriptionTarget, VEL_CATALOG_VERSION } from '../../packages/intent-engine/src/vel';
 import { interpretLocally, disposeIntentEngine } from '../../services/velIntentEngine';
@@ -429,7 +430,7 @@ export function useVelFlow() {
 
   const selectExperience = useCallback((idx: number) => {
     const exp = resumeRef.current.experiences[idx];
-    if(exp)dialogue.current={...dialogue.current,touchedAt:Date.now(),selected:{...dialogue.current.selected,experiences:exp.id}};
+    if(exp)dialogue.current={...dialogue.current,focus:'experiences',touchedAt:Date.now(),selected:{...dialogue.current.selected,experiences:exp.id}};
     setFlow(f => ({ ...f, expIdx: idx, period: periodFromExperience(exp) }));
   }, []);
 
@@ -495,7 +496,7 @@ export function useVelFlow() {
 
   const setEducation = useCallback((degree: string) => patchEducation({ degree }), [patchEducation]);
 
-  const selectEducation = useCallback((idx: number) => {const item=resumeRef.current.education[idx];if(item)dialogue.current={...dialogue.current,touchedAt:Date.now(),selected:{...dialogue.current.selected,education:item.id}};setFlow(f => ({ ...f, eduIdx: idx }));}, []);
+  const selectEducation = useCallback((idx: number) => {const item=resumeRef.current.education[idx];if(item)dialogue.current={...dialogue.current,focus:'education',touchedAt:Date.now(),selected:{...dialogue.current.selected,education:item.id}};setFlow(f => ({ ...f, eduIdx: idx }));}, []);
 
   const addEducation = useCallback(() => {
     const idx = resumeRef.current.education.length;
@@ -570,6 +571,8 @@ export function useVelFlow() {
       || (isExp && expIdx !== (f.expIdx || 0))
       || target.step === 'courses';
     setFocus(target.itemId ? { step: target.step, id: target.itemId } : null);
+    const focusedSection=target.step==='courses'?'courses':target.step==='edu'?'education':isExp?'experiences':target.step==='skills'?'skills':target.step==='langs'?'languages':undefined;
+    if(focusedSection)dialogue.current={...dialogue.current,focus:focusedSection,touchedAt:Date.now()};
     if (remount) setCardNonce(n => n + 1);
 
     setFlow(x => ({
@@ -643,14 +646,18 @@ export function useVelFlow() {
     else setFlow(x => ({ ...x, done, step: following, dir: 1 }));
   }, [asst, doFlash, isPaid, pending, toPhase2, user]);
 
-  const runAction = useCallback((a?: ChatAction) => {
+  const runAction = useCallback((a?: ChatAction,trial?:number) => {
     if (!a) return;
     if(a.session&&a.session!==journal.current.session){asst('Esse botão pertence a outro currículo. Envie o pedido novamente.',{delay:100});return;}
     if(a.message){if(a.choiceRequest!==undefined&&a.choiceRequest!==workspaceAttempt.current){asst('Essa escolha pertence a um pedido anterior. Envie novamente.',{delay:100});return;}if(a.pendingId&&(a.pendingId!==dialogue.current.pending?.requestId||Date.now()-dialogue.current.touchedAt>300000)){asst('Essa escolha expirou. Envie o pedido novamente.',{delay:100});return;}void handleTextRef.current(a.message);return;}
     if (a.undo) {
+      if(trial===undefined){if(textInFlight.current)updateIntentTrial(activeIntentTrial(),{cancelled:true});workspaceAttempt.current++;}
+      const measuredTrial=trial??beginIntentTrial();
       const current = resumeRef.current;
       const restored = journal.current.undo(current,a.undoId,a.undoTarget),prev=restored.entry;
-      updateIntentTrial(activeIntentTrial(),{undoConflicts:restored.conflicts});
+      const undoTargets=prev?.groups.filter(group=>group.labels.some(label=>restored.changed.includes(label))).flatMap(group=>group.patches.map(patch=>patch.path[0]==='personalInfo'?patch.path[1]:patch.path[0]==='qrLinks'?'qr':patch.path[0]))||[];
+      updateIntentTrial(measuredTrial,{source:'rule',kinds:['undo'],targets:a.undoTarget?[a.undoTarget]:[...new Set(undoTargets)],undoConflicts:restored.conflicts,taskStatus:restored.changed.length?restored.conflicts.length?'partial':'completed':'rejected'});
+      if(trial===undefined)finishIntentTrial(measuredTrial,!!restored.changed.length);
       if (!restored.changed.length) {
         asst(restored.conflicts.join(' ')||'Não há alteração para desfazer.', { delay: 100 });
         return;
@@ -751,7 +758,7 @@ export function useVelFlow() {
         ...Object.keys(merged.style).map(key=>['style',key]),
         ...(['experiences','education','courses','languages','qrLinks'] as const).flatMap(key=>(merged[key]||[]).flatMap(item=>Object.keys(item).map(field=>[key,`@${item.id}`,field]))),
       ]);
-      delete dialogue.current.pending;delete dialogue.current.queued;delete dialogue.current.lastTargets;delete dialogue.current.selected;
+      delete dialogue.current.pending;delete dialogue.current.queued;delete dialogue.current.lastTargets;delete dialogue.current.selected;delete dialogue.current.focus;
       const bin: Bin = merged.experiences.length ? 'yes' : null;
       const covered = stepsCoveredBy(merged);
       setFlow(f => ({ ...f, bin, done: covered, period: periodFromExperience(merged.experiences[0]), returnStep: undefined }));
@@ -797,6 +804,8 @@ export function useVelFlow() {
       return [];
     })))];
     if(targets.length)dialogue.current.lastTargets=[...new Set([...(extendUndo?dialogue.current.lastTargets||[]:[]),...targets])];
+    const collectionTarget=result.receipts.flatMap(receipt=>receipt.operations.flatMap(op=>'collection' in op?[op.collection]:op.op.startsWith('course')?['courses']:op.op.startsWith('experience')?['experiences']:op.op.startsWith('education')?['education']:op.op==='language'?['languages']:op.op==='skills'?['skills']:[])).at(-1);
+    if(collectionTarget)dialogue.current.focus=collectionTarget as DialogueContext['focus'];
     if (result.changed.length) {
       const previous = extendUndo ? aiUndo.current : null;
       const patch = executionFlow(flowBefore, before, result.resume, result.changed);
@@ -819,10 +828,10 @@ export function useVelFlow() {
     const attempt = workspaceAttempt.current;
     const requestedResume = resumeRef.current;
     const requestedRevision=journal.current.revision;
+    const measuredTrial=activeIntentTrial();
     setTyping(true);
     if (flowRef.current.view === 'cv') setToast({ typing: true });
     try {
-      const measuredTrial=activeIntentTrial();
       const result = await askVel(message, history, resumeForAssistant(resumeRef.current), flowRef.current.step, generation,{preferredName:dialogue.current.preferredName});
       if (epoch !== chatEpoch.current || attempt !== workspaceAttempt.current) return;
       setTyping(false);
@@ -836,11 +845,13 @@ export function useVelFlow() {
       const edits = result.edits.filter(e => generation && (generation.target === 'summary' ? e.op === 'set' && e.field === 'summary' : e.op === 'experience_update' && e.id === generation.id && Object.keys(e.changes).every(k => k === 'description')));
       if (edits.length) {
         const applied = executeEdits([edits], extendUndo);
+        recordIntentProviderResult(measuredTrial,applied.rejected.length?'rejected':'completed');
         changed = applied.changed;
         if (changed.length) {
           action = { label: 'Desfazer', undo: true, undoId: aiUndo.current!.id };
         }
       }
+      else recordIntentProviderResult(measuredTrial,generation?'rejected':'conversation');
       // Nome, cargo e demais cards também funcionam durante a conversa inicial.
       const o = result.open;
       const openAction: ChatAction | undefined = o
@@ -855,11 +866,12 @@ export function useVelFlow() {
       if (epoch !== chatEpoch.current || attempt !== workspaceAttempt.current) return;
       setTyping(false);
       if(isAiSessionBlockedError(error)){
-        updateIntentTrial(activeIntentTrial(),{providerBlocked:true});
+        updateIntentTrial(measuredTrial,{providerBlocked:true});recordIntentProviderResult(measuredTrial,'rejected');
         const step=generation?.target==='summary'?'summary':generation?.target==='description'?'exp':undefined;
         asst(error.message,{action:step?{label:'Editar pelo card',step,edit:true}:undefined,delay:120});return;
       }
       console.warn('[Vel] IA indisponível, usando respostas fixas.', error);
+      recordIntentProviderResult(measuredTrial,'failed');
       await fallback();
     }
   }, [asst, runAction, executeEdits]);
@@ -900,7 +912,7 @@ export function useVelFlow() {
       return;
     }
     if (intent?.kind === 'view') { runAction({ label: t, view: intent.view }); return; }
-    if (intent?.kind === 'undo') { runAction({ label: 'Desfazer', undo: true }); return; }
+    if (intent?.kind === 'undo') { runAction({ label: 'Desfazer', undo: true },activeIntentTrial()); return; }
     // Conversa até aqui (sem a mensagem nova), para a IA ter contexto.
     const history = f.msgs.slice(-12).map(m => ({ role: m.role === 'user' ? 'user' as const : 'assistant' as const, text: m.text }));
     user(t);
@@ -908,10 +920,14 @@ export function useVelFlow() {
     const epoch = chatEpoch.current;
     const measuredTrial=activeIntentTrial();
     const revision=journal.current.revision;
+    const pendingTask=dialogue.current.pending?.taskId;
     const local = await interpretLocally({ message:t,domain:'vel.resume',context:r,catalogVersion:VEL_CATALOG_VERSION,requestedAt:Date.now(),dialogue:{...dialogue.current,revision,...(f.step==='exp'&&f.open&&r.experiences[f.expIdx]?{selected:{...dialogue.current.selected,experiences:r.experiences[f.expIdx].id}}:{})},intake:f.phase===1&&f.step==='name'?'name':f.phase===1&&f.step==='role'?'jobTitle':f.step==='exp'&&f.open?'experiences':undefined });
     if (workspaceRequest !== workspaceAttempt.current || epoch !== chatEpoch.current || revision!==journal.current.revision) {updateIntentTrial(measuredTrial,{cancelled:true,outcome:'cancelled'});return;}
     if(local.dialogue)dialogue.current=local.dialogue;
-    if(local.control==='undo'){runAction({label:'Desfazer',undo:true,undoTarget:local.controlTarget});return;}
+    const taskId=local.continued||local.control==='cancel'?pendingTask??measuredTrial:measuredTrial;
+    updateIntentTrial(measuredTrial,{taskId});
+    for(const pending of [dialogue.current.pending,...dialogue.current.queued||[]])if(pending&&pending.taskId===undefined)pending.taskId=taskId;
+    if(local.control==='undo'){runAction({label:'Desfazer',undo:true,undoTarget:local.controlTarget},measuredTrial);return;}
     if(dialogue.current.pending&&!dialogue.current.pending.requestId)dialogue.current.pending.requestId=createId();
     if(intent?.kind==='edits'&&local.segments.every(s=>s.kind==='conversation'))local.segments=[{text:t,kind:'edit',target:'style',operations:intent.edits,evidence:'rule'}];
     const actionable = local.segments.filter(s => s.kind !== 'conversation');
@@ -919,7 +935,7 @@ export function useVelFlow() {
       const applied = executeEdits(local.segments.filter(s => s.kind === 'edit').map(s => s.operations));
       const remaining = local.segments.filter(s => s.kind === 'generate' || s.kind === 'conversation');
       const pendingLocal = local.segments.filter(s => s.kind === 'clarify' || s.kind === 'open');
-      updateIntentTrial(measuredTrial,{outcome:pendingLocal.length?'pending':applied.changed.length?'changed':'unchanged',clarifications:pendingLocal.map(s=>s.target||'unknown'),catalogVersion:local.version});
+      updateIntentTrial(measuredTrial,{outcome:pendingLocal.length?'pending':applied.changed.length?'changed':'unchanged',taskStatus:taskStatus(local,applied),clarifications:pendingLocal.map(s=>s.target||'unknown'),catalogVersion:local.version});
       if(f.phase===1&&!pendingLocal.length&&!applied.rejected.length&&!remaining.length&&local.segments.some(s=>s.kind==='edit'&&s.operations.some(e=>e.op==='set'&&e.field===(f.step==='name'?'name':f.step==='role'?'jobTitle':undefined)))){commit(f.step as 'name'|'role',true);return;}
       const card = cardFor(pendingLocal[0]?.target);
       const reply = [executionReply(applied),...pendingLocal.map(s=>s.reason || 'Complete os dados no card correspondente.')].filter(Boolean).join(' ');

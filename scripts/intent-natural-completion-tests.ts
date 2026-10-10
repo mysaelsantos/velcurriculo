@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {emptyResume} from '../features/vel/velModel.js';
+import {interpret,VEL_CATALOG_VERSION,splitVelMessage} from '../packages/intent-engine/src/vel.js';
+import {executeVelGroups,executionReply} from '../packages/intent-engine/src/execution.js';
+import {taskStatus} from '../packages/intent-engine/src/task.js';
+import {intentTaskSummary,type Trial} from '../services/velIntentTelemetry.js';
+import type {DialogueContext} from '../packages/intent-engine/src/index.js';
+import type {VelEdit} from '../shared/velChatEdits.js';
+import type {ResumeData} from '../types.js';
+const now=Date.parse('2026-10-09T15:00:00Z');
+const base=():ResumeData=>({...emptyResume(),personalInfo:{...emptyResume().personalInfo,name:'Ana Silva',age:'30',phone:'11987654321'},courses:[{id:'c1',name:'Excel',institution:'Escola A',completionDate:'2022'},{id:'c2',name:'Word',institution:'Escola B',completionDate:'2023'},{id:'c3',name:'PowerPoint',institution:'Escola C',completionDate:'2024'}],skills:['Comunicação'],experiences:[{id:'e1',company:'Farma',jobTitle:'Caixa',description:'',location:'',startDate:'2022',endDate:'2023'},{id:'e2',company:'Farma',jobTitle:'Atendente',description:'',location:'',startDate:'2024',endDate:'Atual'},{id:'e3',company:'Outra',jobTitle:'Estoquista',description:'',location:'',startDate:'2020',endDate:'2021'}]});
+const request=(message:string,context=base(),dialogue?:DialogueContext<VelEdit>,requestedAt=now)=>interpret({message,context,dialogue,requestedAt,domain:'vel.resume',catalogVersion:VEL_CATALOG_VERSION});
+const run=async(message:string,context=base(),dialogue?:DialogueContext<VelEdit>)=>{const interpretation=await request(message,context,dialogue),execution=executeVelGroups(context,interpretation.segments.filter(s=>s.kind==='edit').map(s=>s.operations));return {interpretation,execution,status:taskStatus(interpretation,execution)};};
+let count=0;
+async function check(message:string,change:(r:ResumeData)=>void,context=base(),dialogue?:DialogueContext<VelEdit>){const expected=structuredClone(context);change(expected);const output=await run(message,context,dialogue),actual=structuredClone(output.execution.resume);for(const item of actual.courses)if(!context.courses.some(c=>c.id===item.id))item.id='new';assert.deepEqual(actual,expected,message);count++;return output;}
+for(const message of ['apague todos menos Excel','apague tudo exceto Excel','mantenha só Excel','deixe somente Excel']){const r=await check(message,r=>{r.courses=[r.courses[0]];});assert.equal(executionReply(r.execution),'Removi dois cursos e mantive Excel.');assert.equal(r.status,'completed');}
+for(const message of ['substitua Excel por Power BI','troque Excel por Power BI'])await check(message,r=>{r.courses=[...r.courses.slice(1),{id:'new',name:'Power BI',institution:'',completionDate:''}];});
+for(const message of ['coloque idade 23 e estado civil solteira','bota minha idade 23 e o estado civil solteira','idade 23 e estado civil solteira'])await check(message,r=>{r.personalInfo.age='23';r.personalInfo.maritalStatus='Solteiro(a)';});
+const same=base();same.skills=['Excel','Word'];const ambiguous=await check('substitua Excel por Power BI',()=>{},same);assert.equal(ambiguous.status,'needs_information');assert.deepEqual(ambiguous.interpretation.segments[0].choices?.map(c=>c.id),['courses','skills']);
+const resolved=await check('habilidades',r=>{r.skills=['Word','Power BI'];},same,ambiguous.interpretation.dialogue);assert.equal(resolved.interpretation.continued,true);
+await check('cursos',r=>{r.courses=[...r.courses.slice(1),{id:'new',name:'Power BI',institution:'',completionDate:''}];},same,ambiguous.interpretation.dialogue);
+await check('apague todos menos Excel',r=>{r.courses=[r.courses[0]];},same,{session:'s',revision:0,touchedAt:now,selected:{courses:'c1'}});
+await check('apague todos menos Excel',r=>{r.skills=['Excel'];},same,{session:'s',revision:0,touchedAt:now,focus:'skills'});
+const expired=await request('apague todos menos Excel',same,{session:'s',revision:0,touchedAt:now-300001,focus:'skills'});assert.equal(expired.segments[0].kind,'clarify');assert.equal(expired.dialogue?.focus,undefined);
+await check('apague todos',r=>{r.courses=[];},base(),{session:'s',revision:0,touchedAt:now,focus:'courses'});
+const emptyFocus=base();emptyFocus.courses=[];await check('apague todos',()=>{},emptyFocus,{session:'s',revision:0,touchedAt:now,focus:'courses'});
+const spacedSkills=base();spacedSkills.skills=['Excel  avançado','Word'];await check('apague todas as habilidades menos Excel avançado',r=>{r.skills=['Excel  avançado'];},spacedSkills);
+await check('apague tudo',()=>{}); // Never infer deleting every section from a vague request.
+for(const message of ['substitua Excel por '+ 'X'.repeat(101),'apague todos menos Desconhecido','apague todos menos Excel e Desconhecido','coloque idade -23','coloque idade 23,5','coloque idade 1990','coloque idade 100','coloque meu nome para Joana se você achar melhor','coloque idade do meu irmão 23'])await check(message,()=>{});
+const twice=base();twice.courses[1].name='Excel';const duplicate=await check('substitua Excel por Power BI',()=>{},twice);assert.equal(duplicate.status,'needs_information');assert.equal(duplicate.interpretation.segments[0].choices?.length,2);
+const experience=await check('apague a experiência da Farma',()=>{});assert.equal(experience.interpretation.segments[0].choices?.length,2);assert(experience.interpretation.segments[0].choices?.[1].label.includes('2024'));assert(!experience.interpretation.segments[0].choices?.some(c=>c.id==='e3'));
+for(const answer of ['2024','de 2024','segunda','2','e2'])await check(answer,r=>{r.experiences=r.experiences.filter(e=>e.id!=='e2');},base(),experience.interpretation.dialogue);
+const manuallyChanged=base();manuallyChanged.experiences[1].jobTitle='Gerente';const stale=await check('2024',()=>{},manuallyChanged,experience.interpretation.dialogue);assert.equal(stale.status,'rejected');
+const overlapping=base();overlapping.experiences[0].endDate='2024';const overlapQuestion=await request('apague a experiência da Farma',overlapping);const overlap=await check('2024',()=>{},overlapping,overlapQuestion.dialogue);assert.equal(overlap.status,'needs_information');assert.equal(overlap.interpretation.segments[0].choices?.length,2);
+const pending=await request('substitua inglês por espanhol',{...base(),languages:[{id:'l1',language:'Inglês',proficiency:'Fluente'}]});
+const answered=await run('meu nível é intermediário',{...base(),languages:[{id:'l1',language:'Inglês',proficiency:'Fluente'}]},pending.dialogue);assert.deepEqual(answered.execution.resume.languages.map(l=>[l.language,l.proficiency]),[['Espanhol','Intermediário']]);assert.equal(answered.interpretation.continued,true);
+const explicit=await run('Coloque idade 24',base(),pending.dialogue);assert.equal(explicit.execution.resume.personalInfo.age,'24');assert.equal(explicit.interpretation.continued,false);assert.equal(explicit.interpretation.dialogue?.pending?.slot,'level');
+for(const message of ['meu nome não é Ana','mude meu nome não é Ana','meu nome nao e Ana e Beatriz','meu telefone não é 11900000000'])await check(message,()=>{});
+for(const message of ['Meu nome não é "Ana é Beatriz"','Meu nome não é Ana, é Beatriz, é Joana'])await check(message,()=>{});
+for(const message of ['meu nome não é Ana é Beatriz','mude meu nome não é Ana, é Beatriz','meu nome nao e Ana mas e Beatriz'])await check(message,r=>{r.personalInfo.name='Beatriz';});
+// Synthetic voice-style domain phrases are separate from recorded background speech.
+for(const message of ['tenho vinte e três anos','pode colocar minha idade como vinte e três','coloka minha idadde como 23','bota minha idade 23'])await check(message,r=>{r.personalInfo.age='23';});
+const valuePending=await request('Meu nome não é Ana');const valueAnswer=await check('Beatriz',r=>{r.personalInfo.name='Beatriz';},base(),valuePending.dialogue);assert.equal(valueAnswer.interpretation.continued,true);
+await check('sim',()=>{},base(),valuePending.dialogue);
+const invalidAge=await request('coloque idade 100',base(),{session:'s',revision:0,touchedAt:now,lastTargets:['name']});await check('não, é 24',r=>{r.personalInfo.age='24';},base(),invalidAge.dialogue);
+const independent=base();independent.personalInfo.phone='11911112222';await check('Beatriz',r=>{r.personalInfo.name='Beatriz';},independent,valuePending.dialogue);
+const sameField=base();sameField.personalInfo.name='Joana';await check('Beatriz',()=>{},sameField,valuePending.dialogue);
+const mixed=executeVelGroups(base(),[[{op:'set',field:'age',value:'24'},{op:'course_add',name:'Power BI',institution:'',year:''}]]);assert(executionReply(mixed).includes('24 anos'));assert(executionReply(mixed).includes('Adicionei o curso Power BI.'));
+for(const message of ['Meu nome é Carlos e Ana','Meu endereço é Rua Carlos e Ana, 23','Meu nome é "Idade e Estado Civil"','Meu endereço é Rua Carlos e idade 23','Meu nome é Ana e estado civil solteira'])assert.equal(splitVelMessage(message).length,1);
+await check('Meu nome é Carlos e Ana',r=>{r.personalInfo.name='Carlos e Ana';});
+await check('Meu endereço é Rua Carlos e Ana, 23',r=>{r.personalInfo.address='Rua Carlos e Ana, 23';});
+await check('Meu endereço é Rua Carlos e idade 23',r=>{r.personalInfo.address='Rua Carlos e idade 23';});
+assert.equal((await run('altere o abacaxi para 23')).status,'unrecognized');assert.equal((await run('coloque idade 100')).status,'rejected');assert.equal((await run('coloque idade 30')).status,'completed');assert.equal((await run('coloque idade 24 e altere o abacaxi para amarelo')).status,'partial');
+const fixture=JSON.parse(fs.readFileSync('packages/intent-engine/fixtures/fleurs-pt-br-test.json','utf8'));assert.equal(fixture.samples.length,50);for(const sample of fixture.samples)for(const text of [sample.transcript,sample.normalized])await check(text,()=>{});
+const trial=(id:number,taskId:number,status:Trial['taskStatus'],changed=false,rating?:Trial['rating']):Trial=>({id,taskId,taskStatus:status,started:0,source:'rule',targets:[],kinds:[],changed,rating});
+assert.deepEqual(intentTaskSummary([trial(1,1,'needs_information'),trial(2,1,'completed',true),trial(3,3,'unrecognized'),trial(4,4,'rejected'),trial(5,5,'partial',true,'incorrect')]),{tasks:4,completed:1,partial:1,needsInformation:0,unrecognized:1,rejected:1,cancelled:0,failed:0,incorrectEdits:1});
+console.log(`PASS ${count} full-resume natural/speech cases + section choices, dated targets, stale references, pending continuation, truthful mixed replies and task metrics. Speech negatives: 50 real recorded FLEURS utterances, original + normalized. Domain commands: synthetic, not live ASR.`);

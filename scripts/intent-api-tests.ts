@@ -27,6 +27,13 @@ try {
  const answered=await(await postV2({...v2,message:'Intermediário',dialogue:pending.dialogue})).json();assert.equal(answered.segments[0].operations[0].level,'Intermediário');assert.equal(answered.groups[0].atomic,true);
  const legacy=await(await post({...request,message:'Adicione espanhol intermediário'})).json();assert.equal(legacy.version,'vel-resume-1');assert.equal(legacy.segments[0].operations.length,0);assert.equal(legacy.dialogue,undefined);
  const repeat=await(await postV2({...v2,message:'Intermediário'})).json();assert(repeat.segments.every((s:any)=>!s.operations.length),'API stores no sessions');
+ const ambiguousContext={...v2.context,courses:[{id:'c1',name:'Excel',institution:'',completionDate:''}],skills:['Excel','Word']};
+ const section=await(await postV2({...v2,context:ambiguousContext,message:'substitua Excel por Power BI'})).json();assert.equal(section.dialogue.pending.slot,'collection');
+ const legacySection=await(await post({...request,context:ambiguousContext,message:'substitua Excel por Power BI'})).json();assert.equal(legacySection.segments[0].target,undefined);assert.equal(legacySection.segments[0].operations.length,0);assert.equal(legacySection.segments[0].choices,undefined);
+ const sectionAnswer=await postV2({...v2,context:ambiguousContext,message:'habilidades',dialogue:section.dialogue});assert.equal(sectionAnswer.status,200);assert.deepEqual((await sectionAnswer.json()).segments[0].operations,[{op:'skills',add:['Power BI'],remove:['Excel']}]);
+ assert.equal((await postV2({...v2,dialogue:{...section.dialogue,focus:'server-code'}})).status,400);
+ assert.equal((await postV2({...v2,dialogue:{...section.dialogue,pending:{...section.dialogue.pending,targetIds:['constructor']}}})).status,400);
+ assert.equal((await postV2({...v2,dialogue:{...section.dialogue,pending:{...section.dialogue.pending,taskId:0}}})).status,400);
  if(semanticFailure){
   await Promise.race([semanticUnavailable,new Promise((_,reject)=>setTimeout(()=>reject(Error('Expected semantic preparation failure')),10000).unref())]);
   const result=await(await postV2({...v2,message:'Tenho 24 anos'})).json();assert.deepEqual(result.segments[0].operations,[{op:'set',field:'age',value:'24'}]);assert.equal(result.segments[0].evidence,'rule');

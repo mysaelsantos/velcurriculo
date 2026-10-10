@@ -112,7 +112,9 @@
     "intent:prepare-deploy": "node scripts/prepare-intent-deploy.mjs",
     "intent:validate-snapshot": "node scripts/validate-intent-snapshot.mjs",
     "test:intent-snapshot": "node scripts/intent-snapshot-tests.mjs",
-    "test:intent-import": "node scripts/intent-import-browser-tests.mjs"
+    "test:intent-import": "node scripts/intent-import-browser-tests.mjs",
+    "test:intent-natural": "tsx scripts/intent-natural-completion-tests.ts",
+    "test:intent-natural:browser": "node scripts/intent-natural-completion-browser.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

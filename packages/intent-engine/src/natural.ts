@@ -5,8 +5,13 @@ import { mostRecentId, relativeMonth } from './dates.js';
 
 export type NaturalOptions={dialogue?:DialogueContext;requestedAt?:number;intake?:string};
 const result=(text:string,target:string,operations:VelEdit[]):Segment<VelEdit>=>({text,target,kind:'edit',operations,evidence:'rule'});
-const pending=(text:string,target:string,reason:string):Segment<VelEdit>=>({text,target,kind:'clarify',operations:[],reason,evidence:'rule'});
+const pending=(text:string,target:string,reason:string):Segment<VelEdit>=>({text,target,kind:'clarify',operations:[],reason,evidence:'rule',issue:'missing_value'});
 const names=(item:any):string[]=>[item.name,item.company,item.jobTitle,item.degree,item.institution,item.language].filter(Boolean);
+const collectionLabels={courses:'cursos',experiences:'experiências',education:'formações',languages:'idiomas',skills:'habilidades'} as const;
+const itemLabel={courses:'curso',experiences:'experiência',education:'formação',languages:'idioma',skills:'habilidade'} as const;
+const referenceText=(text:string)=>normalize(text).replace(/^[“"]|[”"]$/g,'').replace(/\b(?:experiencia|formacao|curso|idioma|habilidade)\b/g,'').trim().replace(/^(?:(?:a|o|da|do|de)\s+)+/,'');
+function matchesReference(items:Array<{id:string}>,reference:string){const literal=normalize(reference).replace(/^[“"]|[”"]$/g,''),ref=referenceText(reference);const exact=items.filter(item=>item.id===reference||names(item).some(value=>normalize(value)===literal));return exact.length?exact:items.filter(item=>names(item).some(value=>normalize(value)===ref));}
+export function itemChoiceLabel(item:any,index:number){const period=[item.startDate||item.completionDate,item.endDate].filter(Boolean).join(' – ');return `${index+1}. ${[...names(item),period].filter(Boolean).join(' · ')}`;}
 export function referencedId(items:Array<{id:string}>,reference:string,selected?:string):string|undefined {
   const literal=normalize(reference).replace(/^[“"]|[”"]$/g,'');
   const exact=items.filter(item=>item.id===reference||names(item).some(value=>normalize(value)===literal));
@@ -18,18 +23,48 @@ export function referencedId(items:Array<{id:string}>,reference:string,selected?
   if(/^(?:segunda|segundo|2)$/.test(ref))return items[1]?.id;
   if(/^(?:terceira|terceiro|3)$/.test(ref))return items[2]?.id;
   if(!ref||/^(?:esse|essa|este|esta|selecionado|selecionada)$/.test(ref))return selected&&items.some(x=>x.id===selected)?selected:items.length===1?items[0].id:undefined;
-  const found=items.filter(item=>item.id===reference||names(item).some(value=>normalize(value)===ref));
+  const found=items.filter(item=>normalize(item.id)===ref||names(item).some(value=>normalize(value)===ref));
   return found.length===1?found[0].id:undefined;
 }
 function choose(text:string,collection:'experiences'|'education'|'courses',resume:ResumeData,reference:string):Segment<VelEdit> {
-  const s=pending(text,collection,'Escolha um único item para essa alteração.');
-  s.choices=resume[collection].map(item=>({id:item.id,label:names(item).join(' · '),message:item.id}));
-  s.pending={message:text,target:collection,operations:[],slot:'target',targetIds:resume[collection].map(x=>x.id),options:[reference]};
+  const matched=matchesReference(resume[collection],reference),items=matched.length?matched:resume[collection];
+  const s=pending(text,collection,items.length?`Encontrei ${items.length} ${collectionLabels[collection]}. Qual delas deseja alterar?`:'Não há item nessa seção. Adicione um primeiro.');s.issue='ambiguous_target';
+  s.choices=items.map((item,index)=>({id:item.id,label:itemChoiceLabel(item,index),message:item.id}));
+  if(items.length)s.pending={message:text,target:collection,operations:[],slot:'target',targetIds:items.map(x=>x.id),options:[reference]};
+  return s;
+}
+/** Omitted sections require a current focus or existing literal references; ties ask. */
+function implicitCollection(text:string,resume:ResumeData,options:NaturalOptions):Segment<VelEdit>|undefined{
+  const filtering=text.match(/^(?:apague|remova|retire|exclua)\s+(?:todos|todas|tudo)(?:,)?\s+(?:menos|exceto|salvo|mas mantenha)\s+(.+)$/iu);
+  const keeping=text.match(/^(?:mantenha|deixe)\s+(?:apenas|somente|só)\s+(.+)$/iu);
+  const replacing=text.match(/^(?:substitua|substituir|troque)\s+(.+?)\s+(?:por|pelo|pela)\s+(.+)$/iu);
+  const clearing=/^(?:apague|remova|retire|exclua)\s+tod[oa]s$/iu.test(text);
+  if(!filtering&&!keeping&&!replacing&&!clearing)return;
+  if(keeping&&/^(?:(?:o|a|os|as) )?(?:curso|cursos|experiência|experiências|formação|formações|idioma|idiomas|habilidade|habilidades)\b/iu.test(keeping[1]))return;
+  if(replacing&&/^(?:o |a )?(?:curso|experiência|formação|idioma|habilidade)\b/iu.test(replacing[1]))return;
+  // Named languages retain the existing explicit proficiency dialogue.
+  if(replacing&&/^(?:ingl[eê]s|espanhol|franc[eê]s|alem[aã]o|portugu[eê]s|italiano|japon[eê]s|mandarim|libras|[aá]rabe)$/iu.test(replacing[1]))return;
+  const reference=filtering?.[1]||keeping?.[1]||replacing?.[1];
+  const keys=Object.keys(collectionLabels) as VelClearCollection[];
+  const contains=(key:VelClearCollection)=>key==='skills'?resume.skills.some(value=>normalize(value)===referenceText(reference!)):matchesReference(resume[key],reference!).length>0;
+  let candidates=reference?keys.filter(contains):keys.filter(key=>resume[key].length>0);
+  const last=[...new Set((options.dialogue?.lastTargets||[]).map(target=>target.split('.')[0]))];
+  const selected=keys.filter(key=>options.dialogue?.selected?.[key]&&key!=='skills'&&resume[key].some(item=>item.id===options.dialogue!.selected![key]));
+  const focus=options.dialogue?.focus||(last.length===1&&keys.includes(last[0] as VelClearCollection)?last[0] as VelClearCollection:selected.length===1?selected[0]:undefined);
+  if(focus&&(!reference||candidates.includes(focus)))candidates=[focus];
+  else if(!candidates.length&&focus)candidates=[focus];
+  if(!candidates.length)candidates=keys;
+  const canonical=(key:VelClearCollection)=>filtering?`Apague todos os ${collectionLabels[key]} menos ${reference}`:keeping?`Mantenha só ${collectionLabels[key]} ${reference}`:replacing?`Substitua ${itemLabel[key]} ${reference} por ${replacing[2]}`:`Apague todos os ${collectionLabels[key]}`;
+  if(candidates.length===1){const key=candidates[0];return clearing?result(text,key,[{op:'collection_clear',collection:key}]):interpretNatural(canonical(key),resume,options);}
+  const s=pending(text,'collections','Você está falando de qual seção?');s.issue='ambiguous_target';
+  s.choices=candidates.map(key=>({id:key,label:collectionLabels[key][0].toUpperCase()+collectionLabels[key].slice(1),message:collectionLabels[key]}));
+  s.pending={message:text,target:'collections',slot:'collection',operations:[],targetIds:candidates,options:candidates.map(canonical)};
   return s;
 }
 /** Explicit collection/subfield rules. They never infer metadata for a new item. */
 export function interpretNatural(text:string,resume:ResumeData,options:NaturalOptions={}):Segment<VelEdit>|undefined {
   const n=normalize(text);
+  const implicitSection=implicitCollection(text,resume,options);if(implicitSection)return implicitSection;
   const narrativeOperations=(fields:Partial<Record<'company'|'jobTitle'|'startDate'|'endDate',string>>):VelEdit[]=>{
     const selected=resume.experiences.find(item=>item.id===options.dialogue?.selected?.experiences);
     if(options.intake==='experiences'&&selected&&!selected.company&&!selected.jobTitle&&!selected.description)return [{op:'experience_update',id:selected.id,changes:fields}];
@@ -42,7 +77,9 @@ export function interpretNatural(text:string,resume:ResumeData,options:NaturalOp
   const copy=n.match(/^(?:copie|copiar|use|coloque) (?:o )?(?:mesmo )?(telefone|whatsapp|zap)(?: (?:para|no|como)| (?:do|de)) (?:o )?(telefone|whatsapp|zap)$/);
   const same=n.match(/^(?:meu )?(whatsapp|zap|telefone) (?:e|deve ser|fica) (?:o )?mesmo (?:do|que o) (telefone|whatsapp|zap)$/);
   if(copy||same){const from=copy?.[1]||same![2],to=copy?.[2]||same![1],source=from==='telefone'?'phone':'whatsappPhone',target=to==='telefone'?'phone':'whatsappPhone',value=resume.personalInfo[source];return value?result(text,target,[{op:'set',field:target,value}]):pending(text,target,'O número de origem está vazio. Informe o telefone completo com DDD.');}
-  const filtering=text.match(/^(?:apague|remova|retire|exclua)\s+(?:todos?\s+)?(?:os?\s+|as?\s+)?(cursos(?: complementares)?|experiências|formações|idiomas|habilidades)(?:,)?\s+(?:exceto|menos|salvo|mas mantenha)\s+(.+)$/iu)
+  const skillReplace=text.match(/^(?:substitua|troque)\s+(?:a )?habilidade\s+(.+?)\s+por\s+(.+)$/iu);
+  if(skillReplace){const existing=resume.skills.filter(skill=>normalize(skill)===referenceText(skillReplace[1]));return existing.length===1?result(text,'skills',[{op:'skills',remove:existing,add:[skillReplace[2].trim()]}]):pending(text,'skills','Não encontrei uma única habilidade com esse nome. Nenhuma alteração foi feita.');}
+  const filtering=text.match(/^(?:apague|remova|retire|exclua)\s+(?:tod[oa]s?\s+)?(?:os?\s+|as?\s+)?(cursos(?: complementares)?|experiências|formações|idiomas|habilidades)(?:,)?\s+(?:exceto|menos|salvo|mas mantenha)\s+(.+)$/iu)
     ||text.match(/^(?:mantenha|manter|deixe)\s+(?:apenas|somente|só)\s+(?:os?\s+|as?\s+)?(cursos?(?: complementares)?|experiências?|formações|formação|idiomas?|habilidades?)\s+(.+)$/iu);
   if(filtering){
     const key:Record<string,VelClearCollection>={curso:'courses',cursos:'courses','cursos complementares':'courses',experiencia:'experiences',experiencias:'experiences',formacao:'education',formacoes:'education',idioma:'languages',idiomas:'languages',habilidade:'skills',habilidades:'skills'},collection=key[normalize(filtering[1])];
@@ -77,6 +114,8 @@ export function interpretNatural(text:string,resume:ResumeData,options:NaturalOp
   }
   const recent=text.match(/^(?:apague|remova|retire|exclua)\s+(?:a )?(?:experiência mais recente|mais recente experiência)$/iu);
   if(recent){const id=mostRecentId(resume.experiences);return id?result(text,'experiences',[{op:'remove',collection:'experiences',id}]):choose(text,'experiences',resume,'mais recente');}
+  const directRemove=text.match(/^(?:apague|remova|retire|exclua)\s+(?:o |a |meu |minha )?(curso|experiência|formação)\s+(.+)$/iu);
+  if(directRemove){const collection=normalize(directRemove[1])==='curso'?'courses':normalize(directRemove[1])==='experiencia'?'experiences':'education',id=referencedId(resume[collection],directRemove[2],options.dialogue?.selected?.[collection]);return id?result(text,collection,[{op:'remove',collection,id}]):choose(text,collection,resume,`${directRemove[1]} ${directRemove[2]}`);}
   const implicit=text.match(/^(?:apague|remova|retire|exclua)\s+(esse|essa|este|esta)\s+(curso|experiência|formação)$/iu);
   if(implicit){const collection=normalize(implicit[2])==='curso'?'courses':normalize(implicit[2])==='experiencia'?'experiences':'education',id=referencedId(resume[collection],implicit[1],options.dialogue?.selected?.[collection]);return id?result(text,collection,[{op:'remove',collection,id}]):choose(text,collection,resume,implicit[1]+' '+implicit[2]);}
   const datedNarrative=text.match(/^(?:eu )?(?:trabalhei|atuei)\s+(?:na|no|em)\s+(.+?)\s+de\s+([a-zçãé]+\s+(?:de\s+)?\d{4})\s+at[eé]\s+([a-zçãé]+\s+(?:de\s+)?\d{4})\s+como\s+(.+)$/iu);

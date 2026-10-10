@@ -9,18 +9,21 @@ export interface Segment<O = unknown> {
   choices?: Array<{ id: string; label: string; message: string }>;
   pending?: PendingIntent<O>;
   subfield?: string;
+  issue?: 'missing_value' | 'ambiguous_target' | 'unsupported' | 'invalid_value' | 'condition' | 'stale_context';
 }
 export interface PendingIntent<O = unknown> {
   message: string; target: string; operations: O[];
-  slot: 'level' | 'target' | 'company' | 'jobTitle' | 'confirm' | 'value';
+  slot: 'level' | 'target' | 'collection' | 'company' | 'jobTitle' | 'confirm' | 'value';
   fingerprint?: string; targetIds?: string[]; options?: string[];
   requestId?:string;
+  taskId?:number;
 }
 export interface DialogueContext<O = unknown> {
   session: string; revision: number; touchedAt: number;
   pending?: PendingIntent<O>; lastTargets?: string[];
   queued?:PendingIntent<O>[];
   selected?: Partial<Record<string,string>>; preferredName?: string;
+  focus?: 'experiences' | 'education' | 'courses' | 'languages' | 'skills';
 }
 export interface InterpretRequest<C = unknown> {
   message: string; domain: string; context: C; catalogVersion: string;
@@ -33,6 +36,7 @@ export interface InterpretResult<O = unknown> {
   dialogue?: DialogueContext<O>;
   control?: 'cancel' | 'undo';
   controlTarget?:string;
+  continued?:boolean;
 }
 export interface SemanticBank {
   version: string; model: string; dimension: number;

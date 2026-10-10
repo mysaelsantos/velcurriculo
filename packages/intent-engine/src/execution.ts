@@ -89,24 +89,29 @@ export function executeVelGroups(resume: ResumeData, groups: VelEdit[][]) {
 }
 export function executionReply(result:ReturnType<typeof executeVelGroups>):string {
   const labels:Record<string,string>={name:'nome',jobTitle:'cargo',phone:'telefone',whatsappPhone:'WhatsApp',email:'e-mail',address:'endereço',age:'idade',maritalStatus:'estado civil',cnh:'CNH',linkedin:'LinkedIn',summary:'resumo'};
+  const countLabel=(key:string,count:number)=>`${['experiences','education','skills'].includes(key)&&count<=2?(count===1?'uma':'duas'):({1:'um',2:'dois',3:'três',4:'quatro',5:'cinco'} as Record<number,string>)[count]||count} ${count===1?({courses:'curso',experiences:'experiência',education:'formação',languages:'idioma',skills:'habilidade'} as Record<string,string>)[key]:({courses:'cursos',experiences:'experiências',education:'formações',languages:'idiomas',skills:'habilidades'} as Record<string,string>)[key]}`;
+  const itemName=(item:any)=>item?.name||item?.company||item?.degree||item?.language;
   const replies:string[]=[];
   for(const receipt of result.receipts){if(!receipt.changed.length)continue;
     for(const e of receipt.operations){
       if(e.op==='set'){const before=e.field==='summary'?receipt.before.summary:receipt.before.personalInfo[e.field],after=e.field==='summary'?receipt.after.summary:receipt.after.personalInfo[e.field];if(before===after)continue;replies.push(after?`Atualizei ${labels[e.field]}${e.field==='summary'?'.':` para ${after}${e.field==='age'?' anos':''}.`}`:`Removi ${labels[e.field]}.`);}
-      else if(e.op==='collection_clear'||e.op==='collection_filter'){const count=receipt.before[e.collection].length-receipt.after[e.collection].length;if(count)replies.push(`Removi ${count} ${({courses:'curso(s)',experiences:'experiência(s)',education:'formação(ões)',languages:'idioma(s)',skills:'habilidade(s)'})[e.collection]}.`);}
-    }
-    if(!receipt.operations.some(e=>e.op==='set'||e.op==='collection_clear'||e.op==='collection_filter')){
-      for(const e of receipt.operations){
+      else if(e.op==='collection_clear'||e.op==='collection_filter'){const count=e.collection==='skills'?receipt.before.skills.filter(v=>!receipt.after.skills.includes(v)).length:receipt.before[e.collection].filter(v=>!((receipt.after[e.collection] as Array<{id:string}>).some(after=>after.id===v.id))).length;const kept=e.op==='collection_filter'?(e.collection==='skills'?receipt.after.skills:receipt.after[e.collection].map(itemName)).filter(Boolean):[];if(count)replies.push(`Removi ${countLabel(e.collection,count)}${kept.length?` e mantive ${kept.join(', ')}`:''}.`);}
+      else {
         if(e.op==='language')replies.push(e.remove?`Removi ${e.language}.`:`Atualizei ${e.language}${e.level?` para o nível ${e.level}`:''}.`);
         else if(e.op==='course_update'){const item=receipt.after.courses.find(x=>x.id===e.id),fields:Record<string,string>={name:'nome',institution:'instituição',completionDate:'conclusão'};for(const [field,value]of Object.entries(e.changes))replies.push(`Atualizei ${fields[field]} de ${item?.name||'seu curso'}${value?` para ${value}`:': campo removido'}.`);}
         else if(e.op==='course_add')replies.push(`Adicionei o curso ${e.name}.`);
         else if(e.op==='remove'){const item=receipt.before[e.collection].find(x=>x.id===e.id);replies.push(`Removi ${e.collection==='courses'?'o curso':e.collection==='education'?'a formação':'a experiência'} ${item&&('name' in item?item.name:'company' in item?item.company:item.degree)||'selecionada'}.`);}
         else if(e.op==='style')replies.push('Atualizei o visual do seu currículo.');
+        else if(e.op==='experience_add')replies.push(`Adicionei sua experiência${e.fields.company?` em ${e.fields.company}`:''}${e.fields.jobTitle?` como ${e.fields.jobTitle}`:''}.`);
+        else if(e.op==='education_add')replies.push(`Adicionei a formação ${e.fields.degree}.`);
+        else if(e.op==='experience_update'||e.op==='education_update'){const item=(e.op==='experience_update'?receipt.after.experiences:receipt.after.education).find(item=>item.id===e.id),previous=(e.op==='experience_update'?receipt.before.experiences:receipt.before.education).find(item=>item.id===e.id);const fields:Record<string,string>={company:'empresa',jobTitle:'cargo',location:'local',description:'descrição',startDate:'início',endDate:'fim',degree:'formação',institution:'instituição'};for(const [field,value]of Object.entries(e.changes))if((previous as any)?.[field]!==value)replies.push(`Atualizei ${fields[field]}${itemName(item)?` de ${itemName(item)}`:''}${value&&field!=='description'?` para ${value}`:value?'':': campo removido'}.`);}
+        else if(e.op==='skills'){const added=receipt.after.skills.filter(v=>!receipt.before.skills.includes(v)),removed=receipt.before.skills.filter(v=>!receipt.after.skills.includes(v));if(removed.length)replies.push(`Removi ${removed.join(', ')} das habilidades.`);if(added.length)replies.push(`Adicionei ${added.join(', ')} às habilidades.`);}
+        else if(e.op==='photo_remove')replies.push('Removi a foto do currículo.');
         else replies.push(`Atualizei ${receipt.changed.join(', ')} do currículo.`);
       }
     }
   }
-  return [...replies,...result.rejected.map(x=>x.reason)].join(' ');
+  return [...(replies.length?replies:result.receipts.length?['O currículo já está assim.']:[]),...result.rejected.map(x=>x.reason)].join(' ');
 }
 /** Used before undo/import; does not rewrite old snapshots or normalize optional keys. */
 function qrCount(resume:ResumeData):number {return getResumeQrEntries({...resume,qrLinks:[]}).length+(resume.qrLinks?.length||0);}
