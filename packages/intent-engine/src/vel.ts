@@ -52,6 +52,24 @@ function fieldFromText(text: string): Descriptor | undefined {
   })
     .sort((a, b) => b.a.length - a.a.length).find(({ a }) => new RegExp(`(?:^|\\W)${escape(a)}(?:$|\\W)`).test(n))?.d;
 }
+/** Undo has no assignment value: any trailing text is a reference, never disposable. */
+function undoRequest(raw:string,resume:ResumeData,dialogue:DialogueContext<VelEdit>,now:number):InterpretResult<VelEdit> {
+  const aliases=velEditableFields.flatMap(d=>d.aliases.map(alias=>({target:d.id,alias:normalize(alias)})));
+  aliases.push(...['cargo da experiencia','funcao do emprego','posicao no trabalho'].map(alias=>({target:'experiences.jobTitle',alias})));
+  const source=folded(trimRequest(raw)),prefix='^(?:desfaca|desfazer) (?:(?:so|apenas|somente) )?(?:(?:a|o) )?(?:(?:mudanca|alteracao|edicao) (?:(?:do|da|de|no|na) )?)?(?:(?:o|a|meu|minha) )?';
+  for(const {target,alias}of aliases.sort((a,b)=>b.alias.length-a.alias.length)){
+    const match=source.text.match(new RegExp(prefix+escape(alias)+'(?: (.+))?$'));if(!match)continue;
+    const reference=match[1]?source.value(source.text.length-match[1].length,source.text.length):'';
+    const parent=target.split('.')[0];let itemId:string|undefined;
+    if(reference){
+      const collection=['courses','experiences','education','languages'].includes(parent);
+      if(collection)itemId=referencedId(resume[parent as 'courses'],reference,dialogue.selected?.[parent]);
+      if(!itemId&&(collection||normalize(reference)!=='do curriculo'))return {version:VEL_CATALOG_VERSION,segments:[clarify(raw,parent,'Não identifiquei um único item desse pedido. Use o botão Desfazer da alteração correspondente.','ambiguous_target')],dialogue:{...dialogue,touchedAt:now}};
+    }
+    return {version:VEL_CATALOG_VERSION,segments:[],dialogue:{...dialogue,touchedAt:now},control:'undo',controlTarget:target,...(itemId?{controlItemId:itemId}:{})};
+  }
+  return {version:VEL_CATALOG_VERSION,segments:[clarify(raw,undefined,'Informe qual campo deseja desfazer ou use o botão da alteração correspondente.')],dialogue:{...dialogue,touchedAt:now}};
+}
 function segment(text: string, kind: Segment<VelEdit>['kind'], target?: string, operations: VelEdit[] = [], reason?: string): Segment<VelEdit> {
   return { text, kind, target, operations, evidence: 'rule', ...(reason ? { reason } : {}) };
 }
@@ -382,10 +400,7 @@ export async function interpret(request: InterpretRequest<ResumeData>, options: 
   const normalized=normalize(trimRequest(request.message));
   if(/^(?:esquece|esqueca|cancela|cancelar|deixa pra la)(?:,? deixa como estava)?$/.test(normalized))return {version:VEL_CATALOG_VERSION,segments:[segment(request.message,'ignore',undefined,[],'Pedido pendente cancelado.')],dialogue:{...dialogue,pending:undefined,queued:undefined,touchedAt:now},control:'cancel'};
   if(/^(?:deixa como estava|deixe como estava|desfaca|desfazer)$/.test(normalized)&&!dialogue.pending)return {version:VEL_CATALOG_VERSION,segments:[],dialogue:{...dialogue,touchedAt:now},control:'undo'};
-  if(/^(?:desfaca|desfazer)\b/.test(normalized)){
-    const target=/\b(?:cargo|funcao|posicao)\b.*\b(?:experiencia|emprego|trabalho)\b/.test(normalized)?'experiences.jobTitle':fieldFromText(normalized)?.id;
-    if(target)return {version:VEL_CATALOG_VERSION,segments:[],dialogue:{...dialogue,touchedAt:now},control:'undo',controlTarget:target};
-  }
+  if(/^(?:desfaca|desfazer)\b/.test(normalized))return undoRequest(request.message,request.context,dialogue,now);
   const continuation=continuePending(request.message,request.context,dialogue,request);
   const correction=request.message.match(/^n[aã]o(?:,\s*(?:[eé]\s+)?|\s+[eé]\s+)(.+)$/iu);
   let segments = continuation?[continuation]:splitVelMessage(request.message).map(text => interpretVelSegment(text, request.context,{...request,dialogue}));

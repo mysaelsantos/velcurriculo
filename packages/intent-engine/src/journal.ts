@@ -10,7 +10,8 @@ const key=(path:string[])=>path.map(encodeURIComponent).join('/');
 const isItemArray=(v:unknown[]):boolean=>v.every(x=>x&&typeof x==='object'&&'id' in x);
 const personalTargets=new Set(['name','jobTitle','email','phone','whatsappPhone','address','age','maritalStatus','cnh','linkedin','profilePicture']);
 /** A course name and a personal name are different undo targets. */
-function matchesTarget(path:string[],target:string):boolean {
+function matchesTarget(path:string[],target:string,itemId?:string):boolean {
+  if(itemId&&path[1]!==`@${itemId}`)return false;
   const [section,field]=target.split('.');
   const root=section==='qr'?'qrLinks':section==='photo'?'personalInfo':section;
   if(field)return path[0]===root&&path.at(-1)===field;
@@ -61,13 +62,13 @@ export class ResumeJournal<F=unknown> {
     entry.flowAfter=flowAfter;
     if(!previous){this.history.push(entry);this.history=this.history.slice(-20);}return entry;
   }
-  latest(target?:string):JournalRequest<F>|undefined {return [...this.history].reverse().find(x=>!x.undone&&(!target||x.groups.some(g=>g.patches.some(p=>matchesTarget(p.path,target)))));}
-  undo(current:ResumeData,id?:string,target?:string) {
-    const entry=id?this.history.find(x=>x.id===id&&!x.undone):this.latest(target);
+  latest(target?:string,itemId?:string):JournalRequest<F>|undefined {return [...this.history].reverse().find(x=>!x.undone&&(!target&&!itemId||target&&x.groups.some(g=>g.patches.some(p=>matchesTarget(p.path,target,itemId)))));}
+  undo(current:ResumeData,id?:string,target?:string,itemId?:string) {
+    const entry=id?this.history.find(x=>x.id===id&&!x.undone):this.latest(target,itemId);
     if(!entry||entry.session!==this.session)return {resume:current,changed:[] as string[],conflicts:['Esse pedido não está mais disponível para desfazer.'],entry,restored:[] as JournalGroup[]};
     let resume=clone(current);const changed:string[]=[],conflicts:string[]=[],restored:JournalGroup[]=[];
     for(const group of [...entry.groups].reverse()) {
-      if(target&&!group.patches.some(p=>matchesTarget(p.path,target)))continue;
+      if(target&&!group.patches.some(p=>matchesTarget(p.path,target,itemId)))continue;
       const eligible=group.patches.filter(p=>p.path.at(-1)!=='$order');
       const orderConflict=group.patches.filter(p=>p.path.at(-1)==='$order').some(p=>{
         const currentOrder=read(resume,p.path) as string[], expected=p.after as string[];

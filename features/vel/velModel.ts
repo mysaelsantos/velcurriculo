@@ -35,7 +35,7 @@ export type MonthYear = { m: number; y: number };
 export type Period = { start: MonthYear; end: MonthYear; current: boolean };
 
 /** `add`: cria uma experiência ou formação em branco e abre o card dela. */
-export type ChatAction = { label: string; view?: 'cv' | 'chat'; step?: StepKey; edit?: boolean; undo?: boolean; undoId?: string; undoTarget?:string; add?: 'exp' | 'edu'; message?:string; session?:string;pendingId?:string;choiceRequest?:number };
+export type ChatAction = { label: string; view?: 'cv' | 'chat'; step?: StepKey; edit?: boolean; undo?: boolean; undoId?: string; undoTarget?:string; undoItemId?:string; add?: 'exp' | 'edu'; message?:string; session?:string;pendingId?:string;choiceRequest?:number };
 /** `suggestions`: pedidos curtos que a Vel (DeepSeek) sugere como próximo passo — viram botões. */
 export type ChatMessage = { role: 'user' | 'asst'; text: string; action?: ChatAction; extra?: ChatAction; born?: number; suggestions?: string[]; choices?:ChatAction[] };
 

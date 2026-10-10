@@ -35,9 +35,13 @@ try{for(const width of [390,1440]){
  await send('Coloque nome Templete Silva');assert.equal((await read()).resume.personalInfo.name,'Templete Silva');
  t=await send('Desfaça só o nome do curso');assert.equal(t.taskStatus,'completed');assert.equal((await read()).resume.courses[0].name,'Excel');assert.equal((await read()).resume.personalInfo.name,'Templete Silva');
  t=await send('Desfaça só a mudança do nome');assert.equal(t.taskStatus,'completed');assert.equal((await read()).resume.personalInfo.name,'Ana Silva');
+ await send('Adicione o curso Word');assert.equal((await read()).resume.courses.length,2);
+ await send('Mude o nome do curso Excel para Excel avançado');
+ await send('Mude o nome do curso Word para Word avançado');
+ t=await send('Desfaça o nome do curso Excel avançado');assert.equal(t.taskStatus,'completed');assert.deepEqual((await read()).resume.courses.map(c=>c.name),['Excel','Word avançado']);
  const panel=await openIntentPanel(page);await panel.getByRole('button',{name:'Errou',exact:true}).click();
  const exportEvent=page.waitForEvent('download');await panel.getByRole('button',{name:'Exportar medições',exact:true}).click();const download=await exportEvent,path=await download.path(),report=JSON.parse(fs.readFileSync(path,'utf8'));
- assert.equal(report.version,2);assert.equal(report.tasks.needsInformation,0);assert.equal(report.tasks.unrecognized,1);assert.equal(report.tasks.rejected,1);assert.equal(report.tasks.incorrectEdits,1);assert.equal(report.tasks.completed,11);assert.equal(report.tasks.tasks,13);assert.equal(providerCalls,0);assert.deepEqual(errors,[]);
+ assert.equal(report.version,2);assert.equal(report.tasks.needsInformation,0);assert.equal(report.tasks.unrecognized,1);assert.equal(report.tasks.rejected,1);assert.equal(report.tasks.incorrectEdits,1);assert.equal(report.tasks.completed,15);assert.equal(report.tasks.tasks,17);assert.equal(providerCalls,0);assert.deepEqual(errors,[]);
  assert(!JSON.stringify(report).includes('Ana Silva'));assert(!JSON.stringify(report).includes('Farma'));assert(!JSON.stringify(report).includes('Power BI'));assert(!JSON.stringify(report).includes('abacaxi'));
  await panel.getByRole('button',{name:'Fechar',exact:true}).click();await panel.locator('[data-intent-task-summary]').scrollIntoViewIfNeeded();const box=await panel.locator('[data-intent-task-summary]').boundingBox();assert(box.x>=0&&box.x+box.width<=width);
  fs.mkdirSync('artifacts/intent-engine/browser',{recursive:true});fs.writeFileSync(`artifacts/intent-engine/browser/natural-${width}.json`,JSON.stringify({origin,width,requests:sequence,providerCalls,tasks:report.tasks,errors},null,2));await page.screenshot({path:`artifacts/intent-engine/browser/natural-${width}.png`});await page.close();console.log(`PASS natural dialogue ${width}: scoped selection, exception, compact fields, dated ambiguity, value clarification, task continuation, rejection, unrecognized, button undo and private metrics; no provider.`);

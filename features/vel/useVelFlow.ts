@@ -654,7 +654,7 @@ export function useVelFlow() {
       if(trial===undefined){if(textInFlight.current)updateIntentTrial(activeIntentTrial(),{cancelled:true});workspaceAttempt.current++;}
       const measuredTrial=trial??beginIntentTrial();
       const current = resumeRef.current;
-      const restored = journal.current.undo(current,a.undoId,a.undoTarget),prev=restored.entry;
+      const restored = journal.current.undo(current,a.undoId,a.undoTarget,a.undoItemId),prev=restored.entry;
       const undoTargets=restored.restored.flatMap(group=>group.patches.map(patch=>patch.path[0]==='personalInfo'?patch.path[1]:patch.path[0]==='qrLinks'?'qr':patch.path[0]));
       updateIntentTrial(measuredTrial,{source:'rule',kinds:['undo'],targets:a.undoTarget?[a.undoTarget]:[...new Set(undoTargets)],undoConflicts:restored.conflicts,taskStatus:restored.changed.length?restored.conflicts.length?'partial':'completed':'rejected'});
       if(trial===undefined)finishIntentTrial(measuredTrial,!!restored.changed.length);
@@ -927,7 +927,7 @@ export function useVelFlow() {
     const taskId=local.continued||local.control==='cancel'?pendingTask??measuredTrial:measuredTrial;
     updateIntentTrial(measuredTrial,{taskId});
     for(const pending of [dialogue.current.pending,...dialogue.current.queued||[]])if(pending&&pending.taskId===undefined)pending.taskId=taskId;
-    if(local.control==='undo'){runAction({label:'Desfazer',undo:true,undoTarget:local.controlTarget},measuredTrial);return;}
+    if(local.control==='undo'){runAction({label:'Desfazer',undo:true,undoTarget:local.controlTarget,undoItemId:local.controlItemId},measuredTrial);return;}
     if(dialogue.current.pending&&!dialogue.current.pending.requestId)dialogue.current.pending.requestId=createId();
     if(intent?.kind==='edits'&&local.segments.every(s=>s.kind==='conversation'))local.segments=[{text:t,kind:'edit',target:'style',operations:intent.edits,evidence:'rule'}];
     const actionable = local.segments.filter(s => s.kind !== 'conversation');

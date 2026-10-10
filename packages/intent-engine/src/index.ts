@@ -36,6 +36,7 @@ export interface InterpretResult<O = unknown> {
   dialogue?: DialogueContext<O>;
   control?: 'cancel' | 'undo';
   controlTarget?:string;
+  controlItemId?:string;
   continued?:boolean;
 }
 export interface SemanticBank {
