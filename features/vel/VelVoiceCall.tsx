@@ -3,6 +3,7 @@ import { useVoiceConversation } from '../../hooks/useVoiceConversation';
 import { MicIcon, Spinner } from './VoiceInput';
 import VelVoiceBackdrop from './VelVoiceBackdrop';
 import { publishVoiceTestStatus, releaseVoiceTestStatus } from '../../services/voice/diagnostics';
+import { VOICE_PREFERENCE_EVENT } from '../../services/voice/voiceMode';
 
 type Props = {
   value: string;
@@ -40,6 +41,10 @@ export default function VelVoiceCall({ value, onSend, onUtterance, busy, dictati
     const owner = diagnosticsOwner.current;
     return () => releaseVoiceTestStatus(owner);
   }, []);
+  useLayoutEffect(() => {
+    window.addEventListener(VOICE_PREFERENCE_EVENT, voice.clearNotice);
+    return () => window.removeEventListener(VOICE_PREFERENCE_EVENT, voice.clearNotice);
+  }, [voice.clearNotice]);
   useLayoutEffect(() => { onActiveChange(active); }, [active, onActiveChange]);
   useLayoutEffect(() => () => { onActiveChange(false); }, [onActiveChange]);
   useLayoutEffect(() => { levelRef.current = voice.state === 'listening' && !voice.muted ? voice.level : 0; }, [voice.state, voice.level, voice.muted, levelRef]);

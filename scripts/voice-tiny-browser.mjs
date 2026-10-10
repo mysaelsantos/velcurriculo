@@ -52,7 +52,9 @@ try {
     await page.evaluate(() => Object.defineProperty(navigator, 'gpu', { configurable: true, value: undefined }));
     await launch.click(); await panel.getByRole('alert').waitFor();
     assert.equal(await page.evaluate(() => window.voiceTinyStarts.length), 3);
-    await selector.selectOption('misto'); await launch.click();
+    await selector.selectOption('misto');
+    await panel.getByRole('alert').waitFor({ state: 'hidden' });
+    await launch.click();
     await page.waitForFunction(() => window.voiceTinyStarts.length === 4);
     assert.equal(await page.evaluate(() => window.voiceTinyStarts[3].mode), 'server');
     assert.ok(await panel.getByRole('alert').textContent().then(text => text.includes('Groq')));

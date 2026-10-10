@@ -22,7 +22,7 @@ O perfil legado Base GPU também pode ser selecionado por `vozModelo=base`; o se
 
 ## Validação
 
-- `npx tsx scripts/voice-tiny-tests.ts`: 18 casos de preferências, armazenamento bloqueado, FP16/GPU ausente, cancelamento, configuração do worker, falhas locais sem rede e fallback misto.
+- `npx tsx scripts/voice-tiny-tests.ts`: 19 casos de preferências, armazenamento bloqueado, FP16/GPU ausente, cancelamento, configuração do worker, falhas locais sem rede, fallback misto e estado compartilhado do diagnóstico.
 - `node scripts/voice-tiny-browser.mjs`: painel em 390 e 1440 px, troca com chamada ativa, aviso de incompatibilidade e ausência de chamadas externas na fixture simulada.
 - `node scripts/voice-tiny-browser.mjs --real`: adicionalmente carrega os ONNX FP16 reais e transcreve três WAVs PT-BR locais em `artifacts/voice-tiny/{name,age,skill}.wav`. Usa `VOICE_TEST_ORIGIN` e `PLAYWRIGHT_MODULE_PATH` quando necessários. A máquina precisa de WebGPU FP16 real; o script não simula o suporte nesta etapa.
 - Reexecutar `test:voice`, `test:voice:conversation`, `test:voice:silence`, `test:voice:browser`, tipos e build.
