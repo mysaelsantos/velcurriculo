@@ -8,6 +8,16 @@ const clone=<T>(v:T):T=>v===undefined?v:structuredClone(v);
 const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 const key=(path:string[])=>path.map(encodeURIComponent).join('/');
 const isItemArray=(v:unknown[]):boolean=>v.every(x=>x&&typeof x==='object'&&'id' in x);
+const personalTargets=new Set(['name','jobTitle','email','phone','whatsappPhone','address','age','maritalStatus','cnh','linkedin','profilePicture']);
+/** A course name and a personal name are different undo targets. */
+function matchesTarget(path:string[],target:string):boolean {
+  const [section,field]=target.split('.');
+  const root=section==='qr'?'qrLinks':section==='photo'?'personalInfo':section;
+  if(field)return path[0]===root&&path.at(-1)===field;
+  if(personalTargets.has(target))return path[0]==='personalInfo'&&path[1]===target;
+  if(target==='photo')return path[0]==='personalInfo'&&path[1]==='profilePicture';
+  return path[0]===root;
+}
 /** Deltas hold only changed values/items and order references, never full snapshots. */
 function diff(before:any,after:any,path:string[]=[],out:Patch[]=[]):Patch[] {
   if(equal(before,after))return out;
@@ -51,12 +61,13 @@ export class ResumeJournal<F=unknown> {
     entry.flowAfter=flowAfter;
     if(!previous){this.history.push(entry);this.history=this.history.slice(-20);}return entry;
   }
-  latest(target?:string):JournalRequest<F>|undefined {return [...this.history].reverse().find(x=>!x.undone&&(!target||x.groups.some(g=>g.patches.some(p=>p.path.includes(target)))));}
+  latest(target?:string):JournalRequest<F>|undefined {return [...this.history].reverse().find(x=>!x.undone&&(!target||x.groups.some(g=>g.patches.some(p=>matchesTarget(p.path,target)))));}
   undo(current:ResumeData,id?:string,target?:string) {
     const entry=id?this.history.find(x=>x.id===id&&!x.undone):this.latest(target);
-    if(!entry||entry.session!==this.session)return {resume:current,changed:[] as string[],conflicts:['Esse pedido não está mais disponível para desfazer.'],entry};
+    if(!entry||entry.session!==this.session)return {resume:current,changed:[] as string[],conflicts:['Esse pedido não está mais disponível para desfazer.'],entry,restored:[] as JournalGroup[]};
     let resume=clone(current);const changed:string[]=[],conflicts:string[]=[],restored:JournalGroup[]=[];
     for(const group of [...entry.groups].reverse()) {
+      if(target&&!group.patches.some(p=>matchesTarget(p.path,target)))continue;
       const eligible=group.patches.filter(p=>p.path.at(-1)!=='$order');
       const orderConflict=group.patches.filter(p=>p.path.at(-1)==='$order').some(p=>{
         const currentOrder=read(resume,p.path) as string[], expected=p.after as string[];
@@ -91,6 +102,6 @@ export class ResumeJournal<F=unknown> {
       resume=projected;changed.push(...group.labels);restored.push(group);
     }
     if(restored.length){for(const group of restored)for(const p of group.patches){const k=key(p.path);if(p.owner)this.owners.set(k,p.owner);else this.owners.delete(k);if(p.descendantOwners)for(const [descendant,owner]of p.descendantOwners)this.owners.set(descendant,owner);}this.revision++;entry.groups=entry.groups.filter(g=>!restored.includes(g));entry.undone=!entry.groups.length;}
-    return {resume,changed:[...new Set(changed)],conflicts,entry};
+    return {resume,changed:[...new Set(changed)],conflicts,entry,restored};
   }
 }

@@ -655,7 +655,7 @@ export function useVelFlow() {
       const measuredTrial=trial??beginIntentTrial();
       const current = resumeRef.current;
       const restored = journal.current.undo(current,a.undoId,a.undoTarget),prev=restored.entry;
-      const undoTargets=prev?.groups.filter(group=>group.labels.some(label=>restored.changed.includes(label))).flatMap(group=>group.patches.map(patch=>patch.path[0]==='personalInfo'?patch.path[1]:patch.path[0]==='qrLinks'?'qr':patch.path[0]))||[];
+      const undoTargets=restored.restored.flatMap(group=>group.patches.map(patch=>patch.path[0]==='personalInfo'?patch.path[1]:patch.path[0]==='qrLinks'?'qr':patch.path[0]));
       updateIntentTrial(measuredTrial,{source:'rule',kinds:['undo'],targets:a.undoTarget?[a.undoTarget]:[...new Set(undoTargets)],undoConflicts:restored.conflicts,taskStatus:restored.changed.length?restored.conflicts.length?'partial':'completed':'rejected'});
       if(trial===undefined)finishIntentTrial(measuredTrial,!!restored.changed.length);
       if (!restored.changed.length) {

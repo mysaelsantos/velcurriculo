@@ -51,6 +51,10 @@ for(const message of ['Meu nome é Carlos e Ana','Meu endereço é Rua Carlos e 
 await check('Meu nome é Carlos e Ana',r=>{r.personalInfo.name='Carlos e Ana';});
 await check('Meu endereço é Rua Carlos e Ana, 23',r=>{r.personalInfo.address='Rua Carlos e Ana, 23';});
 await check('Meu endereço é Rua Carlos e idade 23',r=>{r.personalInfo.address='Rua Carlos e idade 23';});
+await check('Coloque nome Templete Silva',r=>{r.personalInfo.name='Templete Silva';});
+await check('coloka nome Idadde Coloka Templete',r=>{r.personalInfo.name='Idadde Coloka Templete';});
+await check('Coloque endereço Rua Templete e Idadde, 23',r=>{r.personalInfo.address='Rua Templete e Idadde, 23';});
+await check('Coloque nome Template e idade 23',r=>{r.personalInfo.name='Template e idade 23';});
 assert.equal((await run('altere o abacaxi para 23')).status,'unrecognized');assert.equal((await run('coloque idade 100')).status,'rejected');assert.equal((await run('coloque idade 30')).status,'completed');assert.equal((await run('coloque idade 24 e altere o abacaxi para amarelo')).status,'partial');
 const fixture=JSON.parse(fs.readFileSync('packages/intent-engine/fixtures/fleurs-pt-br-test.json','utf8'));assert.equal(fixture.samples.length,50);for(const sample of fixture.samples)for(const text of [sample.transcript,sample.normalized])await check(text,()=>{});
 const trial=(id:number,taskId:number,status:Trial['taskStatus'],changed=false,rating?:Trial['rating']):Trial=>({id,taskId,taskStatus:status,started:0,source:'rule',targets:[],kinds:[],changed,rating});

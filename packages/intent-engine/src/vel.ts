@@ -80,6 +80,18 @@ function textValue(d: Descriptor, raw: string, value: string): Segment<VelEdit> 
   return edit(raw, d.id, [{ op: 'set', field: d.id as 'name', value }]);
 }
 const LANGUAGE_NAMES: Record<string, string> = { ingles: 'Inglês', espanhol: 'Espanhol', portugues: 'Português', frances: 'Francês', alemao: 'Alemão', italiano: 'Italiano', japones: 'Japonês', mandarim: 'Mandarim', libras: 'Libras', arabe: 'Árabe' };
+/** Compact values must be extracted before command aliases can change any text. */
+function compactAssignment(raw:string):Segment<VelEdit>|undefined {
+  const fields=velCatalog.filter(d=>['text','email','phone','age','enum','url'].includes(d.extractor));
+  const entries=fields.flatMap(d=>[...d.aliases,...(d.id==='age'?['idadde']:[])].map(alias=>({d,alias:normalize(alias)}))).sort((a,b)=>b.alias.length-a.alias.length);
+  const source=trimRequest(raw);
+  for(const {d,alias}of entries){
+    const command=`(?:${action}|coloka) (?:(?:o|a|meu|minha|o meu|a minha) )?`;
+    const prefix=['age','maritalStatus','cnh'].includes(d.id)?`(?:${command}|(?:(?:meu|minha|o|a) )?)`:command;
+    const value=capture(source,new RegExp(`^${prefix}${escape(alias)} (.+)$`));
+    if(value!==null&&!/^(?:para|pra|como|em|e|eh|sera|agora e)\b/.test(normalize(value)))return textValue(d,raw,value);
+  }
+}
 function languageSpec(value: string) {
   const n = normalize(value).replace(/^(?:o |a |idioma )/, '');
   const m = n.match(/^(ingles|espanhol|portugues|frances|alemao|italiano|japones|mandarim|libras|arabe)(?: (?:nivel )?(basico|avancado|fluente|intermediario))?$/);
@@ -161,9 +173,6 @@ function interpretLegacySegment(raw: string, resume: ResumeData): Segment<VelEdi
     const aliases = d.aliases.map(a => escape(normalize(a))).sort((a,b) => b.length-a.length).join('|');
     const value = capture(source, new RegExp(`^(?:${action} (?:(?:o|a|meu|minha|o meu|a minha) )?|(?:meu|minha|o|a) )?(?:${aliases})(?: (?:para|pra|como|em|e|eh|sera|agora e)|:| =)(?: )?(.+)$`));
     if (value !== null) return textValue(d, raw, value);
-    // An exact field header authorizes compact commands; never approximate values.
-    const compact=capture(source,new RegExp(`^(?:${action} (?:(?:o|a|meu|minha) )?${['age','maritalStatus','cnh'].includes(d.id)?'|':''}${['age','maritalStatus','cnh'].includes(d.id)?'(?:(?:meu|minha|o|a) )?':''})(?:${aliases}) (.+)$`));
-    if(compact!==null)return textValue(d,raw,compact);
     if (new RegExp(`^${remove} (?:(?:o|a|meu|minha|o meu|a minha) )?(?:${aliases})(?: do curriculo)?$`).test(t)) {
       return d.id === 'name' ? clarify(raw, d.id, 'O nome não pode ficar vazio.') : edit(raw, d.id, [{ op: 'set', field: d.id as 'name', value: '' }]);
     }
@@ -287,6 +296,7 @@ export function interpretVelSegment(raw:string,resume:ResumeData,options:Natural
   }
   const natural=interpretNatural(analysis.text,resume,options);
   if(natural){if(natural.pending?.targetIds)natural.pending.fingerprint=fingerprint(resume,natural.pending);return natural.kind==='edit'?{...natural,...edit(raw,natural.target!,natural.operations)}:natural;}
+  const compact=analysis.correction?undefined:compactAssignment(raw);if(compact)return compact;
   if(analysis.candidates.length && (analysis.approximateAction||!fieldFromText(readAssignment(analysis.text)?.field||''))) {
     const s=clarify(raw,undefined,'Você quis dizer qual campo?');
     const assignment=readAssignment(analysis.text)||(analysis.value?{value:analysis.value,field:''}:null);
@@ -355,7 +365,7 @@ export function splitVelMessage(message: string) {
     cursor=at+match[0].length;
     if(quote) continue;
     if(/^por favor$/iu.test(message.slice(start,at).trim()))continue;
-    const preceding=message.slice(start,at).trim(),field=fieldFromText(readAssignment(preceding)?.field||preceding)?.id;
+    const preceding=message.slice(start,at).trim(),assignment=readAssignment(preceding),field=assignment?fieldFromText(assignment.field)?.id:compactAssignment(preceding)?.target||fieldFromText(preceding)?.id;
     // A bare scalar after "e" is an assignment only in a scalar command. In free
     // text it may be part of an address/name; require an explicit delimiter/action.
     if(['name','jobTitle','address','summary','experiences.description'].includes(field||'')&&/^(?:o |a )?(?:idade|estado civil|cnh)\s+(?!(?:é|e|eh|como|para|pra|em)\b)/iu.test(message.slice(cursor)))continue;
@@ -372,7 +382,10 @@ export async function interpret(request: InterpretRequest<ResumeData>, options: 
   const normalized=normalize(trimRequest(request.message));
   if(/^(?:esquece|esqueca|cancela|cancelar|deixa pra la)(?:,? deixa como estava)?$/.test(normalized))return {version:VEL_CATALOG_VERSION,segments:[segment(request.message,'ignore',undefined,[],'Pedido pendente cancelado.')],dialogue:{...dialogue,pending:undefined,queued:undefined,touchedAt:now},control:'cancel'};
   if(/^(?:deixa como estava|deixe como estava|desfaca|desfazer)$/.test(normalized)&&!dialogue.pending)return {version:VEL_CATALOG_VERSION,segments:[],dialogue:{...dialogue,touchedAt:now},control:'undo'};
-  if(/^(?:desfaca|desfazer)\b/.test(normalized)){const target=fieldFromText(normalized)?.id;if(target)return {version:VEL_CATALOG_VERSION,segments:[],dialogue:{...dialogue,touchedAt:now},control:'undo',controlTarget:target.split('.').at(-1)};}
+  if(/^(?:desfaca|desfazer)\b/.test(normalized)){
+    const target=/\b(?:cargo|funcao|posicao)\b.*\b(?:experiencia|emprego|trabalho)\b/.test(normalized)?'experiences.jobTitle':fieldFromText(normalized)?.id;
+    if(target)return {version:VEL_CATALOG_VERSION,segments:[],dialogue:{...dialogue,touchedAt:now},control:'undo',controlTarget:target};
+  }
   const continuation=continuePending(request.message,request.context,dialogue,request);
   const correction=request.message.match(/^n[aã]o(?:,\s*(?:[eé]\s+)?|\s+[eé]\s+)(.+)$/iu);
   let segments = continuation?[continuation]:splitVelMessage(request.message).map(text => interpretVelSegment(text, request.context,{...request,dialogue}));

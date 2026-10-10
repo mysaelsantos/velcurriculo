@@ -16,7 +16,7 @@ try{
   sessionStorage.setItem('vel:intent:ai-enabled','0');
   localStorage.setItem('vel:draft:v1',JSON.stringify({t:Date.now(),resume:{personalInfo:{name:'Ana Silva',jobTitle:'Recepcionista',email:'',phone:'',address:'',age:'30',maritalStatus:'',cnh:'',linkedin:'',profilePicture:''},summary:'',experiences:[],education:[],courses:[],languages:[],skills:[],style:{template:'template-modern',color:'#0078e8',showQRCode:false}},flow:{phase:2,view:'chat',step:'contact',open:true,list:false,edit:false,dir:1,done:['name','role','bin','age'],msgs:[],bin:'no',period:{start:{m:1,y:2022},end:{m:10,y:2026},current:true},expIdx:0,eduIdx:0,rateShown:false}}));
  });
- await page.goto(origin+'/?ui=vel',{waitUntil:'networkidle'});
+ await page.goto(origin+'/?ui=vel',{waitUntil:'domcontentloaded'});
  await page.getByRole('button',{name:'Continuar editando',exact:true}).click();
  const panel=await openIntentPanel(page);await panel.getByRole('button',{name:/^(Preparar modelo|Verificar modelo carregado)$/}).click();await panel.getByText('Modelo pronto',{exact:true}).waitFor({timeout:120000});await closeIntentPanel(page);
  const input=page.getByRole('textbox',{name:'Mensagem para a Vel'}),trials=[];
