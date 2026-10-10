@@ -25,9 +25,9 @@ import type { DialogueContext } from '../../packages/intent-engine/src/index';
 import {activeIntentTrial,beginIntentTrial,finishIntentTrial,markIntentResponseVisible,updateIntentTrial,recordIntentProviderResult} from '../../services/velIntentTelemetry';
 import {taskStatus} from '../../packages/intent-engine/src/task';
 import {isAiSessionBlockedError} from '../../services/velAiSession';
-import { cardFor, resolveDescriptionTarget, VEL_CATALOG_VERSION } from '../../packages/intent-engine/src/vel';
+import { cardFor, resolveDescriptionTarget, markManualIntentTouches, VEL_CATALOG_VERSION } from '../../packages/intent-engine/src/vel';
 import { interpretLocally, disposeIntentEngine } from '../../services/velIntentEngine';
-import { captureExecutionFlow, executionFlow, restoreExecutionFlow, undoExecutionResume, type ExecutionFlow } from './velEditExecution';
+import { captureExecutionFlow, executionFlow, undoExecutionFlow, undoExecutionResume, type JournalExecutionFlow } from './velEditExecution';
 import { looksLikeRole, nameFromAnswer, noDashes } from '../../shared/velText';
 import { buildQrLinkUrl, MAX_QR_TOTAL } from '../../shared/qrPlatforms';
 import { buildWhatsappQrUrl, getResumeQrEntries } from '../../shared/qrContract';
@@ -46,7 +46,7 @@ export type {Bin,Flow} from './velFlowTypes';
 type Toast = { typing?: boolean; text?: string; action?: ChatAction } | null;
 type ImportKind = 'ai' | 'ct';
 type QrEditor = { view: 'list' | 'pick' | 'form'; platformId: string | null; editId: string | null; text: string };
-type JournalFlow=ExecutionFlow&{selectedExpId?:string;selectedEduId?:string};
+type JournalFlow=JournalExecutionFlow;
 const emptyQrEditor = (): QrEditor => ({ view: 'list', platformId: null, editId: null, text: '' });
 
 type Draft = {
@@ -197,6 +197,7 @@ export function useVelFlow() {
   const setResume=useCallback((next:ResumeData,origin='manual',touched:string[][]=[])=>{
     const prior=resumeRef.current;
     if(origin==='manual'){
+      markManualIntentTouches(dialogue.current,prior,touched);
       dialogue.current.lastTargets=dialogue.current.lastTargets?.filter(target=>{const [parent,subfield]=target.split('.');if(subfield&&['courses','education','experiences'].includes(parent)){const id=dialogue.current.selected?.[parent],k=parent as 'courses';return !touched.some(path=>path[0]===parent&&path.includes(`@${id}`)&&path.includes(subfield))&&JSON.stringify(prior[k]?.find(x=>x.id===id))===JSON.stringify(next[k]?.find(x=>x.id===id));}const field=target as keyof ResumeData['personalInfo'];return !touched.some(path=>path.includes(target))&&(field in prior.personalInfo?prior.personalInfo[field]===next.personalInfo[field]:target==='summary'?prior.summary===next.summary:true);});
       for(const [collection,id]of Object.entries(dialogue.current.selected||{})){const k=collection as 'courses';if(JSON.stringify(prior[k]?.find(x=>x.id===id))!==JSON.stringify(next[k]?.find(x=>x.id===id)))delete dialogue.current.selected![collection];}
     }
@@ -663,20 +664,7 @@ export function useVelFlow() {
         return;
       }
       setResume(restored.resume,'journal');
-      setFlow(f => {
-        const reconciled = executionFlow(f,current,restored.resume,restored.changed);
-        const state = restoreExecutionFlow(reconciled,prev!.flowBefore,restored.changed);
-        // A manual selection made after the request also survives undo.
-        if (f.expIdx!==prev!.flowAfter.expIdx || JSON.stringify(f.period)!==JSON.stringify(prev!.flowAfter.period)) {
-          state.expIdx=reconciled.expIdx;state.period=reconciled.period;state.bin=reconciled.bin;
-        }
-        if (f.eduIdx!==prev!.flowAfter.eduIdx) state.eduIdx=reconciled.eduIdx;
-        else if(prev!.flowBefore.selectedEduId){const idx=restored.resume.education.findIndex(x=>x.id===prev!.flowBefore.selectedEduId);state.eduIdx=idx>=0?idx:reconciled.eduIdx;}
-        if(f.expIdx===prev!.flowAfter.expIdx&&prev!.flowBefore.selectedExpId){const idx=restored.resume.experiences.findIndex(x=>x.id===prev!.flowBefore.selectedExpId);state.expIdx=idx>=0?idx:reconciled.expIdx;}
-        state.expIdx=Math.max(0,Math.min(state.expIdx,restored.resume.experiences.length-1));state.eduIdx=Math.max(0,Math.min(state.eduIdx,restored.resume.education.length-1));
-        if(restored.changed.includes('experiência')){state.bin=restored.resume.experiences.length?'yes':prev!.flowBefore.bin;state.period=periodFromExperience(restored.resume.experiences[state.expIdx]);}
-        return {...f,...state};
-      });
+      setFlow(f => ({...f,...undoExecutionFlow(f,current,restored.resume,restored.changed,prev!)}));
       asst(['Pronto, desfiz a alteração.',...restored.conflicts].join(' '), { delay: 100 });
       return;
     }
@@ -935,11 +923,12 @@ export function useVelFlow() {
       const applied = executeEdits(local.segments.filter(s => s.kind === 'edit').map(s => s.operations));
       const remaining = local.segments.filter(s => s.kind === 'generate' || s.kind === 'conversation');
       const pendingLocal = local.segments.filter(s => s.kind === 'clarify' || s.kind === 'open');
+      const visiblePending = pendingLocal.filter(s=>!s.pending||s.pending===dialogue.current.pending);
       updateIntentTrial(measuredTrial,{outcome:pendingLocal.length?'pending':applied.changed.length?'changed':'unchanged',taskStatus:taskStatus(local,applied),clarifications:pendingLocal.map(s=>s.target||'unknown'),catalogVersion:local.version});
       if(f.phase===1&&!pendingLocal.length&&!applied.rejected.length&&!remaining.length&&local.segments.some(s=>s.kind==='edit'&&s.operations.some(e=>e.op==='set'&&e.field===(f.step==='name'?'name':f.step==='role'?'jobTitle':undefined)))){commit(f.step as 'name'|'role',true);return;}
-      const card = cardFor(pendingLocal[0]?.target);
-      const reply = [executionReply(applied),...pendingLocal.map(s=>s.reason || 'Complete os dados no card correspondente.')].filter(Boolean).join(' ');
-      const choices=pendingLocal.flatMap(s=>(s.choices||[]).map(choice=>({label:choice.label,message:choice.message,...(s.pending?{pendingId:dialogue.current.pending?.requestId}:{})})));
+      const card = cardFor(visiblePending[0]?.target);
+      const reply = [executionReply(applied),...visiblePending.map(s=>s.reason || 'Complete os dados no card correspondente.')].filter(Boolean).join(' ');
+      const choices=visiblePending.flatMap(s=>(s.choices||[]).map(choice=>({label:choice.label,message:choice.message,...(s.pending?{pendingId:dialogue.current.pending?.requestId}:{})})));
       if (reply || !remaining.length) asst(reply || (local.control==='cancel'?'Pedido pendente cancelado.':applied.receipts.length?'O currículo já está assim.':'Nenhuma alteração foi feita.'), { action: applied.changed.length ? {label:'Desfazer',undo:true,undoId:aiUndo.current!.id} : card ? {label:STEP_LABEL[card as FormStep] || 'Editar',step:card,edit:true} : undefined, extra:applied.changed.length && card ? {label:STEP_LABEL[card as FormStep] || 'Editar',step:card,edit:true} : undefined, choices,delay:120 });
       if (pendingLocal.length && card&&!choices.length) runAction({label:'Editar',step:card,edit:f.phase===2});
       let groupStarted = applied.changed.length > 0;

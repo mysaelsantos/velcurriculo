@@ -26,7 +26,10 @@ async function memorySnapshot(){
 }
 try {
  await page.route('**/api/**',route=>route.fulfill({contentType:'application/json',body:'{}'}));
- await page.goto(origin+'/?ui=vel',{waitUntil:'networkidle'});
+ // Measure one isolated worker. Loading the application here would also start
+ // its automatic worker, contaminating memory and cold inference measurements.
+ await page.route(origin+'/?intentModelParity=1',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><html><body>Isolated model parity</body></html>'}));
+ await page.goto(origin+'/?intentModelParity=1',{waitUntil:'domcontentloaded'});
  const baselineMemory=await memorySnapshot();await page.exposeFunction('intentMemorySnapshot',memorySnapshot);
  const result=await page.evaluate(async ({reference,workerAsset,fixture,bank})=>{
   const worker=new Worker('/assets/'+workerAsset,{type:'module'});let sequence=0;const waiting=new Map();
@@ -53,7 +56,8 @@ try {
  const accepted=result.decisions.filter(Boolean).length,correct=result.decisions.filter((p,i)=>p&&p===fixture.test[i].target).length,criticalErrors=result.decisions.filter((p,i)=>p&&p!==fixture.test[i].target&&fixture.test[i].critical).length;
  const recoveryContext=await browser.newContext();const recoveryPage=await recoveryContext.newPage();let interrupted=false;
  await recoveryPage.route('**/models/**/onnx/model_quantized.onnx',route=>{if(!interrupted){interrupted=true;return route.abort();}return route.continue();});
- await recoveryPage.route('**/api/**',route=>route.fulfill({contentType:'application/json',body:'{}'}));await recoveryPage.goto(origin+'/?ui=vel');
+ await recoveryPage.route(origin+'/?intentModelParity=1',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><html><body>Isolated recovery</body></html>'}));
+ await recoveryPage.goto(origin+'/?intentModelParity=1',{waitUntil:'domcontentloaded'});
  const interruptedDownloadRecovered=await recoveryPage.evaluate(async({model,workerAsset})=>{
   const worker=new Worker('/assets/'+workerAsset,{type:'module'});
   const request=id=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Recovery timeout')),120000);worker.onmessage=e=>{if(e.data.type==='telemetry')return;clearTimeout(timer);e.data.error?reject(Error(e.data.error)):resolve(e.data);};worker.postMessage({id,model,texts:['nome completo']});});

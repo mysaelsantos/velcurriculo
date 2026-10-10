@@ -3,6 +3,8 @@ import { normalize, type Descriptor } from './index.js';
 export interface MessageAnalysis {
   original: string;
   text: string;
+  /** Structural corrections applied, before command aliases are normalized. */
+  literalText: string;
   action?: 'assign' | 'remove' | 'replace' | 'copy' | 'keep';
   field?: string;
   subfield?: string;
@@ -37,7 +39,9 @@ export function fieldCandidates(text:string, descriptors:Descriptor[]):string[] 
   for(const d of descriptors)for(const alias of d.aliases) {
     const a=normalize(alias);if(!/^[a-z]{4,}$/.test(a))continue;
     for(const word of words) {
-      const distance=damerauLevenshtein(word,a),limit=word.length<=5?1:2;
+      const limit=word.length<=5?1:2;
+      if(Math.abs(word.length-a.length)>limit)continue;
+      const distance=damerauLevenshtein(word,a);
       if(distance===0||distance>limit)continue;
       if(distance<best){best=distance;found.clear();}
       if(distance===best)found.add(d.id);
@@ -57,7 +61,7 @@ function outsideQuotes(text:string):string {
 /** Structural interpretation precedes extraction. Offsets refer to the original text. */
 export function analyzeMessage(message:string, descriptors:Descriptor[]=[]):MessageAnalysis {
   let text=strip(message);
-  const result:MessageAnalysis={original:message,text,negated:false,correction:false,condition:false,explicit:false,candidates:[]};
+  const result:MessageAnalysis={original:message,text,literalText:text,negated:false,correction:false,condition:false,explicit:false,candidates:[]};
   const n=normalize(outsideQuotes(text));
   result.condition=/\b(?:se (?:voce|achar|for|ficar|puder)|caso|talvez|se necessario|dependendo)\b/.test(n);
   if(result.condition){result.reason='Essa alteração depende de uma condição. Confirme o valor que deseja usar.';return result;}
@@ -68,23 +72,27 @@ export function analyzeMessage(message:string, descriptors:Descriptor[]=[]):Mess
   const marital=text.match(/^(?:eu )?n[aã]o sou\s+(?:casad[oa]|solteir[oa]|divorciad[oa]|vi[uú]v[oa]),?\s*(?:mas )?sou\s+(casad[oa]|solteir[oa]|divorciad[oa]|vi[uú]v[oa])$/iu);
   if(marital){text=`Meu estado civil é ${marital[1]}`;result.correction=true;}
   // A separately negated instruction must not become part of a literal value.
-  const negatedTail=text.match(/,?\s+mas\s+n[aã]o\s+(?:altere|mude|troque|remova|apague|atualize)\b/iu);
-  if(negatedTail&&outsideQuotes(text).slice(negatedTail.index,negatedTail.index!+negatedTail[0].length).trim())text=text.slice(0,negatedTail.index).trim();
-  result.negated=/^(?:nao (?:altere|mude|troque|remova|apague|coloque|atualize|adicione)|nunca)\b/.test(normalize(text));
+  const negativeInstruction='(?:nao|não) (?:(?:quero|desejo|preciso|gostaria de) (?:que (?:(?:voce|você) )?)?)?(?:alter\\w*|mud\\w*|tro\\w*|rem\\w*|apag\\w*|col\\w*|atual\\w*|adic\\w*|excl\\w*|retir\\w*|tir\\w*|limp\\w*|substit\\w*|copi\\w*|defin\\w*|inclu\\w*|corr\\w*|preench\\w*|ajust\\w*|registr\\w*|use|usar)';
+  const negatedTail=outsideQuotes(text).match(new RegExp(',?\\s+(?:mas|e)\\s+'+negativeInstruction+'\\b','iu'));
+  if(negatedTail)text=text.slice(0,negatedTail.index).trim();
+  result.negated=new RegExp('^(?:'+negativeInstruction+'|nunca)\\b','iu').test(text);
   result.explicit=/^(?:col\w+|alter\w+|mud\w+|tro\w+|atual\w+|def\w+|preen\w+|ajust\w+|reg\w+|adic\w+|incl\w+|corr\w+|bot\w+|pon\w+|use|deixe|salv\w+|insir\w+|rem\w+|ret\w+|tir\w+|excl\w+|apag\w+|limp\w+|substit\w+|copi\w+|manten\w+|manter|meu|minha|me chamo|tenho)\b/.test(normalize(text));
   const normalized=normalize(text);
   result.action=/^(?:rem|ret|tir|excl|apag|limp)/.test(normalized)?'remove':/^substit/.test(normalized)?'replace':/^copi/.test(normalized)?'copy':/^(?:manten|manter)/.test(normalized)?'keep':result.explicit?'assign':undefined;
   // Locate the assignment boundary before correcting approved aliases.
+  result.literalText=text;
   const boundary=text.match(/\s+(?:para|pra|como|em|é|eh|agora é)\s+|\s*[:=]\s*/iu);
   let head=boundary?text.slice(0,boundary.index):text;
   const tail=boundary?text.slice(boundary.index!+boundary[0].length):'';
-  head=head.replace(/\b(?:coloka|idadde|templete)\b/giu,w=>known.get(normalize(w))!);
+  head=head.replace(/^coloka\b/iu,'coloque');
+  const fieldAlias=new RegExp(`^((?:(?:${assignWords.join('|')}|editar)\\s+)?(?:(?:o meu|a minha|o|a|meu|minha)\\s+)?)(idadde|templete)\\b`,'iu');
+  head=head.replace(fieldAlias,(_all,prefix:string,alias:string)=>prefix+known.get(normalize(alias))!);
   if(boundary){result.value=tail;const start=message.lastIndexOf(tail);if(start>=0)result.valueSpan=[start,start+tail.length];}
   result.text=head+(boundary?boundary[0]+tail:'');
   const first=normalize(head).split(' ')[0];
   if(boundary&&first.length>=4&&!assignWords.includes(first)&&!first.match(/^(?:remov|retir|apag|excl|limp|substit|copi|manten|meu|minha|minhas|tenho|moro|no|na)/)){
     const limit=first.length<=5?1:2;
-    if(assignWords.some(w=>damerauLevenshtein(first,w)<=limit)){
+    if(assignWords.some(w=>Math.abs(first.length-w.length)<=limit&&damerauLevenshtein(first,w)<=limit)){
       const fieldText=normalize(head).slice(first.length).trim().replace(/^(?:o|a|meu|minha)\s+/,'');
       result.candidates=[...new Set(descriptors.filter(d=>d.aliases.some(alias=>normalize(alias)===fieldText)).map(d=>d.id))];
       result.approximateAction=true;result.explicit=true;
@@ -100,6 +108,6 @@ export function analyzeMessage(message:string, descriptors:Descriptor[]=[]):Mess
 
 /** Bare intake answers must never swallow a command or a professional narrative. */
 export function isFreeIntakeAnswer(message:string):boolean {
-  const n=normalize(message);
-  return !analyzeMessage(message).explicit&&!/^(?:trabalhei|atuei|nao|se|caso|esquece|desfaca|deixa|qual|como)\b/.test(n)&&!/[?=:]/.test(message)&&!message.includes('\n');
+  const n=normalize(message).replace(/[.!?…]+$/u,'');
+  return !/^(?:oi|ola|opa|bom dia|boa tarde|boa noite|obrigad[oa]|valeu|sim|ok|certo|beleza|entendi|tudo bem|nao sei)$/.test(n)&&!analyzeMessage(message).explicit&&!/^(?:trabalhei|atuei|nao|se|caso|esquece|desfaca|deixa|qual|como)\b/.test(n)&&!/[?=:]/.test(message)&&!message.includes('\n');
 }

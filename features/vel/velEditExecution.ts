@@ -2,6 +2,7 @@ import type { ResumeData } from '../../types';
 import type { Flow } from './velFlowTypes';
 import { periodFromExperience, stepsCoveredBy, type FormStep } from './velModel';
 export type ExecutionFlow = Pick<Flow, 'done' | 'expIdx' | 'eduIdx' | 'bin' | 'period'>;
+export type JournalExecutionFlow = ExecutionFlow & { selectedExpId?: string; selectedEduId?: string };
 export function captureExecutionFlow(flow: ExecutionFlow): ExecutionFlow { return { done:[...flow.done],expIdx:flow.expIdx,eduIdx:flow.eduIdx,bin:flow.bin,period:structuredClone(flow.period) }; }
 const steps: Record<string, FormStep[]> = { nome:['name'],cargo:['role'],'e-mail':['contact'],telefone:['contact'],WhatsApp:['contact'],endereço:['address'],idade:['age'],'estado civil':['marital'],CNH:['cnh'],LinkedIn:['contact'],resumo:['summary'],visual:['style'],habilidades:['skills'],idiomas:['langs'],cursos:['courses'],experiência:['bin','exp','period'],formação:['edu'],foto:['photo'] };
 export function executionFlow(flow: ExecutionFlow, before: ResumeData, after: ResumeData, changed: string[]): ExecutionFlow {
@@ -21,6 +22,32 @@ export function restoreExecutionFlow(current: ExecutionFlow, before: ExecutionFl
     ...(touched.has('exp') ? { expIdx:before.expIdx,bin:before.bin,period:before.period } : {}),
     ...(touched.has('edu') ? { eduIdx:before.eduIdx } : {}),
   };
+}
+
+/** Restore the flow alongside a validated journal undo. */
+export function undoExecutionFlow(flow: ExecutionFlow, current: ResumeData, restored: ResumeData, changed: string[], request: { flowBefore: JournalExecutionFlow; flowAfter: JournalExecutionFlow }): ExecutionFlow {
+  const reconciled = executionFlow(flow, current, restored, changed);
+  const state = restoreExecutionFlow(reconciled, request.flowBefore, changed);
+  // Indices can stay equal after a manual reorder/replacement while the selected
+  // item changes. Compare IDs, and restore only the sections actually undone.
+  if (changed.includes('experiência')) {
+    const selected = current.experiences[flow.expIdx];
+    const periodEdited = JSON.stringify(flow.period) !== JSON.stringify(request.flowAfter.period);
+    const unchangedSelection = selected?.id === request.flowAfter.selectedExpId && !periodEdited;
+    const previousIndex = restored.experiences.findIndex(x => x.id === request.flowBefore.selectedExpId);
+    state.expIdx = unchangedSelection && previousIndex >= 0 ? previousIndex : reconciled.expIdx;
+    const selectedAfter = restored.experiences[state.expIdx];
+    const preserveDraft = periodEdited && selected?.id === selectedAfter?.id &&
+      selected?.startDate === selectedAfter?.startDate && selected?.endDate === selectedAfter?.endDate;
+    state.bin = restored.experiences.length ? 'yes' : request.flowBefore.bin;
+    state.period = preserveDraft ? structuredClone(flow.period) : periodFromExperience(selectedAfter);
+  }
+  if (changed.includes('formação')) {
+    const unchangedSelection = current.education[flow.eduIdx]?.id === request.flowAfter.selectedEduId;
+    const previousIndex = restored.education.findIndex(x => x.id === request.flowBefore.selectedEduId);
+    state.eduIdx = unchangedSelection && previousIndex >= 0 ? previousIndex : reconciled.eduIdx;
+  }
+  return state;
 }
 
 /** Three-way undo: restore only values still equal to the assistant's result. */

@@ -72,6 +72,13 @@ export function interpretNatural(text:string,resume:ResumeData,options:NaturalOp
   };
   const negativeException=text.match(/^n[aã]o\s+(?:apague|remova|exclua)\s+(?:meus |os )?cursos,\s*(?:só|somente)\s+(?:o )?(?:de )?(.+)$/iu);
   if(negativeException){const id=referencedId(resume.courses,negativeException[1]);return id?result(text,'courses',[{op:'remove',collection:'courses',id}]):choose(text,'courses',resume,negativeException[1]);}
+  const addingExperience=text.match(/^(?:adicione|adicionar|inclua|incluir)\s+(?:uma |nova |a )?experiência\s+(?:na|no|em)\s+(.+?)(?:\s+como\s+(.+))?$/iu);
+  if(addingExperience){
+    const company=addingExperience[1].trim(),jobTitle=addingExperience[2]?.trim();
+    if(jobTitle)return result(text,'experiences',[{op:'experience_add',fields:{company,jobTitle}}]);
+    const s=pending(text,'experiences','Qual cargo você exerceu nessa empresa?');
+    s.pending={message:text,target:'experiences',slot:'jobTitle',operations:[{op:'experience_add',fields:{company}}]};return s;
+  }
   const language=text.match(/^(?:meu |minha )?(ingl[eê]s|espanhol|franc[eê]s|alem[aã]o|portugu[eê]s)\s+[eé]\s+(b[aá]sico|intermedi[aá]rio|avan[cç]ado|fluente)$/iu);
   if(language){const names:Record<string,string>={ingles:'Inglês',espanhol:'Espanhol',frances:'Francês',alemao:'Alemão',portugues:'Português'},levels:Record<string,'Básico'|'Intermediário'|'Avançado'|'Fluente'>={basico:'Básico',intermediario:'Intermediário',avancado:'Avançado',fluente:'Fluente'};return result(text,'languages',[{op:'language',language:names[normalize(language[1])],level:levels[normalize(language[2])]}]);}
   const copy=n.match(/^(?:copie|copiar|use|coloque) (?:o )?(?:mesmo )?(telefone|whatsapp|zap)(?: (?:para|no|como)| (?:do|de)) (?:o )?(telefone|whatsapp|zap)$/);

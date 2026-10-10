@@ -33,7 +33,7 @@ try {
   });
   await page.addInitScript(resume=>localStorage.setItem('vel:draft:v1',JSON.stringify({t:Date.now(),resume,flow:{phase:2,view:'chat',step:'contact',open:true,list:false,edit:false,dir:1,done:['name','role','bin','exp','period','age'],msgs:[],bin:'yes',period:{start:{m:1,y:2022},end:{m:10,y:2026},current:true},expIdx:1,eduIdx:0,rateShown:false}})),snapshot());
   await mockDeveloperAccess(page);
- await page.goto(origin+'/?ui=vel&intentTest=1',{waitUntil:'networkidle'});
+ await page.goto(origin+'/?ui=vel&intentTest=1',{waitUntil:'domcontentloaded'});
   const start=page.getByRole('button',{name:'Começar',exact:true});if(await start.isVisible())await start.click();
   await page.getByRole('button',{name:'Continuar editando',exact:true}).click();
   await page.getByRole('button',{name:/^Conversa/}).click();
@@ -165,7 +165,7 @@ try {
  const page=await browser.newPage();await page.route('**/api/**',route=>route.fulfill({contentType:'application/json',body:'{}'}));
  if(globalThis.intentDeployCookies)await page.context().addCookies(globalThis.intentDeployCookies);
  await mockDeveloperAccess(page);
- await page.goto(origin+'/?ui=vel',{waitUntil:'networkidle'});await page.getByRole('button',{name:'Começar',exact:true}).click();await page.getByRole('button',{name:/Começar do zero/}).click();
+ await page.goto(origin+'/?ui=vel',{waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Começar',exact:true}).click();await page.getByRole('button',{name:/Começar do zero/}).click();
  await page.getByPlaceholder('Ex.: maria da silva').waitFor();
  await collapseComposer(page);const input=page.getByRole('textbox',{name:'Mensagem para a Vel'});await input.fill('Meu nome é João Silva');await input.press('Enter');await waitMessage(page,'Prazer, João! Qual cargo você está buscando?');
  await collapseComposer(page);
