@@ -2,6 +2,7 @@ import { Segmenter, type SegmenterEvent } from '../../shared/voiceSegmenter';
 import { cleanTranscript, holdPartial } from '../../shared/voiceText';
 import { startCapture, type CaptureHandle } from './capture';
 import { RemoteBackend } from './remoteBackend';
+import { VOICE_SETTLE_TIMEOUT_MS } from '../../shared/voiceRequestPolicy';
 import {
   VoiceError,
   type DictationCallbacks,
@@ -305,7 +306,7 @@ export class DictationSession {
         if (this.cb.onUtterance && this.slots.length) this.slots[this.slots.length - 1].closesTurn = true;
         this.state(this.inflight.size ? 'working' : 'idle');
         let timer: ReturnType<typeof setTimeout> | undefined;
-        const timeout = new Promise<void>((resolve) => { timer = setTimeout(resolve, this.options.settleTimeoutMs ?? 25_000); });
+        const timeout = new Promise<void>((resolve) => { timer = setTimeout(resolve, this.options.settleTimeoutMs ?? VOICE_SETTLE_TIMEOUT_MS); });
         await Promise.race([Promise.allSettled([...this.inflight]).then(() => undefined), timeout]);
         clearTimeout(timer);
       }

@@ -1,9 +1,6 @@
 import type { Course, Education, Experience, Language, ResumeData } from '../types';
 import {runWithAiSession,isAiSessionBlockedError} from './velAiSession';
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-// @ts-ignore
-import mammoth from 'mammoth';
+import {startProcessing} from './processingMetrics';
 import { enhanceText, suggestSkills, type EnhanceTextRequest } from './aiTextService';
 import { MAX_PROFESSIONAL_EXPERIENCES } from '../shared/resumeLimits';
 import { ANALYZE_CLIENT_MAX_PAYLOAD_BYTES } from '../shared/analyzeLimits';
@@ -16,10 +13,8 @@ import {
   getImportFileValidationError,
   getSupportedImageMimeType,
 } from './importFileValidation';
-import { formatPdfTextItems } from './pdfTextLayout';
 import { extrairAvisosDeMeta, type ImportWarnings } from '../shared/importWarnings';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerSrc;
 
 export type AnalyzeResumeMode = 'full_resume' | 'work_experience_only';
 export type AnalyzePayload = {
@@ -32,8 +27,6 @@ const MAX_VERCEL_FUNCTION_PAYLOAD_BYTES = 4.5 * 1024 * 1024;
 // Mesmo teto que o servidor aceita: ver `shared/analyzeLimits.ts`.
 const SAFE_FUNCTION_PAYLOAD_BYTES = ANALYZE_CLIENT_MAX_PAYLOAD_BYTES;
 const SAFE_IMAGE_BASE64_BYTES = Math.floor(SAFE_FUNCTION_PAYLOAD_BYTES * 0.88);
-const MAX_TEXT_PDF_PAGES = 12;
-const MAX_EXTRACTED_TEXT_CHARS = 60000;
 
 async function handleResponse(response: Response, context: string) {
   if (!response.ok) {
@@ -62,18 +55,28 @@ const createClientId = (prefix: string) => `${prefix}-${Date.now()}-${Math.rando
 // pacote — por isso a limpeza comeca aqui, na entrada.
 const normalizeText = (value: unknown) => stripInvalidXmlChars(String(value ?? '')).trim();
 
-const readFileAsArrayBuffer = async (file: File): Promise<ArrayBuffer> => {
+const readFileAsArrayBuffer = async (file: File,signal?:AbortSignal): Promise<ArrayBuffer> => {
+  signal?.throwIfAborted();
   const reader = new FileReader();
   return new Promise<ArrayBuffer>((resolve, reject) => {
+    const abort=()=>reader.abort();
+    reader.onloadend=()=>signal?.removeEventListener('abort',abort);
+    reader.onabort=()=>reject(signal?.reason||new DOMException('Leitura cancelada.','AbortError'));
+    signal?.addEventListener('abort',abort,{once:true});
     reader.onload = () => resolve(reader.result as ArrayBuffer);
     reader.onerror = () => reject(new Error('Nao foi possivel ler o arquivo no navegador. Tente selecionar o arquivo novamente.'));
     reader.readAsArrayBuffer(file);
   });
 };
 
-const readFileAsBase64 = async (file: File): Promise<string> => {
+const readFileAsBase64 = async (file: Blob,signal?:AbortSignal): Promise<string> => {
+  signal?.throwIfAborted();
   const reader = new FileReader();
   return new Promise<string>((resolve, reject) => {
+    const abort=()=>reader.abort();
+    reader.onloadend=()=>signal?.removeEventListener('abort',abort);
+    reader.onabort=()=>reject(signal?.reason||new DOMException('Leitura cancelada.','AbortError'));
+    signal?.addEventListener('abort',abort,{once:true});
     reader.onload = () => {
       const dataUrl = String(reader.result || '');
       const [, base64 = ''] = dataUrl.split(',');
@@ -128,113 +131,55 @@ const withClientIds = (data: Partial<ResumeData>): Partial<ResumeData> => ({
   skills: Array.isArray(data.skills) ? data.skills.map(normalizeText).filter(Boolean) : [],
 });
 
-const extractTextFromPDF = async (file: File): Promise<string> => {
-  const arrayBuffer = await readFileAsArrayBuffer(file);
-  let pdf: pdfjsLib.PDFDocumentProxy;
-  try {
-    pdf = await pdfjsLib.getDocument(arrayBuffer).promise;
-  } catch {
-    throw new Error('Nao foi possivel ler o PDF. Verifique se o arquivo nao esta corrompido, protegido por senha ou exporte novamente.');
-  }
-  let fullText = '';
-  const maxPages = MAX_TEXT_PDF_PAGES;
-  const pagesToProcess = Math.min(pdf.numPages, maxPages);
-
-  for (let pageNumber = 1; pageNumber <= pagesToProcess; pageNumber += 1) {
-    const page = await pdf.getPage(pageNumber);
-    const textContent = await page.getTextContent();
-    const pageText = formatPdfTextItems(textContent.items as any[]);
-    fullText += `${pageText}\n\n`;
-    if (fullText.length >= MAX_EXTRACTED_TEXT_CHARS) break;
-  }
-
-  return fullText.slice(0, MAX_EXTRACTED_TEXT_CHARS);
+const extractTextFromPDF = async (file: File,signal?:AbortSignal): Promise<string> => {
+  const [arrayBuffer,reader]=await Promise.all([readFileAsArrayBuffer(file,signal),import('./importPdfText')]);
+  return reader.extractPdfText(arrayBuffer,signal);
 };
 
-const extractTextFromDocx = async (file: File): Promise<string> => {
-  const arrayBuffer = await readFileAsArrayBuffer(file);
+const extractTextFromDocx = async (file: File,signal?:AbortSignal): Promise<string> => {
+  const [arrayBuffer,module]=await Promise.all([readFileAsArrayBuffer(file,signal),import('mammoth')]);
+  signal?.throwIfAborted();
   try {
-    const result = await mammoth.extractRawText({ arrayBuffer });
+    const result = await module.default.extractRawText({ arrayBuffer });
+    signal?.throwIfAborted();
     return result.value;
   } catch {
+    signal?.throwIfAborted();
     throw new Error('Nao foi possivel ler o arquivo Word. Tente salvar como PDF.');
   }
 };
 
-const compressImage = async (file: File): Promise<string> => (
-  new Promise((resolve, reject) => {
-    const sourceMimeType = getSupportedImageMimeType(file);
-    if (!sourceMimeType) {
-      reject(new Error('Formato de imagem nao suportado. Use JPG, PNG ou WEBP.'));
-      return;
+const compressImage = async (file:File,signal?:AbortSignal):Promise<string> => {
+  signal?.throwIfAborted();const mime=getSupportedImageMimeType(file);
+  if(!mime)throw new Error('Formato de imagem nao suportado. Use JPG, PNG ou WEBP.');
+  const url=URL.createObjectURL(file.type===mime?file:file.slice(0,file.size,mime)),img=new Image(),canvas=document.createElement('canvas');
+  const abort=()=>{img.src='';};
+  try{
+    await new Promise<void>((resolve,reject)=>{
+      const cancelled=()=>{abort();reject(signal?.reason||new DOMException('Leitura cancelada.','AbortError'));};
+      const finish=()=>signal?.removeEventListener('abort',cancelled);
+      img.onload=()=>{finish();resolve();};
+      img.onerror=()=>{finish();reject(new Error('Nao foi possivel abrir a imagem. Use JPG, PNG ou WEBP.'));};
+      signal?.addEventListener('abort',cancelled,{once:true});img.src=url;
+    });
+    signal?.throwIfAborted();const width=img.naturalWidth||img.width,height=img.naturalHeight||img.height;
+    if(!width||!height)throw new Error('Imagem invalida ou vazia. Tente outra imagem em JPG, PNG ou WEBP.');
+    let last:Blob|null=null;
+    for(const {maxSide,quality}of [{maxSide:2400,quality:.92},{maxSide:2200,quality:.9},{maxSide:1900,quality:.88},{maxSide:1600,quality:.84}]){
+      signal?.throwIfAborted();const scale=Math.min(1,maxSide/Math.max(width,height));
+      canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));
+      const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Falha ao processar imagem no navegador.');
+      ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.fillStyle='#ffffff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
+      // Native async encoding keeps the main thread responsive. Encode base64 only
+      // for the selected blob, and reuse/release a single canvas.
+      const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
+      signal?.throwIfAborted();if(!blob)continue;last=blob;
+      if(Math.ceil(blob.size/3)*4<=SAFE_IMAGE_BASE64_BYTES)break;
     }
-
-    const imageBlob = file.type === sourceMimeType ? file : file.slice(0, file.size, sourceMimeType);
-    const imageUrl = URL.createObjectURL(imageBlob);
-    const img = new Image();
-
-    img.onload = () => {
-      URL.revokeObjectURL(imageUrl);
-      const sourceWidth = img.naturalWidth || img.width;
-      const sourceHeight = img.naturalHeight || img.height;
-
-      if (!sourceWidth || !sourceHeight) {
-        reject(new Error('Imagem invalida ou vazia. Tente outra imagem em JPG, PNG ou WEBP.'));
-        return;
-      }
-
-      const attempts = [
-        { maxSide: 2400, quality: 0.92 },
-        { maxSide: 2200, quality: 0.9 },
-        { maxSide: 1900, quality: 0.88 },
-        { maxSide: 1600, quality: 0.84 },
-      ];
-      let fallbackBase64 = '';
-
-      for (const attempt of attempts) {
-        const canvas = document.createElement('canvas');
-        const scale = Math.min(1, attempt.maxSide / Math.max(sourceWidth, sourceHeight));
-        canvas.width = Math.max(1, Math.round(sourceWidth * scale));
-        canvas.height = Math.max(1, Math.round(sourceHeight * scale));
-
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('Falha ao processar imagem no navegador.'));
-          return;
-        }
-
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-
-        const dataUrl = canvas.toDataURL('image/jpeg', attempt.quality);
-        const [, base64 = ''] = dataUrl.split(',');
-        if (!base64 || dataUrl === 'data:,') continue;
-        fallbackBase64 = base64;
-        if (base64.length <= SAFE_IMAGE_BASE64_BYTES) {
-          resolve(base64);
-          return;
-        }
-      }
-
-      if (!fallbackBase64) {
-        reject(new Error('Nao foi possivel preparar a imagem para analise.'));
-        return;
-      }
-
-      resolve(fallbackBase64);
-    };
-
-    img.onerror = () => {
-      URL.revokeObjectURL(imageUrl);
-      reject(new Error('Nao foi possivel abrir a imagem. Use JPG, PNG ou WEBP.'));
-    };
-
-    img.src = imageUrl;
-  })
-);
+    if(!last)throw new Error('Nao foi possivel preparar a imagem para analise.');
+    return await readFileAsBase64(last,signal);
+  }finally{URL.revokeObjectURL(url);img.onload=img.onerror=null;img.src='';canvas.width=canvas.height=0;}
+};
 
 const formatBrazilianPhone = (phone: string): string => {
   if (!phone) return '';
@@ -246,7 +191,8 @@ const formatBrazilianPhone = (phone: string): string => {
   return phone;
 };
 
-export const buildAnalyzePayload = async (file: File): Promise<AnalyzePayload> => {
+export const buildAnalyzePayload = async (file: File,signal?:AbortSignal): Promise<AnalyzePayload> => {
+  signal?.throwIfAborted();
   let payload: string | string[] = '';
   let mimeType = 'text/plain';
   const validationError = getImportFileValidationError(file, { maxBytes: MAX_IMPORT_FILE_BYTES });
@@ -254,21 +200,21 @@ export const buildAnalyzePayload = async (file: File): Promise<AnalyzePayload> =
   const fileKind = getImportFileKind(file);
 
   if (fileKind === 'pdf') {
-    const extractedText = await extractTextFromPDF(file);
+    const extractedText = await extractTextFromPDF(file,signal);
     const isImagePdf = extractedText.trim().length < 100;
 
     if (isImagePdf) {
-      payload = await readFileAsBase64(file);
+      payload = await readFileAsBase64(file,signal);
       mimeType = PDF_MIME_TYPE;
     } else {
       payload = extractedText;
       mimeType = 'text/plain';
     }
   } else if (fileKind === 'docx') {
-    payload = await extractTextFromDocx(file);
+    payload = await extractTextFromDocx(file,signal);
     mimeType = 'text/plain';
   } else if (fileKind === 'image') {
-    payload = await compressImage(file);
+    payload = await compressImage(file,signal);
     mimeType = 'image/jpeg';
   } else {
     throw new Error(fileKind === 'legacy_doc'
@@ -276,12 +222,15 @@ export const buildAnalyzePayload = async (file: File): Promise<AnalyzePayload> =
       : 'Formato de arquivo nao suportado. Use PDF, DOCX, JPG, PNG ou WEBP.');
   }
 
-  return { payload, mimeType };
+  signal?.throwIfAborted();return { payload, mimeType };
 };
 
 const sendAnalyzeRequest = async (file: File, mode: AnalyzeResumeMode) => {
   return runWithAiSession(async signal=>{
-  const { payload, mimeType } = await buildAnalyzePayload(file);
+  const kind=getImportFileKind(file),metric=startProcessing('import',kind==='pdf'?'pdf':kind==='docx'?'docx':'image',file.size);
+  let outcome:'ok'|'error'|'aborted'='error';
+  try{
+  const { payload, mimeType } = await metric.phase('prepare',()=>buildAnalyzePayload(file,signal));
   signal.throwIfAborted();
   const requestBody = JSON.stringify({ payload, mimeType, mode });
   const requestBytes = new TextEncoder().encode(requestBody).length;
@@ -293,18 +242,19 @@ const sendAnalyzeRequest = async (file: File, mode: AnalyzeResumeMode) => {
 
   let response: Response;
   try {
-    response = await fetch('/api/analyze-resume-pdf', {
+    metric.attempt();response = await metric.phase('request',()=>fetch('/api/analyze-resume-pdf', {
       signal,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: requestBody,
-    });
+    }));
   } catch (error) {
     if(isAiSessionBlockedError(error)||signal.aborted)throw error;
-    throw new Error('Nao foi possivel conectar ao servidor de analise. Verifique se o localhost esta rodando com as funcoes de API.');
+    throw new Error('Nao foi possivel conectar ao servidor de analise. Verifique sua conexao e tente novamente.');
   }
 
-  return handleResponse(response, 'analyzeResumePDF');
+  metric.server(response);const data=await metric.phase('response',()=>handleResponse(response, 'analyzeResumePDF'));outcome='ok';return data;
+  }finally{metric.finish(signal.aborted?'aborted':outcome);}
   });
 };
 

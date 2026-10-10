@@ -68,7 +68,7 @@ export class DictationTextPresentation {
       word.textContent = token;
       if (!this.words.has(key) && start < change.end && offset > change.start) {
         word.className = 'vel-voice-word';
-        word.style.animation = `vword .6s cubic-bezier(.23,1,.32,1) ${dictationWordDelay(index++, changedWords)}s both`;
+        word.style.animation = `vword .2s cubic-bezier(.23,1,.32,1) ${dictationWordDelay(index++, changedWords)}s both`;
       }
       kept.set(key, word);
       nodes.push(word);
@@ -85,7 +85,7 @@ export class DictationTextPresentation {
     while (this.overlay.childNodes.length > nodes.length) this.overlay.lastChild?.remove();
     this.sync();
     clearTimeout(this.timer);
-    this.timer = setTimeout(this.clear, 1650);
+    this.timer = setTimeout(this.clear, 500);
   }
 
   private sync = () => {

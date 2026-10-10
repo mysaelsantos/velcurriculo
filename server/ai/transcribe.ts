@@ -4,6 +4,7 @@ import { dentroDoLimite, ipDaRequisicao, tokenDeServicoValido } from '../http/pr
 import { getSafeErrorMessage } from './validation.js';
 import { wavStats } from '../../shared/voiceWav.js';
 import { fixDomainWords, looksLikeSubtitleJunk } from '../../shared/voiceText.js';
+import { VOICE_PROVIDER_TIMEOUT_MS } from '../../shared/voiceRequestPolicy.js';
 
 /**
  * Transcrição de áudio (voz → texto) por Whisper hospedado no Groq.
@@ -97,7 +98,7 @@ export async function transcribeAudio(input: TranscribeInput, deps: TranscribeDe
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}` },
       body: form,
-      signal: AbortSignal.timeout(25_000),
+      signal: AbortSignal.timeout(VOICE_PROVIDER_TIMEOUT_MS),
     });
   } catch (error) {
     throw new TranscribeError('provedor', `rede/timeout: ${getSafeErrorMessage(error)}`);
@@ -108,7 +109,9 @@ export async function transcribeAudio(input: TranscribeInput, deps: TranscribeDe
   if (response.status === 400) throw new TranscribeError('entrada', 'Groq 400 (áudio não aceito)');
   if (!response.ok) throw new TranscribeError('provedor', `Groq ${response.status}`);
 
-  const data = (await response.json().catch(() => ({}))) as GroqVerbose;
+  let data:GroqVerbose;
+  try {data=await response.json() as GroqVerbose;}
+  catch {throw new TranscribeError('provedor','Resposta de transcrição inválida ou interrompida');}
   const kept = Array.isArray(data.segments) && data.segments.length
     ? data.segments.filter((s) => !segmentoSuspeito(s)).map((s) => s.text ?? '').join(' ')
     : data.text ?? '';
@@ -122,6 +125,7 @@ export async function transcribeAudio(input: TranscribeInput, deps: TranscribeDe
 const decodeBase64 = (value: string) => new Uint8Array(Buffer.from(value, 'base64'));
 
 export async function handleTranscribeAudio(req: VercelRequest, res: VercelResponse, deps: TranscribeDeps = {}) {
+  const start = performance.now();
   if (!tokenDeServicoValido(req)) {
     const permitido = await dentroDoLimite(ipDaRequisicao(req), limitePorHora(), 'stt');
     if (!permitido) return res.status(429).json({ message: 'Muitos áudios em pouco tempo. Tente de novo em alguns minutos.' });
@@ -136,10 +140,13 @@ export async function handleTranscribeAudio(req: VercelRequest, res: VercelRespo
   const audio = decodeBase64(encoded);
   if (audio.length === 0 || audio.length > MAX_AUDIO_BYTES) return res.status(413).json({ message: 'Áudio longo demais. Fale em trechos menores.' });
 
+  const ready = performance.now();
+  const timing = () => res.setHeader('Server-Timing', `guard;dur=${(ready-start).toFixed(1)}, provider;dur=${(performance.now()-ready).toFixed(1)}`);
   try {
     const result = await transcribeAudio({ audio, mimeType, language: typeof req.body?.language === 'string' ? req.body.language : 'pt' }, deps);
-    return res.status(200).json({ text: result.text, skipped: result.skipped ?? null });
+    timing();return res.status(200).json({ text: result.text, skipped: result.skipped ?? null });
   } catch (error) {
+    timing();
     const kind = error instanceof TranscribeError ? error.kind : 'provedor';
     logServerError('[transcribe]', { kind, message: getSafeErrorMessage(error) });
     if (kind === 'config') return res.status(503).json({ message: 'A transcrição por voz não está disponível agora.' });

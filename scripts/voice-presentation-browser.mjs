@@ -29,6 +29,8 @@ try {
   assert.equal(await page.locator('.vel-voice-transcript').getAttribute('aria-hidden'), 'true');
   assert.equal(await page.locator('.vel-voice-transcript').textContent(), first + ' em São Paulo');
   assert.equal(await page.locator('.vel-voice-transcript span').last().evaluate(el => el.style.animation), '', 'texto após o cursor animou');
+  const maxAnimation=await page.locator('.vel-voice-word').evaluateAll(words=>Math.max(...words.map(word=>{const css=getComputedStyle(word);return (parseFloat(css.animationDuration)+parseFloat(css.animationDelay))*1000;})));
+  assert(maxAnimation<=450.01,`Visual speech animation delayed the completed transcript: ${maxAnimation}ms`);
   const geometry = await page.evaluate(() => {
     const field = document.querySelector('textarea');
     const overlay = document.querySelector('.vel-voice-transcript');

@@ -2,6 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {Activity,Cpu,Download,Loader2,Sparkles} from 'lucide-react';
 import {OptionCard,Toggle} from './VelSteps';
 import './velIntentDiagnostics.css';
+import {getProcessingMetrics} from '../../services/processingMetrics';
 import {getIntentEngineStatus,prepareIntentEngine} from '../../services/velIntentEngine';
 import {getAiSessionState,setAiSessionEnabled} from '../../services/velAiSession';
 import {clearIntentTrials,exportIntentMeasurements,getIntentMeasurements,intentTestEnabled,intentTestFromUrl,intentUsage,intentTaskSummary,rateIntentTrial,saveIntentExample,exportIntentExamples,getIntentExamples,type IntentExample} from '../../services/velIntentTelemetry';
@@ -20,11 +21,12 @@ export default function VelIntentDiagnostics({embedded=false,disabled=false,onCo
  const [open,setOpen]=useState(()=>!intentTestFromUrl()),[measurements,setMeasurements]=useState(getIntentMeasurements),[engine,setEngine]=useState(getIntentEngineStatus),[ai,setAi]=useState(getAiSessionState),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [review,setReview]=useState<number|null>(null),[phrase,setPhrase]=useState(''),[expected,setExpected]=useState(''),[category,setCategory]=useState<IntentExample['category']>('other'),[saved,setSaved]=useState(false);
  useEffect(()=>{if(disabled||!measurements.trials.some(t=>t.id===review)){setReview(null);setPhrase('');setExpected('');setSaved(false);}},[disabled,measurements.trials,review]);
- useEffect(()=>{const update=()=>{setMeasurements(getIntentMeasurements());setEngine(getIntentEngineStatus());setAi(getAiSessionState());};const events=['vel:intent-measurements','vel:intent-status','vel:ai-session'];events.forEach(event=>window.addEventListener(event,update));return()=>events.forEach(event=>window.removeEventListener(event,update));},[]);
+ useEffect(()=>{const update=()=>{setMeasurements(getIntentMeasurements());setEngine(getIntentEngineStatus());setAi(getAiSessionState());};const events=['vel:intent-measurements','vel:intent-status','vel:ai-session','vel:processing-metrics'];events.forEach(event=>window.addEventListener(event,update));return()=>events.forEach(event=>window.removeEventListener(event,update));},[]);
  if(!intentTestEnabled())return null;
  const load=measurements.loading,latest=measurements.trials.at(-1),rated=measurements.trials.filter(t=>t.rating),correct=rated.filter(t=>t.rating==='correct').length,usage=intentUsage(measurements.trials);
  const preparing=busy||load.state==='loading';
  const tasks=intentTaskSummary(measurements.trials);
+ const processing=getProcessingMetrics().slice(-3).reverse();
  const prepareTitle=preparing?'Carregando…':engine.state==='ready'?'Verificar modelo carregado':'Preparar modelo';
  const prepare=async()=>{setBusy(true);setError('');try{await prepareIntentEngine();}catch(e){setError(e instanceof Error?e.message:'Falha no carregamento.');}finally{setBusy(false);}};
  const downloadJson=(value:unknown,name:string)=>{const blob=new Blob([JSON.stringify(value,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
@@ -59,6 +61,11 @@ export default function VelIntentDiagnostics({embedded=false,disabled=false,onCo
      {latest&&<><dt>Interpretação</dt><dd>{ms(latest.interpretationMs)}</dd><dt>Execução do modelo</dt><dd>{ms(latest.inferenceMs)}</dd><dt>Processamento total</dt><dd>{ms(latest.processingMs)}</dd><dt>Resposta na conversa</dt><dd>{ms(latest.visibleMs)}</dd><dt>Chamadas de IA</dt><dd>{latest.providerCalls||0}</dd></>}
      {latest&&<><dt>Catálogo / consulta</dt><dd>{latest.catalogVersion||'—'} / v{latest.queryVersion||'—'}</dd></>}
     </dl><p>Transferência mede apenas o ONNX. Preparação total inclui tokenizer, runtime WASM e inicialização. Cache indica leitura sem novo pedido de rede do modelo. Para medir sem cache, use uma janela anônima nova.</p>
+   </details>
+   <details className="vel-intent-details" data-processing-diagnostics><summary>Voz e arquivos</summary>
+    {!processing.length&&<p>Faça uma transcrição ou importe um arquivo para medir.</p>}
+    {processing.map(item=><div key={item.id}><strong>{item.task==='voice'?'Voz':item.kind==='pdf'?'PDF':item.kind==='docx'?'Word':'Imagem'} · {item.outcome==='ok'?'Concluído':item.outcome==='aborted'?'Cancelado':'Falhou'}</strong><dl><dt>Tempo total</dt><dd>{ms(item.totalMs)}</dd><dt>Preparação no aparelho</dt><dd>{ms(item.phases.prepare)}</dd><dt>Até resposta do servidor</dt><dd>{ms(item.phases.request)}</dd>{item.phases.server_ocr!==undefined&&<><dt>OCR no servidor</dt><dd>{ms(item.phases.server_ocr)}</dd></>}{item.phases.server_extract!==undefined&&<><dt>Extração dos dados</dt><dd>{ms(item.phases.server_extract)}</dd></>}{item.phases.server_provider!==undefined&&<><dt>Transcrição no servidor</dt><dd>{ms(item.phases.server_provider)}</dd></>}<dt>Tentativas de envio</dt><dd>{item.attempts}</dd></dl></div>)}
+    <p>Tempos do servidor fazem parte da espera pela resposta; não devem ser somados a ela. Voz mede a frase encerrada, sem incluir o tempo falando ou a pausa. As últimas 50 medições ficam somente nesta aba e entram na exportação.</p>
    </details>
    <div className="vel-intent-actions"><button disabled={disabled} onClick={download}><Download size={14}/>Exportar medições</button><button disabled={disabled||ai.inFlight>0} onClick={clearIntentTrials}>Limpar teste</button></div>
    <button disabled={disabled||!getIntentExamples().length} onClick={()=>downloadJson(exportIntentExamples(),'vel-exemplos-revisados.json')}>Exportar exemplos revisados</button>

@@ -388,6 +388,9 @@ const transcribeVisibleTextWithGemini = async (payload: unknown, mimeType: strin
 };
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  const started=performance.now(),timings:Record<string,number>={};
+  const timing=()=>res.setHeader('Server-Timing',Object.entries(timings).map(([name,ms])=>`${name};dur=${ms.toFixed(1)}`).join(', '));
+  const phase=async<T>(name:string,work:()=>Promise<T>):Promise<T>=>{const at=performance.now();try{return await work();}finally{timings[name]=performance.now()-at;}};
   if (req.method !== 'POST') return res.status(405).json({ message: 'Method Not Allowed' });
 
   // Teto de corpo com mensagem clara: a Vercel corta em ~4,5 MB e o usuario
@@ -422,6 +425,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
   }
 
+  timings.guard=performance.now()-started;
   try {
     const { payload, mimeType } = req.body || {};
     const mode = getAnalyzeMode(req.body?.mode);
@@ -431,11 +435,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const safeMimeType = getSupportedMimeType(mimeType);
     const sourceText = safeMimeType === TEXT_MIME_TYPE
       ? String(payload || '')
-      : await transcribeVisibleTextWithGemini(payload, safeMimeType, orcamento);
+      : await phase('ocr',()=>transcribeVisibleTextWithGemini(payload, safeMimeType, orcamento));
 
     if (!sourceText.trim()) throw new Error('OCR_EMPTY');
 
-    const extraction = await extractStructuredDataWithDeepSeek(sourceText, mode, orcamento);
+    const extraction = await phase('extract',()=>extractStructuredDataWithDeepSeek(sourceText, mode, orcamento));
     const _meta = {
       ...buildExtractionMeta(extraction.result, mode),
       /**
@@ -447,8 +451,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       droppedClicheSkills: extraction.droppedClicheSkills,
       strippedDescriptions: extraction.strippedDescriptions,
     };
-    return res.status(200).json({ ...extraction.result, _meta });
+    timing();return res.status(200).json({ ...extraction.result, _meta });
   } catch (error: any) {
+    timing();
     if (error?.message === 'VISION_MODEL_MISSING') {
       return res.status(501).json({
         message: 'Leitura de imagem/PDF escaneado precisa de um modelo visual configurado.',

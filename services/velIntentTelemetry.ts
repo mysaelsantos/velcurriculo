@@ -1,5 +1,6 @@
 /** Test measurements contain no messages, resume values, URLs or provider keys. */
 import type {TaskStatus} from '../packages/intent-engine/src/task';
+import {getProcessingMetrics,clearProcessingMetrics} from './processingMetrics';
 export type Trial = {id:number; started:number; taskId?:number;taskStatus?:TaskStatus;processingMs?:number; visibleMs?:number; interpretationMs?:number; inferenceMs?:number; source:string; targets:string[]; kinds:string[]; changed:boolean; providerCalls?:number;providerBlocked?:boolean;cancelled?:boolean; error?:boolean; rating?:'correct'|'incorrect'; outcome?:'changed'|'unchanged'|'pending'|'cancelled';undoConflicts?:string[];clarifications?:string[];catalogVersion?:string;queryVersion?:number};
 export type IntentLoadTrigger='automatic'|'manual'|'request';
 type Loading = {state:string; started?:number; trigger?:IntentLoadTrigger;startAfterPageMs?:number;firstRequestMs?:number; firstByteMs?:number; downloadMs?:number; readyMs?:number; loadedBytes:number; totalBytes:number; cached?:boolean};
@@ -39,7 +40,7 @@ export function recordIntentLoad(event:{event:string;at?:number;loaded?:number;t
  if(event.event==='error')load.state='error';emit();
 }
 export function rateIntentTrial(id:number,rating:'correct'|'incorrect'){updateIntentTrial(id,{rating});}
-export function clearIntentTrials(){state.trials=[];examples=[];active=undefined;emit();}
+export function clearIntentTrials(){state.trials=[];examples=[];active=undefined;clearProcessingMetrics();emit();}
 export function intentUsage(trials:Trial[]){
  const measured=trials.filter(trial=>trial.source!=='pending'),total=measured.length;
  const ai=measured.filter(trial=>(trial.providerCalls||0)>0||['provider','mixed'].includes(trial.source)).length;
@@ -51,4 +52,4 @@ export function intentTaskSummary(trials:Trial[]){
  const count=(status:TaskStatus)=>[...tasks.values()].filter(t=>t.taskStatus===status).length;
  return {tasks:tasks.size,completed:count('completed'),partial:count('partial'),needsInformation:count('needs_information'),unrecognized:count('unrecognized'),rejected:count('rejected'),cancelled:count('cancelled'),failed:count('failed'),incorrectEdits:trials.filter(t=>t.changed&&t.rating==='incorrect').length};
 }
-export function exportIntentMeasurements(){const {trials,...rest}=getIntentMeasurements();return {version:2,exportedAt:new Date().toISOString(),...rest,usage:intentUsage(trials),tasks:intentTaskSummary(trials),trials:trials.map(({started,...trial})=>trial),note:'Manual ratings; no messages or resume values. Completion measures execution, not correctness. Tasks link pending replies within the last 100 requests. Incorrect edits require an incorrect manual rating on a changed request. Usage is participation in chat requests; mixed requests count in both paths, not confidence. Load trigger distinguishes automatic, manual and request preparation. Load times start at preparation; startAfterPageMs is since navigation. Cache means no model fetch in this worker. Observed accuracy is not a probability.'};}
+export function exportIntentMeasurements(){const {trials,...rest}=getIntentMeasurements();return {version:2,exportedAt:new Date().toISOString(),...rest,processing:getProcessingMetrics(),usage:intentUsage(trials),tasks:intentTaskSummary(trials),trials:trials.map(({started,...trial})=>trial),note:'Manual ratings; no messages or resume values. Completion measures execution, not correctness. Tasks link pending replies within the last 100 requests. Incorrect edits require an incorrect manual rating on a changed request. Usage is participation in chat requests; mixed requests count in both paths, not confidence. Load trigger distinguishes automatic, manual and request preparation. Load times start at preparation; startAfterPageMs is since navigation. Cache means no model fetch in this worker. Observed accuracy is not a probability. Processing is bounded session-only voice/import timing. Server phases overlap the request duration; do not add them to that duration. Voice starts after segmentation, excluding speaking and silence detection.'};}

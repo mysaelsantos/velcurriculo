@@ -4,7 +4,7 @@ import {
   getImportFileValidationError,
   getSupportedImageMimeType,
 } from '../services/importFileValidation.js';
-import { readFileSync } from 'node:fs';
+import { orderedPdfText } from '../shared/importPdfPages.js';
 
 const ok = (condition: unknown, message: string) => {
   if (!condition) throw new Error(message);
@@ -14,7 +14,7 @@ const makeFile = (name: string, type = '', sizeBytes = 8) => (
   new File([new Uint8Array(sizeBytes)], name, { type })
 );
 
-const tests: Array<{ name: string; run: () => void }> = [
+const tests: Array<{ name: string; run: () => void | Promise<void> }> = [
   {
     name: 'aceita jpg por extensao mesmo sem MIME',
     run: () => {
@@ -70,17 +70,19 @@ const tests: Array<{ name: string; run: () => void }> = [
   },
   {
     name: 'extracao textual de PDF cobre historicos maiores sem payload infinito',
-    run: () => {
-      const source = readFileSync('services/aiResumeService.ts', 'utf8');
-      ok(source.includes('const MAX_TEXT_PDF_PAGES = 12'), 'PDF textual deveria processar ate 12 paginas');
-      ok(source.includes('const MAX_EXTRACTED_TEXT_CHARS = 60000'), 'PDF textual deveria limitar texto extraido em 60000 caracteres');
-      ok(source.includes('formatPdfTextItems(textContent.items'), 'PDF textual deveria preservar layout por linhas');
+    run: async () => {
+      const pages:number[]=[];
+      const text=await orderedPdfText({numPages:20,async getPage(page){pages.push(page);return {async getTextContent(){return {items:[{str:`Pagina ${page}`,width:60,transform:[1,0,0,1,0,0]}]};},cleanup(){}};}});
+      ok(pages.length===12&&text.includes('Pagina 12')&&!text.includes('Pagina 13'),'PDF textual deveria processar ate 12 paginas');
+      const long=await orderedPdfText({numPages:1,async getPage(){return {async getTextContent(){return {items:[{str:'a'.repeat(70000)}]};},cleanup(){}};}});
+      ok(long.length===60000,'PDF textual deveria limitar texto extraido em 60000 caracteres');
+      ok(text.startsWith('Pagina 1\n\nPagina 2\n\n'),'PDF textual deveria preservar layout e ordem por linhas');
     },
   },
 ];
 
 for (const test of tests) {
-  test.run();
+  await test.run();
   console.log(`ok - ${test.name}`);
 }
 

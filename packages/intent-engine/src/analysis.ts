@@ -49,7 +49,12 @@ export function fieldCandidates(text:string, descriptors:Descriptor[]):string[] 
   }
   return [...found];
 }
-const strip = (s:string)=>s.trim().replace(/^(?:por favor[, ]*|(?:eu )?(?:quero|queria|preciso|gostaria de) |(?:você )?pode )/iu,'').replace(/[.!?…]+$/u,'');
+export function trimIntentRequest(message:string):string {
+  let text=message.trim();
+  const prefix=/^(?:(?:por favor|por gentileza|gentileza|favor)[,:\s]+|(?:eu )?(?:quero|queria|preciso|gostaria de)\s+|(?:(?:você|voce) )?(?:pode|poderia)\s+|(?:eu )?gostaria que (?:(?:você|voce) )?)/iu;
+  for(let i=0;i<3;i++){const next=text.replace(prefix,'');if(next===text)break;text=next;}
+  return text.replace(/[.!?…]+$/u,'').replace(/[, ]+por favor$/iu,'').trim();
+}
 const correctionPattern=/^(?<prefix>(?:meu nome|minha idade|meu cargo|meu endereço|meu telefone|meu estado civil))\s+n[aã]o\s+[eé]\s+.+?,\s*(?:mas\s+)?[eé]\s+(?<value>.+)$/iu;
 function outsideQuotes(text:string):string {
   let quote='',out='';
@@ -60,7 +65,9 @@ function outsideQuotes(text:string):string {
 }
 /** Structural interpretation precedes extraction. Offsets refer to the original text. */
 export function analyzeMessage(message:string, descriptors:Descriptor[]=[]):MessageAnalysis {
-  let text=strip(message);
+  let text=trimIntentRequest(message);
+  // Reviewed verb forms are normalized only at the action position.
+  text=text.replace(/^(mudasse|trocasse|alterasse|ajusta|corrige|preenche)\b/iu,verb=>({mudasse:'mude',trocasse:'troque',alterasse:'altere',ajusta:'ajuste',corrige:'corrija',preenche:'preencha'}[normalize(verb)]!));
   const result:MessageAnalysis={original:message,text,literalText:text,negated:false,correction:false,condition:false,explicit:false,candidates:[]};
   const n=normalize(outsideQuotes(text));
   result.condition=/\b(?:se (?:voce|achar|for|ficar|puder)|caso|talvez|se necessario|dependendo)\b/.test(n);
@@ -72,7 +79,7 @@ export function analyzeMessage(message:string, descriptors:Descriptor[]=[]):Mess
   const marital=text.match(/^(?:eu )?n[aã]o sou\s+(?:casad[oa]|solteir[oa]|divorciad[oa]|vi[uú]v[oa]),?\s*(?:mas )?sou\s+(casad[oa]|solteir[oa]|divorciad[oa]|vi[uú]v[oa])$/iu);
   if(marital){text=`Meu estado civil é ${marital[1]}`;result.correction=true;}
   // A separately negated instruction must not become part of a literal value.
-  const negativeInstruction='(?:nao|não) (?:(?:quero|desejo|preciso|gostaria de) (?:que (?:(?:voce|você) )?)?)?(?:ativ\\w*|desativ\\w*|lig\\w*|deslig\\w*|ocult\\w*|mostr\\w*|exib\\w*|escond\\w*|habilit\\w*|desabilit\\w*|alter\\w*|mud\\w*|tro\\w*|rem\\w*|apag\\w*|col\\w*|atual\\w*|adic\\w*|excl\\w*|retir\\w*|tir\\w*|limp\\w*|substit\\w*|copi\\w*|defin\\w*|inclu\\w*|corr\\w*|preench\\w*|ajust\\w*|registr\\w*|revise|revisar|melhore|melhorar|reescreva|reescrever|escreva|escrever|gere|gerar|adapte|adaptar|use|usar)';
+  const negativeInstruction='(?:nao|não) (?:(?:quero|desejo|preciso|gostaria de) (?:que (?:(?:voce|você) )?)?)?(?:ativ\\w*|desativ\\w*|lig\\w*|deslig\\w*|ocult\\w*|mostr\\w*|exib\\w*|escond\\w*|habilit\\w*|desabilit\\w*|alter\\w*|mud\\w*|tro\\w*|rem\\w*|apag\\w*|col\\w*|atual\\w*|adic\\w*|excl\\w*|retir\\w*|tir\\w*|limp\\w*|substit\\w*|copi\\w*|defin\\w*|inclu\\w*|corr\\w*|preench\\w*|ajust\\w*|registr\\w*|ponh\\w*|insir\\w*|salv\\w*|deix\\w*|aprimore|reformule|revise|revisar|melhore|melhorar|reescreva|reescrever|escreva|escrever|gere|gerar|adapte|adaptar|use|usar)';
   const negatedTail=outsideQuotes(text).match(new RegExp(',?\\s+(?:mas|e)\\s+'+negativeInstruction+'\\b','iu'));
   if(negatedTail)text=text.slice(0,negatedTail.index).trim();
   result.negated=new RegExp('^(?:'+negativeInstruction+'|nunca)\\b','iu').test(text);

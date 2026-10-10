@@ -289,6 +289,7 @@ test('OCR multipagina usa Gemini como OCR e DeepSeek recebe texto transcrito', a
 
   ok(res.statusCode === 200, 'OCR multipagina deve retornar 200');
   ok(calls.length === 2, 'deve chamar Gemini e depois DeepSeek');
+  ok(/^guard;dur=[\d.]+, ocr;dur=[\d.]+, extract;dur=[\d.]+$/.test(res.headers['Server-Timing']||''),'OCR e extração devem ter tempos separados sem dados do documento');
   ok(calls[0].body.contents[0].parts.filter((part: any) => part.inlineData).length === 2, 'deve enviar duas paginas ao Gemini');
   ok(/transcricao OCR/i.test(calls[0].body.contents[0].parts[0].text), 'prompt Gemini deve declarar OCR tecnico');
   ok(/nao resuma|nao reescreva|nao gere JSON/i.test(calls[0].body.contents[0].parts[0].text), 'prompt Gemini deve proibir geracao editorial e JSON');

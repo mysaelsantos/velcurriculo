@@ -8,7 +8,7 @@ export function dictationChange(previous: string, next: string): { start: number
   return { start, end: next.length - suffix };
 }
 
-/** Mesmo ritmo das palavras do chat: a espera total nunca passa de um segundo. */
+/** Keep speech feedback brief: the last word starts within 250 ms. */
 export function dictationWordDelay(index: number, count: number): number {
-  return index * (count > 1 ? Math.min(0.055, 1 / (count - 1)) : 0);
+  return index * (count > 1 ? Math.min(0.025, 0.25 / (count - 1)) : 0);
 }

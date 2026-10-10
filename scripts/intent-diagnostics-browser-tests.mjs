@@ -47,7 +47,8 @@ try {
   const waitReply=message=>page.waitForFunction(message=>JSON.parse(localStorage.getItem('vel:draft:v1')).flow.msgs.some(m=>m.role==='asst'&&m.text===message),message);
   const value=field=>page.evaluate(field=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume[field],field);
   assert.equal(await panel.getByRole('progressbar').count(),2);
-  assert.equal(await panel.locator('details').getAttribute('open'),null);
+  assert.equal(await panel.locator('details').filter({has:page.getByText('Ver tempos e detalhes',{exact:true})}).getAttribute('open'),null);
+  assert.equal(await panel.locator('[data-processing-diagnostics]').getAttribute('open'),null);
   assert.equal(await toggle.getAttribute('aria-checked'),'true');
   await toggle.click();assert.equal(await toggle.getAttribute('aria-checked'),'false');
   await send('Coloque a idade como 23 anos.');

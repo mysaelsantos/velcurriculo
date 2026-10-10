@@ -9,7 +9,7 @@ import { dictationChange, dictationWordDelay } from '../shared/voiceReveal.js';
 import { DictationSession } from '../services/voice/dictationSession.js';
 import { RemoteBackend } from '../services/voice/remoteBackend.js';
 import { LocalBackend } from '../services/voice/localBackend.js';
-import type { DictationCallbacks, DictationView, TranscriptionBackend } from '../services/voice/types.js';
+import { VoiceError, type DictationCallbacks, type DictationView, type TranscriptionBackend } from '../services/voice/types.js';
 
 /**
  * Contrato do ditado por voz: o que o texto ditado vira na barra, o que NÃO pode ir ao provedor
@@ -124,7 +124,7 @@ test('animação: preserva os dois lados do cursor e identifica refinamentos e r
     const { start, end } = dictationChange(before, after);
     ok(after.slice(start, end) === changed, `trecho alterado incorreto: ${after.slice(start, end)}`);
   }
-  ok(dictationWordDelay(99, 100) <= 1, 'frase longa criou espera maior que um segundo');
+  ok(dictationWordDelay(99, 100) <= .25, 'frase longa criou espera maior que 250 ms');
   ok(dictationWordDelay(0, 1) === 0, 'uma palavra ficou esperando');
 });
 
@@ -453,23 +453,42 @@ test('rede: timeout aborta a transcrição e dispose aborta todas as requisiçõ
   const backend = new RemoteBackend({ fetchImpl: fakeFetch, requestTimeoutMs: 2, retryDelayMs: 0 });
   let failed = false;
   try { await backend.final(tone(0.6)); } catch { failed = true; }
-  ok(failed && signals.length === 2 && signals.every(signal => signal.aborted), 'timeout não encerrou as tentativas');
+  ok(failed && signals.length === 1 && signals.every(signal => signal.aborted), 'timeout duplicou o pedido abandonado');
   const next = new RemoteBackend({ fetchImpl: fakeFetch });
   const tasks = [next.final(tone(0.6)), next.final(tone(0.6))];
+  await new Promise(resolve=>setTimeout(resolve,0));
   next.dispose();
   const results = await Promise.allSettled(tasks);
-  ok(results.every(result => result.status === 'rejected') && signals.length === 4 && signals.every(signal => signal.aborted), 'dispose deixou requisição ativa ou repetiu após encerrar');
+  ok(results.every(result => result.status === 'rejected') && signals.length === 3 && signals.every(signal => signal.aborted), 'dispose deixou requisição ativa ou repetiu após encerrar');
 });
 
 const makeRes = () => {
-  const res: any = { statusCode: 200, body: undefined };
+  const res: any = { statusCode: 200, body: undefined, headers:{} };
   res.status = (c: number) => { res.statusCode = c; return res; };
   res.json = (b: unknown) => { res.body = b; return res; };
-  res.setHeader = () => res;
+  res.setHeader = (key:string,value:string) => {res.headers[key]=value;return res;};
   return res;
 };
 const req = (body: Record<string, unknown>) => ({ method: 'POST', headers: {}, body: { task: 'transcribe_audio', mimeType: 'audio/wav', ...body } }) as any;
 const groqOk = (payload: object) => new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } });
+
+test('rede: repete somente HTTP 5xx concluído; não repete falha de rede', async () => {
+  let calls=0;
+  const backend=new RemoteBackend({retryDelayMs:0,fetchImpl:(async()=>++calls===1?new Response('{}',{status:502}):groqOk({text:'Marcos Santos'})) as typeof fetch});
+  ok(await backend.final(tone(.6))==='Marcos Santos'&&calls===2,'5xx concluído não foi recuperado');backend.dispose();
+  calls=0;
+  const offline=new RemoteBackend({retryDelayMs:0,fetchImpl:(async()=>{calls++;throw new Error('network');}) as typeof fetch});
+  try{await offline.final(tone(.6));throw new Error('esperava falha');}catch(error){ok(error instanceof VoiceError&&calls===1,'falha de rede duplicou o pedido');}finally{offline.dispose();}
+});
+
+test('rede: dispose cancela imediatamente a espera antes de repetir',async()=>{
+  let calls=0;
+  const backend=new RemoteBackend({retryDelayMs:5000,fetchImpl:(async()=>{calls++;return new Response('{}',{status:502});}) as typeof fetch});
+  const task=backend.final(tone(.6));
+  await new Promise(resolve=>setTimeout(resolve,10));backend.dispose();
+  const result=await Promise.race([task.then(()=>false,()=>true),new Promise(resolve=>setTimeout(()=>resolve(false),100))]);
+  ok(result&&calls===1,'cancelamento deixou uma repetição agendada');
+});
 
 test('servidor: silêncio e áudio curtíssimo NÃO chamam o provedor', async () => {
   let chamadas = 0;
@@ -504,6 +523,7 @@ test('servidor: fala vai ao Groq com os parâmetros certos e a resposta é limpa
   await handleTranscribeAudio(req({ audio: wavB64(tone(2.5)) }), res, { fetch: fake });
   const f = form as unknown as FormData;
   ok(res.statusCode === 200, `status ${res.statusCode}`);
+  ok(/^guard;dur=[\d.]+, provider;dur=[\d.]+$/.test(res.headers['Server-Timing']||''),'transcrição deve medir a etapa do servidor sem áudio/texto');
   ok(res.body.text === 'Quero fazer o meu currículo. Sei usar Excel.', `texto: "${res.body.text}"`);
   ok(url === 'https://api.groq.com/openai/v1/audio/transcriptions', `URL: ${url}`);
   ok(headers.Authorization === 'Bearer test-key-nao-e-segredo', 'cabeçalho de autorização ausente');
@@ -567,6 +587,19 @@ test('transcribeAudio: áudio não-WAV (OGG do WhatsApp) segue para o provedor s
   const fake = (async () => { chamou = true; return groqOk({ text: 'Bom dia', duration: 1.2 }); }) as unknown as typeof fetch;
   const r = await transcribeAudio({ audio: new TextEncoder().encode('OggS-conteudo-qualquer'), mimeType: 'audio/ogg' }, { fetch: fake, apiKey: 'k' });
   ok(chamou && r.text === 'Bom dia', `OGG não chegou ao provedor: ${JSON.stringify(r)}`);
+});
+
+test('servidor: resposta JSON quebrada não vira transcrição vazia bem-sucedida',async()=>{
+  const res=makeRes();await handleTranscribeAudio(req({audio:wavB64(tone(.6))}),res,{fetch:(async()=>new Response('invalid-json',{status:200})) as typeof fetch});
+  ok(res.statusCode===502&&!Object.hasOwn(res.body,'text'),'resposta inválida foi tratada como silêncio');
+});
+
+test('rede: sucesso com JSON inválido ou sem texto não apaga o ditado nem repete',async()=>{
+  for(const body of ['not-json','{}','null']){
+    let calls=0;const backend=new RemoteBackend({fetchImpl:(async()=>{calls++;return new Response(body,{status:200});}) as typeof fetch});
+    let failed=false;try{await backend.final(tone(.6));}catch(error){failed=error instanceof VoiceError;}
+    ok(failed&&calls===1,`resposta ${body} foi aceita ou repetida`);backend.dispose();
+  }
 });
 
 let failed = 0;
