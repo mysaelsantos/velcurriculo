@@ -13,6 +13,7 @@ O motor permanece ativo, incluindo preparação automática e semântica experim
 - Ativar um QR ou preencher telefone podia exceder quatro QRs e esconder um link existente. O executor valida o resultado completo do grupo; a edição manual mantém o contato, preserva os quatro links e informa como liberar espaço.
 - A importação podia aceitar dados incompatíveis ou concluir depois de trocar o currículo. Ela valida os contratos antes da gravação e vincula conclusão e limpeza à sessão vigente.
 - A assinatura da publicação não incluía o arquivo gerado de identificação da versão. Código, modelos, bancos e metadado gerado agora são conferidos. O teste de adulteração modifica somente a cópia descartável e restaura seus bytes.
+- O rastreamento de arquivos das funções de PDF incluía modelos e WASM do navegador, excedendo o limite de publicação. `excludeFiles` exclui somente esses diretórios dos pacotes das funções; os arquivos continuam no site como assets estáticos. Fontes, imagens QR e WASM do renderizador PDF permanecem incluídos. A configuração segue a [documentação da Vercel](https://vercel.com/docs/project-configuration/vercel-json#functions).
 
 ## Amostras e resultados
 

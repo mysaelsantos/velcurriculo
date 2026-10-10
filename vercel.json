@@ -5,6 +5,7 @@
   "functions": {
     "api/**/*.ts": {
       "maxDuration": 60,
+      "excludeFiles": "{public/models/**,public/ort/**}",
       "includeFiles": "{public/fonts/docx/**,public/qr/**,public/linkedin.png,public/whatsapp.png,public/perfil.png,node_modules/@resvg/resvg-wasm/index_bg.wasm}"
     }
   },
