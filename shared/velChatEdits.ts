@@ -16,8 +16,8 @@ import { parseVelAge } from './velAge.js';
 export const VEL_TEXT_FIELDS = ['name', 'jobTitle', 'email', 'phone', 'whatsappPhone', 'address', 'age', 'maritalStatus', 'cnh', 'linkedin', 'summary'] as const;
 export type VelTextField = typeof VEL_TEXT_FIELDS[number];
 
-/** Os três níveis de idioma da Vel (mesmos do seletor, LANG_LEVELS). Qualquer outro, como "intermediário", é descartado. */
-const LEVELS = ['Básico', 'Avançado', 'Fluente'] as const;
+/** Same four levels as ResumeData and both selectors. Existing snapshots are not migrated. */
+const LEVELS = ['Básico', 'Intermediário', 'Avançado', 'Fluente'] as const;
 const TEMPLATES = { classic: 'template-classic', modern: 'template-modern', minimalist: 'template-minimalist' } as const;
 const MARITAL = ['Solteiro(a)', 'Casado(a)', 'Divorciado(a)', 'Viúvo(a)'];
 const CNH = ['Não possuo', 'A', 'B', 'A+B', 'C', 'D', 'E'];
@@ -33,6 +33,7 @@ export type VelEdit =
   | { op: 'course_update'; id: string; changes: Partial<Record<'name' | 'institution' | 'completionDate', string>> }
   | { op: 'remove'; collection: 'experiences' | 'education' | 'courses'; id: string }
   | { op: 'collection_clear'; collection: VelClearCollection }
+  | { op: 'collection_filter'; collection: VelClearCollection; keep: string[] }
   | { op: 'photo_remove' }
   | { op: 'qr_link'; platform: string; url?: string; id?: string; remove?: boolean }
   | { op: 'experience_update'; id: string; changes: Partial<Record<ExperienceField, string>> }
@@ -139,6 +140,10 @@ export function sanitizeVelEdits(raw: unknown): VelEdit[] {
         if (VEL_CLEAR_COLLECTIONS.includes(e.collection as VelClearCollection)) out.push({ op: 'collection_clear', collection: e.collection as VelClearCollection });
         break;
       }
+      case 'collection_filter': {
+        if (VEL_CLEAR_COLLECTIONS.includes(e.collection as VelClearCollection) && Array.isArray(e.keep) && e.keep.length <= 100 && e.keep.every(v => typeof v === 'string' && v.length > 0 && v.length <= 80)) out.push({op:'collection_filter',collection:e.collection as VelClearCollection,keep:[...new Set(e.keep as string[])]});
+        break;
+      }
       case 'photo_remove': out.push({ op: 'photo_remove' }); break;
       case 'qr_link': {
         const platform = getQrPlatform(text(e.platform, 40));
@@ -224,7 +229,7 @@ export function applyVelEdits(resume: ResumeData, edits: VelEdit[]): { resume: R
         const same = (l: { language: string }) => l.language.toLocaleLowerCase('pt-BR') === e.language.toLocaleLowerCase('pt-BR');
         if (e.remove) r = { ...r, languages: r.languages.filter(l => !same(l)) };
         else if (r.languages.some(same)) r = { ...r, languages: r.languages.map(l => (same(l) && e.level ? { ...l, proficiency: e.level } : l)) };
-        else r = { ...r, languages: [...r.languages, { id: newId('lang'), language: e.language, proficiency: e.level || 'Básico' }] };
+        else if(e.level) r = { ...r, languages: [...r.languages, { id: newId('lang'), language: e.language, proficiency: e.level }] };
         changed.push('idiomas');
         break;
       }
@@ -246,6 +251,12 @@ export function applyVelEdits(resume: ResumeData, edits: VelEdit[]): { resume: R
         r = { ...r, [e.collection]: [] };
         changed.push({ experiences: 'experiência', education: 'formação', courses: 'cursos', languages: 'idiomas', skills: 'habilidades' }[e.collection]);
         break;
+      case 'collection_filter': {
+        const keys=new Set(e.keep);
+        r = e.collection==='skills' ? {...r,skills:r.skills.filter(s=>keys.has(s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR').trim()))} : {...r,[e.collection]:r[e.collection].filter(item=>keys.has(item.id))};
+        changed.push({experiences:'experiência',education:'formação',courses:'cursos',languages:'idiomas',skills:'habilidades'}[e.collection]);
+        break;
+      }
       case 'photo_remove':
         r = { ...r, personalInfo: { ...r.personalInfo, profilePicture: '' } };
         changed.push('foto');

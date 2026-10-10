@@ -1,3 +1,4 @@
+import {mockDeveloperAccess,openIntentPanel,closeIntentPanel,collapseComposer} from './intent-browser-helpers.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {pathToFileURL} from 'node:url';
@@ -24,6 +25,7 @@ try{
   if(url.pathname.endsWith('model_quantized.onnx')){modelRequests.push(url.pathname);if(held)await new Promise(resolve=>{releaseModel=resolve;});}
   return route.continue();
  });
+ await mockDeveloperAccess(page);
  await page.goto(origin+'/?ui=vel&intentTest=1',{waitUntil:'domcontentloaded'});
  await page.getByRole('button',{name:'Continuar editando',exact:true}).waitFor();
  for(let i=0;i<300&&!releaseModel;i++)await new Promise(resolve=>setTimeout(resolve,50));assert(releaseModel,'Automatic preparation starts without clicking or sending anything');
@@ -38,11 +40,13 @@ try{
  await send('Atualize como a pessoa se chama para João da Silva');await page.waitForTimeout(250);assert.equal(modelRequests.length,1);
  held=false;releaseModel();
  await page.waitForFunction(()=>window.__status?.state==='ready',null,{timeout:120000});
+ assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.name),'Ana Silva','A cold-model request must not apply later');
+ await collapseComposer(page);await send('Atualize como a pessoa se chama para João da Silva');
  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.name==='João da Silva');
  assert.equal(apiCalls,0);assert.equal(modelRequests.length,1);
  const cold=await page.evaluate(()=>window.__measurements.loading);
  assert.equal(cold.trigger,'automatic');assert(cold.readyMs>0);
- await page.getByRole('button',{name:'Teste de interpretação',exact:true}).click();await page.screenshot({path:`${directory}/preload-ready.png`});
+ await openIntentPanel(page);await page.screenshot({path:`${directory}/preload-ready.png`});
  // The model cache is retained across reloads in the same browser context.
  const count=modelRequests.length;
  await page.reload({waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.__status?.state==='ready',null,{timeout:120000});
@@ -55,19 +59,21 @@ try{
  const dataPage=await context.newPage();let dataRequests=0;
  await dataPage.addInitScript(()=>{const connection=new EventTarget();Object.assign(connection,{saveData:true});Object.defineProperty(navigator,'connection',{configurable:true,value:connection});window.__status=null;window.__measurements=null;window.addEventListener('vel:intent-status',e=>window.__status=e.detail);window.addEventListener('vel:intent-measurements',e=>window.__measurements=e.detail);});
  await dataPage.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin!==origin)return route.abort();if(url.pathname.startsWith('/api/'))return route.fulfill({contentType:'application/json',body:'{}'});if(url.pathname.startsWith('/models/vel-intent/'))dataRequests++;return route.continue();});
+ await mockDeveloperAccess(dataPage);
  await dataPage.goto(origin+'/?ui=vel&intentTest=1',{waitUntil:'networkidle'});await dataPage.waitForTimeout(2200);assert.equal(dataRequests,0);
  await dataPage.getByRole('button',{name:'Continuar editando',exact:true}).click();
- await dataPage.getByRole('button',{name:'Teste de interpretação',exact:true}).click();await dataPage.getByRole('button',{name:'Preparar modelo',exact:true}).click();
+ await openIntentPanel(dataPage);await dataPage.getByRole('button',{name:'Preparar modelo',exact:true}).click();
  await dataPage.getByText('Modelo pronto',{exact:true}).waitFor({timeout:120000});assert(dataRequests>0);assert.equal(await dataPage.evaluate(()=>window.__measurements.loading.trigger),'manual');
  reports.push({scenario:'data-saver',automaticRequests:0,manualAllowed:true});await dataPage.close();console.log('PASS Save-Data: no automatic model requests; explicit preparation remains available');
  // A failed automatic request does not retry in a loop or prevent using the app.
  const failed=await context.newPage();let manifests=0;
  await failed.addInitScript(()=>{window.__status=null;window.__measurements=null;window.addEventListener('vel:intent-status',e=>window.__status=e.detail);window.addEventListener('vel:intent-measurements',e=>window.__measurements=e.detail);});
  await failed.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin!==origin)return route.abort();if(url.pathname.startsWith('/api/'))return route.fulfill({contentType:'application/json',body:'{}'});if(url.pathname.endsWith('/vel-intent/manifest.json')&&++manifests===1)return route.fulfill({status:503,body:'Controlled unavailable model'});return route.continue();});
+ await mockDeveloperAccess(failed);
  await failed.goto(origin+'/?ui=vel&intentTest=1',{waitUntil:'domcontentloaded'});await failed.waitForFunction(()=>window.__status?.state==='error');
  await failed.waitForTimeout(1500);assert.equal(manifests,1);assert(await failed.getByRole('button',{name:'Continuar editando',exact:true}).isVisible());
  await failed.getByRole('button',{name:'Continuar editando',exact:true}).click();
- await failed.getByRole('button',{name:'Teste de interpretação',exact:true}).click();await failed.getByRole('button',{name:'Preparar modelo',exact:true}).click();
+ await openIntentPanel(failed);await failed.getByRole('button',{name:'Preparar modelo',exact:true}).click();
  await failed.getByText('Modelo pronto',{exact:true}).waitFor({timeout:120000});assert.equal(manifests,2);assert.equal(await failed.evaluate(()=>window.__measurements.loading.trigger),'manual');
  reports.push({scenario:'failure',automaticAttempts:1,manualRetryReady:true});await failed.close();console.log('PASS failure: one automatic attempt; interface usable; manual retry recovers');
  // The normal production URL also starts preparing without a diagnostic parameter.

@@ -1,4 +1,5 @@
-import { interpret, VEL_CATALOG_VERSION } from '../packages/intent-engine/src/vel';
+import { interpret, VEL_CATALOG_VERSION,velEditableFields } from '../packages/intent-engine/src/vel';
+import { catalogAsset,validateBank } from '../packages/intent-engine/src/assets';
 import type { Embed, InterpretRequest, SemanticBank } from '../packages/intent-engine/src/index';
 import type { ResumeData } from '../types';
 import { canUseSemanticModel } from '../packages/intent-engine/src/modelPolicy';
@@ -35,16 +36,17 @@ async function loadBank(trigger:IntentLoadTrigger='request'): Promise<SemanticBa
     const response = await fetch('/models/vel-intent/manifest.json', { cache:'no-store',signal:controller.signal });current();
     if (!response.ok) throw new Error('Manifesto do modelo indisponível.');
     const manifest = await response.json();current();
-    if (!canUseSemanticModel(manifest,true,import.meta.env.VITE_VEL_INTENT_EXPERIMENTAL==='1',location.hostname,import.meta.env.VITE_VEL_INTENT_PRODUCTION_TEST==='1') || !/^[a-z0-9-]+$/.test(manifest.model) || manifest.catalogVersion !== VEL_CATALOG_VERSION) throw new Error('Modelo incompatível com a configuração.');
-    const result = await fetch(`/models/vel-intent/${manifest.model}/bank.json`, { signal:controller.signal });current();
+    if (!canUseSemanticModel(manifest,true,import.meta.env.VITE_VEL_INTENT_EXPERIMENTAL==='1',location.hostname,import.meta.env.VITE_VEL_INTENT_PRODUCTION_TEST==='1')) throw new Error('Modelo incompatível com a configuração.');
+    const asset=catalogAsset(manifest,VEL_CATALOG_VERSION);
+    const result = await fetch(`/models/vel-intent/${asset.path}`, { signal:controller.signal });current();
     if (!result.ok) throw new Error('Catálogo semântico indisponível.');
     const rawBank=await result.text();current();
     const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(rawBank)))).map(b=>b.toString(16).padStart(2,'0')).join('');
-    current();if(digest!==manifest.files?.['bank.json']) throw new Error('Integridade do catálogo semântico inválida.');
+    current();if(digest!==asset.sha256) throw new Error('Integridade do catálogo semântico inválida.');
     const bank: SemanticBank = JSON.parse(rawBank);
-    const valid=bank.version === manifest.catalogVersion && bank.model === manifest.model && bank.dimension === 384 && (bank.queryVersion ?? 1)===(manifest.queryVersion ?? 1) && [1,2,3].includes(bank.queryVersion ?? 1);
-    if(valid)report({state:status.state==='ready'?'ready':'loading',mode:manifest.approved?'approved':'experimental',model:bank.model,error:''});
-    if(!valid)throw new Error('Versões do catálogo incompatíveis.');return bank;
+    validateBank(bank,manifest,VEL_CATALOG_VERSION,velEditableFields.map(d=>d.id));
+    report({state:status.state==='ready'?'ready':'loading',mode:manifest.approved?'approved':'experimental',model:bank.model,error:''});
+    return bank;
    })().catch(error => {if(epoch===engineEpoch){recordIntentLoad({event:'error'});report({state:'error',error:String(error)});}return null;})
     .finally(()=>{clearTimeout(timer);if(bankAbort===controller)bankAbort=null;});
   }
@@ -59,7 +61,7 @@ function embedding(model: string, trial?:number): Embed {
       const instance=worker,epoch=engineEpoch;
       instance.onmessage = event => {
         if(worker!==instance||epoch!==engineEpoch)return;
-        if(event.data.type==='telemetry'){recordIntentLoad(event.data);return;}
+        if(event.data.type==='telemetry'){recordIntentLoad(event.data.event==='ready'?{...event.data,event:'loaded'}:event.data);return;}
         const item = pending.get(event.data.id); if (!item) return;
         clearTimeout(item.timer);item.cleanup(); pending.delete(event.data.id);
         if (event.data.error) {
@@ -67,7 +69,7 @@ function embedding(model: string, trial?:number): Embed {
           else if(event.data.modelReady!==false)report({state:'ready',error:''});
           item.reject(new Error(event.data.error));
         }
-        else {updateIntentTrial(item.trial,{inferenceMs:event.data.inferenceMs});report({state:'ready',inferences:status.inferences+1,error:''});item.resolve(event.data.vectors);}
+        else {updateIntentTrial(item.trial,{inferenceMs:event.data.inferenceMs});if(status.state!=='ready')recordIntentLoad({event:'ready',model:status.model});report({state:'ready',inferences:status.inferences+1,error:''});item.resolve(event.data.vectors);}
       };
       instance.onerror = () => {if(worker!==instance||epoch!==engineEpoch)return;disposeIntentEngine('Falha ao iniciar o motor local.');};
     }
@@ -93,9 +95,20 @@ export async function interpretLocally(request: InterpretRequest<ResumeData>, si
   const started=performance.now(),trial=activeIntentTrial();
   const epoch=engineEpoch;
   const rules = await interpret(request);
-  const bank = rules.segments.some(s=>s.kind==='clarify'||s.kind==='open')?await loadBank():null;
-  const result=bank&&epoch===engineEpoch ? await interpret(request, {bank,embed:embedding(bank.model,trial),signal}) : rules;
-  updateIntentTrial(trial,{interpretationMs:performance.now()-started,source:result.segments.some(s=>s.evidence==='semantic')?'semantic':'rule',targets:result.segments.flatMap(s=>s.target?[s.target]:[]),kinds:result.segments.map(s=>s.kind)});
+  let result=rules;
+  if(rules.segments.some(s=>s.kind==='clarify'||s.kind==='open')) {
+    if(status.state!=='ready'){void prepareIntentEngine('request').catch(()=>{});}
+    else {
+      const controller=new AbortController(),abort=()=>controller.abort(signal?.reason);
+      signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
+      let timer:ReturnType<typeof setTimeout>|undefined;
+      try {
+        const work=(async()=>{const bank=await loadBank();return bank&&epoch===engineEpoch?interpret(request,{bank,embed:embedding(bank.model,trial),signal:controller.signal}):rules;})();
+        result=await Promise.race([work,new Promise<typeof rules>(resolve=>{timer=setTimeout(()=>{controller.abort();resolve(rules);},2000);})]);
+      }finally{if(timer)clearTimeout(timer);signal?.removeEventListener('abort',abort);}
+    }
+  }
+  updateIntentTrial(trial,{interpretationMs:performance.now()-started,source:result.segments.some(s=>s.evidence==='semantic')?'semantic':'rule',targets:result.segments.flatMap(s=>s.target?[s.target]:[]),kinds:result.segments.map(s=>s.kind),catalogVersion:VEL_CATALOG_VERSION,queryVersion:4});
   window.dispatchEvent(new CustomEvent('vel:intent-result',{detail:{version:result.version,segments:result.segments.map(({kind,target,evidence,similarity})=>({kind,target,evidence,similarity}))}}));
   return result;
 }

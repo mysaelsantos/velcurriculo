@@ -103,7 +103,16 @@
     "test:coupons": "tsx scripts/coupon-validation-tests.ts",
     "audit:coupons:settlement": "node --no-wasm-tier-up --import tsx scripts/coupon-settlement-audit.ts",
     "audit:security:public": "tsx scripts/security-public-bundle-audit.ts",
-    "test:coupons:identity": "node --no-wasm-tier-up --import tsx scripts/coupon-identity-tests.ts"
+    "test:coupons:identity": "node --no-wasm-tier-up --import tsx scripts/coupon-identity-tests.ts",
+    "test:intent-robustness": "tsx scripts/intent-robustness-tests.ts",
+    "test:intent-regression39": "tsx scripts/intent-regression39-tests.ts",
+    "test:intent-visible": "node scripts/intent-visible-benchmark.mjs",
+    "test:intent-languages": "tsx scripts/intent-language-pdf-tests.ts",
+    "test:intent-languages:browser": "node scripts/intent-language-browser-tests.mjs",
+    "intent:prepare-deploy": "node scripts/prepare-intent-deploy.mjs",
+    "intent:validate-snapshot": "node scripts/validate-intent-snapshot.mjs",
+    "test:intent-snapshot": "node scripts/intent-snapshot-tests.mjs",
+    "test:intent-import": "node scripts/intent-import-browser-tests.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

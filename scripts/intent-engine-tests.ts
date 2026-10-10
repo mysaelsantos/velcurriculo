@@ -30,6 +30,8 @@ check('valores originais e conjunções preservados',()=>{
  assert.equal(splitVelMessage('Meu endereço é Rua São José e João, 25').length,1);
  assert.equal(splitVelMessage('Coloque a idade como 23 anos e altere meu email para ana@example.com').length,2);
  assert.equal(splitVelMessage('Meu resumo é "Sou organizado e altere apenas quando solicitado"').length,1);
+ const literal='"Sou organizado, mas não altere minha idade" e tenho iniciativa';
+ assert.equal((interpretVelSegment('Meu resumo é '+literal,base()).operations[0] as any).value,literal,'A quoted negation remains literal even with unquoted text after it');
  assert.equal(splitVelMessage('Meu nome é João D\'Ávila e altere meu email para joao@example.com').length,2);
 });
 check('valores inválidos não apagam nem cortam campos',()=>{
@@ -44,10 +46,18 @@ check('valores inválidos não apagam nem cortam campos',()=>{
  assert.equal(executeVelGroups(r,[course.operations]).resume.courses[0].name.length,90);
 });
 check('substituição de idiomas atômica',()=>{
- const operations=interpretVelSegment('Substitua inglês por espanhol',base()).operations;
+ assert.equal(interpretVelSegment('Substitua inglês por espanhol',base()).kind,'clarify');
+ const operations=interpretVelSegment('Substitua inglês por espanhol avançado',base()).operations;
  const result=executeVelGroups(base(),[operations]);assert.equal(result.rejected.length,0);assert.deepEqual(result.resume.languages.map(l=>l.language),['Espanhol']);
- const invalid=executeVelGroups(base(),[[{op:'language',language:'Inglês',remove:true},{op:'language',language:'Espanhol',level:'Intermediário'} as any]]);
+ const invalid=executeVelGroups(base(),[[{op:'language',language:'Inglês',remove:true},{op:'language',language:'Espanhol',level:'Especialista'} as any]]);
  assert.equal(invalid.rejected.length,1);assert.deepEqual(invalid.resume,base());
+});
+check('ativação explícita e automática de QR valida o grupo inteiro',()=>{
+ const r=base();r.style.showQRCode=false;r.personalInfo.phone='11999998888';r.qrLinks=Array.from({length:4},(_,i)=>({id:'q'+i,platform:'github' as const,url:'https://github.com/test'+i}));
+ for(const operations of [[{op:'style',showQRCode:true}],[{op:'set',field:'whatsappPhone',value:'11999997777'}]] as any[]){const result=executeVelGroups(r,[operations]);assert.equal(result.rejected.length,1);assert.deepEqual(result.resume,r);}
+ const replacement=executeVelGroups(r,[[{op:'style',showQRCode:true},{op:'qr_link',id:'q0',platform:'github',remove:true}]]);
+ assert.equal(replacement.rejected.length,0);assert.equal(replacement.resume.style.showQRCode,true);assert.equal(replacement.resume.qrLinks?.length,3);
+ const unrelated=executeVelGroups({...r,style:{...r.style,showQRCode:true}},[[{op:'set',field:'age',value:'24'}]]);assert.equal(unrelated.rejected.length,0,'Do not normalize legacy overflow during an unrelated edit');
 });
 check('referências por posição e duplicatas',()=>{
  assert.deepEqual(interpretVelSegment('Remova a primeira experiência',base()).operations,[{op:'remove',collection:'experiences',id:'e1'}]);

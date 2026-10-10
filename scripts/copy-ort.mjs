@@ -11,6 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {createHash} from 'node:crypto';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const source = path.join(root, 'node_modules', 'onnxruntime-web', 'dist');
@@ -27,7 +28,8 @@ for (const name of files) {
     process.exit(1);
   }
   // Evita regravar 21 MB a cada `npm run dev` quando já está igual.
-  if (fs.existsSync(to) && fs.statSync(to).size === fs.statSync(from).size) continue;
+  const digest=p=>createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+  if (fs.existsSync(to) && fs.statSync(to).size === fs.statSync(from).size && digest(to)===digest(from)) continue;
   fs.copyFileSync(from, to);
   console.log(`[copy-ort] ${name} (${(fs.statSync(to).size / 1048576).toFixed(1)} MB)`);
 }

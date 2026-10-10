@@ -35,9 +35,9 @@ export type MonthYear = { m: number; y: number };
 export type Period = { start: MonthYear; end: MonthYear; current: boolean };
 
 /** `add`: cria uma experiência ou formação em branco e abre o card dela. */
-export type ChatAction = { label: string; view?: 'cv' | 'chat'; step?: StepKey; edit?: boolean; undo?: boolean; undoId?: string; add?: 'exp' | 'edu' };
+export type ChatAction = { label: string; view?: 'cv' | 'chat'; step?: StepKey; edit?: boolean; undo?: boolean; undoId?: string; undoTarget?:string; add?: 'exp' | 'edu'; message?:string; session?:string;pendingId?:string;choiceRequest?:number };
 /** `suggestions`: pedidos curtos que a Vel (DeepSeek) sugere como próximo passo — viram botões. */
-export type ChatMessage = { role: 'user' | 'asst'; text: string; action?: ChatAction; extra?: ChatAction; born?: number; suggestions?: string[] };
+export type ChatMessage = { role: 'user' | 'asst'; text: string; action?: ChatAction; extra?: ChatAction; born?: number; suggestions?: string[]; choices?:ChatAction[] };
 
 export const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 
@@ -93,11 +93,8 @@ export const MARITAL_OPTIONS = ['Solteiro(a)', 'Casado(a)', 'Divorciado(a)', 'Vi
 export const CNH_OPTIONS = ['Não possuo', 'A', 'B', 'A+B', 'C', 'D', 'E'];
 export const COURSE_SUGGESTIONS = ['Informática Básica', 'Excel Avançado', 'Administração', 'Recursos Humanos (RH)', 'Marketing Digital', 'Gestão Financeira', 'Atendimento ao Cliente', 'Liderança e Gestão', 'Primeiros Socorros'];
 
-/**
- * Só três níveis, de propósito. "Intermediário" deixou de ser opção: um idioma que já chegou com
- * ele (importado, de um rascunho antigo) continua assim no currículo, mas nenhum botão fica marcado.
- */
-export const LANG_LEVELS: Array<Exclude<Language['proficiency'], ''>> = ['Básico', 'Avançado', 'Fluente'];
+/** Four explicit levels; old empty values remain unselected until the person chooses one. */
+export const LANG_LEVELS: Array<Exclude<Language['proficiency'], ''>> = ['Básico', 'Intermediário', 'Avançado', 'Fluente'];
 export const LANG_SUGGESTIONS = ['Inglês', 'Espanhol', 'Francês', 'Libras', 'Italiano'];
 
 export const SKILL_SUGGESTIONS = ['Atendimento ao cliente', 'Pacote Office', 'Organização', 'Comunicação', 'Trabalho em equipe', 'Excel'];

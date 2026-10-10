@@ -4,9 +4,12 @@ import {randomBytes} from 'node:crypto';
 import {emptyResume} from '../features/vel/velModel.js';
 const key=randomBytes(32).toString('hex'),port=43191;
 const semantic=process.env.INTENT_TEST_SEMANTIC==='1';
-const child=spawn(process.execPath,['--import','tsx','packages/intent-engine/server.ts'],{env:{...process.env,INTENT_API_KEY:key,INTENT_API_PORT:String(port),INTENT_SEMANTIC:semantic?'1':'0',INTENT_EXPERIMENTAL:semantic?'1':'0'},stdio:['ignore','pipe','pipe']});
+const semanticFailure=process.env.INTENT_TEST_SEMANTIC_FAILURE==='1';
+let unavailable:()=>void;const semanticUnavailable=new Promise<void>(resolve=>{unavailable=resolve;});
+let semanticReady:Promise<void>;let ready:()=>void;semanticReady=new Promise(resolve=>{ready=resolve;});
+const child=spawn(process.execPath,['--import','tsx','packages/intent-engine/server.ts'],{env:{...process.env,INTENT_API_KEY:key,INTENT_API_PORT:String(port),INTENT_SEMANTIC:semantic||semanticFailure?'1':'0',INTENT_EXPERIMENTAL:semantic?'1':'0'},stdio:['ignore','pipe','pipe']});
 try {
- await new Promise<void>((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('API startup timeout')),semantic?60000:10000);child.stdout.on('data',chunk=>{if(String(chunk).includes('Intent API:')){clearTimeout(timer);resolve();}});child.on('error',reject);child.on('exit',code=>{if(code)reject(new Error('API exited '+code));});child.stderr.on('data',chunk=>console.error(String(chunk)));});
+ await new Promise<void>((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('API startup timeout')),semantic?60000:10000);child.stdout.on('data',chunk=>{if(String(chunk).includes('Intent semantic: ready'))ready();if(String(chunk).includes('Intent API:')){clearTimeout(timer);resolve();}});child.on('error',reject);child.on('exit',code=>{if(code)reject(new Error('API exited '+code));});child.stderr.on('data',chunk=>{if(String(chunk).includes('unavailable; rules remain active'))unavailable();console.error(String(chunk));});});
  const request={message:'Coloque a idade como 23 anos',domain:'vel.resume',catalogVersion:'vel-resume-1',context:emptyResume()};
  const post=(body:unknown,auth=true)=>fetch(`http://127.0.0.1:${port}/v1/interpret`,{method:'POST',headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+key}:{})},body:JSON.stringify(body)});
  assert.equal((await post(request,false)).status,401);
@@ -16,9 +19,22 @@ try {
  assert.equal((await post({...request,context:{}})).status,400);
  assert.equal((await post({...request,message:'x'.repeat(65000)})).status,413);
  assert.equal((await fetch(`http://127.0.0.1:${port}/v1/interpret`)).status,404);
+ const v2={...request,catalogVersion:'vel-resume-2'};
+ const postV2=(body:unknown)=>fetch(`http://127.0.0.1:${port}/v2/interpret`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify(body)});
+ assert.equal((await postV2({...v2,message:'x'.repeat(4001)})).status,400);
+ assert.equal((await postV2({...v2,dialogue:{session:'test',revision:-1,touchedAt:Date.now()}})).status,400);
+ const pending=await(await postV2({...v2,message:'Adicione espanhol'})).json();assert.equal(pending.dialogue.pending.slot,'level');assert.equal(pending.segments[0].operations.length,0);
+ const answered=await(await postV2({...v2,message:'Intermediário',dialogue:pending.dialogue})).json();assert.equal(answered.segments[0].operations[0].level,'Intermediário');assert.equal(answered.groups[0].atomic,true);
+ const legacy=await(await post({...request,message:'Adicione espanhol intermediário'})).json();assert.equal(legacy.version,'vel-resume-1');assert.equal(legacy.segments[0].operations.length,0);assert.equal(legacy.dialogue,undefined);
+ const repeat=await(await postV2({...v2,message:'Intermediário'})).json();assert(repeat.segments.every((s:any)=>!s.operations.length),'API stores no sessions');
+ if(semanticFailure){
+  await Promise.race([semanticUnavailable,new Promise((_,reject)=>setTimeout(()=>reject(Error('Expected semantic preparation failure')),10000).unref())]);
+  const result=await(await postV2({...v2,message:'Tenho 24 anos'})).json();assert.deepEqual(result.segments[0].operations,[{op:'set',field:'age',value:'24'}]);assert.equal(result.segments[0].evidence,'rule');
+ }
  if(semantic){
+  await Promise.race([semanticReady,new Promise((_,reject)=>setTimeout(()=>reject(Error('Semantic startup timeout')),60000).unref())]);
   const result=await(await post({...request,message:'Atualize como a pessoa se chama para João da Silva'})).json();assert.equal(result.segments[0].evidence,'semantic');assert.deepEqual(result.segments[0].operations,[{op:'set',field:'name',value:'João da Silva'}]);
   for(const message of ['Não altere minha idade','Meu irmão tem 23 anos','Trabalhei 23 anos']){const result=await(await post({...request,message})).json();assert(result.segments.every((s:any)=>s.operations.length===0),message);}
  }
- console.log('PASS API local: authenticated interpretation, closed domain/catalog, payload limits;',semantic?'real CPU semantic edit and critical negatives; no provider calls':'rules only; no model/provider calls');
+ console.log('PASS API local: authenticated interpretation, closed domain/catalog, payload limits;',semantic?'real CPU semantic edit and critical negatives; no provider calls':semanticFailure?'semantic preparation failure preserves rules; no provider calls':'rules only; no model/provider calls');
 } finally {child.kill();}

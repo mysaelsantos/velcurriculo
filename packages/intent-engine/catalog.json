@@ -1,5 +1,5 @@
 {
-  "version": "vel-resume-1",
+  "version": "vel-resume-2",
   "domain": "vel.resume",
   "subfields": {
     "experiences.jobTitle":{"aliases":["cargo na experiência","função no emprego","posição no trabalho"],"limit":70},
@@ -28,7 +28,7 @@
     {"id":"name","aliases":["nome completo","nome","me chamo"],"examples":["Altere meu nome para Ana Silva","Me chamo João Santos"],"negatives":["Qual nome de arquivo usar?","Meu irmão se chama João"],"operations":["set"],"extractor":"text","validator":"required","limit":70,"card":"name"},
     {"id":"jobTitle","aliases":["cargo desejado","cargo","profissão","objetivo profissional","ocupação"],"examples":["Mude meu cargo para Auxiliar administrativo","Minha profissão é motorista"],"negatives":["Qual cargo combina comigo?","Meu pai é motorista"],"operations":["set"],"extractor":"text","validator":"text","limit":70,"card":"role"},
     {"id":"email","aliases":["e-mail","email","correio eletrônico"],"examples":["Atualize meu email para ana@example.com","Meu e-mail é joao@example.com"],"negatives":["Como enviar por email?","Não altere meu email"],"operations":["set"],"extractor":"email","validator":"email","limit":100,"card":"contact"},
-    {"id":"phone","aliases":["telefone","celular","número de telefone","fone"],"examples":["Meu telefone é 11987654321","Mude meu celular para 21987654321"],"negatives":["O telefone não funciona","Qual número devo usar?"],"operations":["set"],"extractor":"phone","validator":"phone","limit":20,"card":"contact"},
+    {"id":"phone","aliases":["telefone","celular","número de telefone","fone","número","número de contato"],"examples":["Meu telefone é 11987654321","Mude meu celular para 21987654321"],"negatives":["O telefone não funciona","Qual número devo usar?"],"operations":["set"],"extractor":"phone","validator":"phone","limit":20,"card":"contact"},
     {"id":"whatsappPhone","aliases":["whatsapp","zap","telefone do whatsapp"],"examples":["Troque meu WhatsApp para 11987654321","Meu zap é 21987654321"],"negatives":["Como compartilhar no WhatsApp?","Mostre o QR do WhatsApp"],"operations":["set"],"extractor":"phone","validator":"phone","limit":20,"card":"contact"},
     {"id":"address","aliases":["endereço","local de residência","onde moro","residência"],"examples":["Atualize meu endereço para Rua São José, 25","Meu endereço é Rua do Sol, 10"],"negatives":["A empresa fica nesse endereço","Onde fica a escola?"],"operations":["set"],"extractor":"text","validator":"text","limit":100,"card":"address"},
     {"id":"age","aliases":["idade","anos de idade","quantidade de anos"],"examples":["Coloque a idade como 23 anos","Tenho vinte e três anos","Atualize minha idade para 42"],"negatives":["Trabalhei 23 anos","Meu irmão tem 23 anos","23 é uma boa idade?","Não altere minha idade"],"operations":["set","clear"],"extractor":"age","validator":"age14to99","limit":2,"card":"age"},

@@ -19,7 +19,9 @@ import {
 import { moveItem } from './VelSortable';
 import type { EditTarget } from './velEditTarget';
 import { resumeForAssistant, type VelEdit } from '../../shared/velChatEdits';
-import { executeVelGroups } from '../../packages/intent-engine/src/execution';
+import { executeVelGroups,executionReply,validateResumeRestoration } from '../../packages/intent-engine/src/execution';
+import { ResumeJournal } from '../../packages/intent-engine/src/journal';
+import type { DialogueContext } from '../../packages/intent-engine/src/index';
 import {activeIntentTrial,beginIntentTrial,finishIntentTrial,markIntentResponseVisible,updateIntentTrial} from '../../services/velIntentTelemetry';
 import {isAiSessionBlockedError} from '../../services/velAiSession';
 import { cardFor, resolveDescriptionTarget, VEL_CATALOG_VERSION } from '../../packages/intent-engine/src/vel';
@@ -43,6 +45,7 @@ export type {Bin,Flow} from './velFlowTypes';
 type Toast = { typing?: boolean; text?: string; action?: ChatAction } | null;
 type ImportKind = 'ai' | 'ct';
 type QrEditor = { view: 'list' | 'pick' | 'form'; platformId: string | null; editId: string | null; text: string };
+type JournalFlow=ExecutionFlow&{selectedExpId?:string;selectedEduId?:string};
 const emptyQrEditor = (): QrEditor => ({ view: 'list', platformId: null, editId: null, text: '' });
 
 type Draft = {
@@ -121,7 +124,7 @@ const errorText = (error: unknown, fallback: string) => {
 };
 
 export function useVelFlow() {
-  const [resume, setResume] = useState<ResumeData>(emptyResume);
+  const [resume, setResumeState] = useState<ResumeData>(emptyResume);
   const [flow, setFlow] = useState<Flow>(initialFlow);
   const [typing, setTyping] = useState(false);
   const [toast, setToast] = useState<Toast>(null);
@@ -132,6 +135,8 @@ export function useVelFlow() {
   const incomingLink=useRef<AbortController|null>(null),incomingCode=useRef<string|null>(null);
   const [intro, setIntro] = useState<'show' | 'leaving' | null>('show');
   const [workspace,setWorkspace]=useState<WorkspaceEntry|null>(null);
+  const [developerAccess,setDeveloperAccess]=useState<WorkspaceEntry|null>(null);
+  const openDeveloper=useCallback(()=>{if(developerAccess)setWorkspace(developerAccess);},[developerAccess]);
   const workspaceAttempt=useRef(0);
   const [history, setHistory] = useState<SavedResume[]>(readSavedResumes);
 
@@ -182,6 +187,21 @@ export function useVelFlow() {
   const toastTimer = useRef<number | null>(null);
   const flowRef = useRef(flow);
   const resumeRef = useRef(resume);
+  const journal=useRef(new ResumeJournal<JournalFlow>(createId()));
+  const dialogue=useRef<DialogueContext<VelEdit>>({session:journal.current.session,revision:0,touchedAt:Date.now()});
+  const chatEpoch = useRef(0);
+  const visibleTrial=useRef<number|undefined>(undefined);
+  const handleTextRef=useRef<(message:string)=>Promise<boolean>>(async()=>false);
+  /** Every resume mutation goes through this gateway; React updates remain pure. */
+  const setResume=useCallback((next:ResumeData,origin='manual',touched:string[][]=[])=>{
+    const prior=resumeRef.current;
+    if(origin==='manual'){
+      dialogue.current.lastTargets=dialogue.current.lastTargets?.filter(target=>{const [parent,subfield]=target.split('.');if(subfield&&['courses','education','experiences'].includes(parent)){const id=dialogue.current.selected?.[parent],k=parent as 'courses';return !touched.some(path=>path[0]===parent&&path.includes(`@${id}`)&&path.includes(subfield))&&JSON.stringify(prior[k]?.find(x=>x.id===id))===JSON.stringify(next[k]?.find(x=>x.id===id));}const field=target as keyof ResumeData['personalInfo'];return !touched.some(path=>path.includes(target))&&(field in prior.personalInfo?prior.personalInfo[field]===next.personalInfo[field]:target==='summary'?prior.summary===next.summary:true);});
+      for(const [collection,id]of Object.entries(dialogue.current.selected||{})){const k=collection as 'courses';if(JSON.stringify(prior[k]?.find(x=>x.id===id))!==JSON.stringify(next[k]?.find(x=>x.id===id)))delete dialogue.current.selected![collection];}
+    }
+    if(origin!=='journal')journal.current.track(resumeRef.current,next,origin,touched);
+    resumeRef.current=next;setResumeState(next);
+  },[]);
   flowRef.current = flow;
   resumeRef.current = resume;
   const draftState=useRef({resume,flow,pix,resumeOffer,commercialOrigin});
@@ -201,7 +221,8 @@ export function useVelFlow() {
   },[persistDraft]);
 
   const later = useCallback((fn: () => void, ms: number) => {
-    const t = window.setTimeout(fn, ms);
+    const epoch=chatEpoch.current;
+    const t = window.setTimeout(()=>{if(epoch===chatEpoch.current)fn();}, ms);
     timers.current.push(t);
     return t;
   }, []);
@@ -228,7 +249,7 @@ export function useVelFlow() {
    * os cartões que cobrem a tela (intro, "continuar de onde parou").
    */
   const canEditFromPreview = flow.phase === 2 && !intro && !resumeOffer && flow.step !== 'pix' && !cropping && importState !== 'busy';
-  const first = (resume.personalInfo.name || '').split(' ')[0];
+  const first = dialogue.current.preferredName || (resume.personalInfo.name || '').split(' ')[0];
 
   /* ---------------- rascunho ---------------- */
 
@@ -322,18 +343,24 @@ export function useVelFlow() {
     setFlow(f => ({ ...f, msgs: [...f.msgs, { role: 'user', text }] }));
   }, []);
 
-  const asst = useCallback((raw: string, opts: { action?: ChatAction; extra?: ChatAction; step?: StepKey; delay?: number; suggestions?: string[] } = {}, after?: () => void) => {
+  const asst = useCallback((raw: string, opts: { action?: ChatAction; extra?: ChatAction; step?: StepKey; delay?: number; suggestions?: string[]; choices?:ChatAction[] } = {}, after?: () => void) => {
     const text = noDashes(raw);
+    const epoch=chatEpoch.current,request=workspaceAttempt.current,trial=activeIntentTrial(),born=Date.now();
+    const session=journal.current.session,stamped=(action?:ChatAction)=>action?{...action,session}:undefined;
+    const suggestions=normalizeVelSuggestions(opts.suggestions,resumeRef.current);
+    const action=stamped(opts.action),extra=stamped(opts.extra),choices=opts.choices?.map(a=>({...stamped(a)!,choiceRequest:request}));
     setTyping(true);
     if (flowRef.current.view === 'cv') setToast({ typing: true });
     later(() => {
+      if(epoch!==chatEpoch.current||request!==workspaceAttempt.current)return;
       setTyping(false);
       const inCv = flowRef.current.view === 'cv';
-      setFlow(f => ({ ...f, msgs: [...f.msgs, { role: 'asst', text, action: opts.action, extra: opts.extra, born: Date.now(), suggestions: normalizeVelSuggestions(opts.suggestions, resumeRef.current) }], ...(opts.step ? { step: opts.step } : {}) }));
-      setToast(inCv ? { text, action: opts.extra || opts.action } : null);
+      visibleTrial.current=trial;
+      setFlow(f => ({ ...f, msgs: [...f.msgs, { role: 'asst', text, action, extra, born, suggestions,choices }], ...(opts.step ? { step: opts.step } : {}) }));
+      setToast(inCv ? { text, action: extra || action } : null);
       setUnread(u => (inCv ? u + 1 : 0));
       if (toastTimer.current) clearTimeout(toastTimer.current);
-      toastTimer.current = later(() => setToast(null), 6000);
+      toastTimer.current = later(() => {if(epoch===chatEpoch.current&&session===journal.current.session&&request===workspaceAttempt.current)setToast(null);}, 6000);
       after?.();
     }, opts.delay || 900);
   }, [later]);
@@ -345,8 +372,8 @@ export function useVelFlow() {
 
   /* ---------------- edição do currículo ---------------- */
 
-  const patchResume = useCallback((fn: (r: ResumeData) => ResumeData) => {
-    const next = fn(resumeRef.current); resumeRef.current = next; setResume(next);
+  const patchResume = useCallback((fn: (r: ResumeData) => ResumeData,touched:string[][]=[]) => {
+    const next = fn(resumeRef.current);setResume(next,'manual',touched);
   }, []);
 
   /**
@@ -354,23 +381,30 @@ export function useVelFlow() {
    * diferente de ausente no hash de "mesma versão" (`versionId`), e um currículo já pago que
    * ganhasse `qrLinks: []` passaria a parecer não pago.
    */
-  const setQrLinks = useCallback((fn: (list: QrLink[]) => QrLink[]) => {
+  const setQrLinks = useCallback((fn: (list: QrLink[]) => QrLink[],touched:string[][]=[]) => {
     patchResume(r => {
       const next = fn(r.qrLinks ?? []);
       if (next.length) return { ...r, qrLinks: next };
       const { qrLinks: _removed, ...rest } = r;
       return rest;
-    });
+    },touched);
   }, [patchResume]);
 
   const setPersonal = useCallback((field: keyof ResumeData['personalInfo'], value: string) => {
+    let qrSuppressed=false;
     patchResume(r => {
       const personalInfo = { ...r.personalInfo, [field]: value };
       const whatsapp = buildWhatsappQrUrl(personalInfo.whatsappPhone || personalInfo.phone);
       const previousWhatsapp = buildWhatsappQrUrl(r.personalInfo.whatsappPhone || r.personalInfo.phone);
       const activateQr = (field === 'phone' || field === 'whatsappPhone') && !!whatsapp && whatsapp !== previousWhatsapp;
-      return { ...r, personalInfo, ...(activateQr ? { style: { ...r.style, showQRCode: true } } : {}) };
-    });
+      const next={ ...r, personalInfo, ...(activateQr ? { style: { ...r.style, showQRCode: true } } : {}) };
+      const count=(data:ResumeData)=>getResumeQrEntries({...data,qrLinks:[]}).length+(data.qrLinks?.length||0);
+      if(['phone','whatsappPhone','linkedin'].includes(field)&&count(next)>MAX_QR_TOTAL&&count(next)>count(r)){
+        qrSuppressed=true;next.style={...next.style,...(field==='linkedin'?{showLinkedinQr:false}:{showQRCode:false})};
+      }
+      return next;
+    },[['personalInfo',field]]);
+    if(qrSuppressed)setToast({text:'Atualizei o contato. Para mostrar seu QR, remova ou desative outro no card de redes; o limite é de quatro.'});
   }, [patchResume]);
 
   /*
@@ -379,12 +413,13 @@ export function useVelFlow() {
    */
   const patchExperience = useCallback((patch: Partial<Experience>) => {
     const idx = flowRef.current.expIdx || 0;
+    const id=resumeRef.current.experiences[idx]?.id;
     patchResume(r => {
       const list = [...r.experiences];
       while (list.length <= idx) list.push(emptyExperience());
       list[idx] = { ...list[idx], ...patch };
       return { ...r, experiences: list };
-    });
+    },id?Object.keys(patch).map(k=>['experiences',`@${id}`,k]):[]);
   }, [patchResume]);
 
   const setPeriod = useCallback((period: Period) => {
@@ -394,6 +429,7 @@ export function useVelFlow() {
 
   const selectExperience = useCallback((idx: number) => {
     const exp = resumeRef.current.experiences[idx];
+    if(exp)dialogue.current={...dialogue.current,touchedAt:Date.now(),selected:{...dialogue.current.selected,experiences:exp.id}};
     setFlow(f => ({ ...f, expIdx: idx, period: periodFromExperience(exp) }));
   }, []);
 
@@ -411,7 +447,7 @@ export function useVelFlow() {
    * parar na experiência errada (sobrescrevendo dados).
    */
   const updateExperience = useCallback((id: string, patch: Partial<Experience>) => {
-    patchResume(r => ({ ...r, experiences: r.experiences.map(e => (e.id === id ? { ...e, ...patch } : e)) }));
+    patchResume(r => ({ ...r, experiences: r.experiences.map(e => (e.id === id ? { ...e, ...patch } : e)) }),Object.keys(patch).map(k=>['experiences',`@${id}`,k]));
   }, [patchResume]);
 
   /** Índice selecionado depois de tirar `removed` da lista: segue o mesmo item quando ele fica. */
@@ -422,8 +458,8 @@ export function useVelFlow() {
   };
 
   const removeExperience = useCallback((idx: number) => {
-    patchResume(r => ({ ...r, experiences: r.experiences.filter((_, i) => i !== idx) }));
     const rest = resumeRef.current.experiences.filter((_, i) => i !== idx);
+    patchResume(r => ({ ...r, experiences: r.experiences.filter((_, i) => i !== idx) }));
     const next = indexAfterRemoval(flowRef.current.expIdx || 0, idx, rest.length);
     setFlow(f => ({ ...f, expIdx: next, period: periodFromExperience(rest[next]) }));
   }, [patchResume]);
@@ -448,17 +484,18 @@ export function useVelFlow() {
 
   const patchEducation = useCallback((patch: Partial<Education>) => {
     const idx = flowRef.current.eduIdx || 0;
+    const id=resumeRef.current.education[idx]?.id;
     patchResume(r => {
       const list = [...r.education];
       while (list.length <= idx) list.push({ id: createId(), degree: '', institution: '', startDate: '', endDate: '' });
       list[idx] = { ...list[idx], ...patch };
       return { ...r, education: list };
-    });
+    },id?Object.keys(patch).map(k=>['education',`@${id}`,k]):[]);
   }, [patchResume]);
 
   const setEducation = useCallback((degree: string) => patchEducation({ degree }), [patchEducation]);
 
-  const selectEducation = useCallback((idx: number) => setFlow(f => ({ ...f, eduIdx: idx })), []);
+  const selectEducation = useCallback((idx: number) => {const item=resumeRef.current.education[idx];if(item)dialogue.current={...dialogue.current,touchedAt:Date.now(),selected:{...dialogue.current.selected,education:item.id}};setFlow(f => ({ ...f, eduIdx: idx }));}, []);
 
   const addEducation = useCallback(() => {
     const idx = resumeRef.current.education.length;
@@ -468,7 +505,7 @@ export function useVelFlow() {
 
   const removeEducation = useCallback((idx: number) => {
     patchResume(r => ({ ...r, education: r.education.filter((_, i) => i !== idx) }));
-    const left = resumeRef.current.education.length - 1;
+    const left = resumeRef.current.education.length;
     setFlow(f => ({ ...f, eduIdx: indexAfterRemoval(f.eduIdx || 0, idx, left) }));
   }, [patchResume]);
 
@@ -498,7 +535,7 @@ export function useVelFlow() {
       if (editId) return list.map(link => link.id === editId ? { ...link, url } : link);
       if (getResumeQrEntries({ ...resumeRef.current, qrLinks: list }).length >= MAX_QR_TOTAL) return list;
       return [...list, { id, platform: platformId!, url }];
-    });
+    },editId?[['qrLinks',`@${editId}`,'url']]:[]);
     setQrEditor(emptyQrEditor());
   };
 
@@ -509,6 +546,8 @@ export function useVelFlow() {
   const openCard = useCallback((target: EditTarget) => {
     const f = flowRef.current;
     const r = resumeRef.current;
+    const collection=target.step==='exp'||target.step==='period'?'experiences':target.step==='edu'?'education':target.step==='courses'?'courses':target.step==='langs'?'languages':undefined;
+    if(collection&&target.itemId)dialogue.current={...dialogue.current,touchedAt:Date.now(),selected:{...dialogue.current.selected,[collection]:target.itemId}};
     const isExp = target.step === 'exp' || target.step === 'period';
     const expAt = target.itemId && isExp ? r.experiences.findIndex(e => e.id === target.itemId) : -1;
     const eduAt = target.itemId && target.step === 'edu' ? r.education.findIndex(e => e.id === target.itemId) : -1;
@@ -558,7 +597,7 @@ export function useVelFlow() {
     if (f.phase === 1 && k === 'name') {
       if (!fromChat) user(r.personalInfo.name.trim());
       setFlow(x => ({ ...x, done }));
-      asst(`Prazer, ${firstName}! Qual cargo você está buscando?`, { step: 'role' });
+      asst(`Prazer, ${dialogue.current.preferredName||firstName}! Qual cargo você está buscando?`, { step: 'role' });
       return;
     }
     if (f.phase === 1 && k === 'role') {
@@ -606,31 +645,32 @@ export function useVelFlow() {
 
   const runAction = useCallback((a?: ChatAction) => {
     if (!a) return;
+    if(a.session&&a.session!==journal.current.session){asst('Esse botão pertence a outro currículo. Envie o pedido novamente.',{delay:100});return;}
+    if(a.message){if(a.choiceRequest!==undefined&&a.choiceRequest!==workspaceAttempt.current){asst('Essa escolha pertence a um pedido anterior. Envie novamente.',{delay:100});return;}if(a.pendingId&&(a.pendingId!==dialogue.current.pending?.requestId||Date.now()-dialogue.current.touchedAt>300000)){asst('Essa escolha expirou. Envie o pedido novamente.',{delay:100});return;}void handleTextRef.current(a.message);return;}
     if (a.undo) {
-      const prev = aiUndo.current;
-      if (!prev) { asst('Não há alteração da IA para desfazer.', { delay: 100 }); return; }
-      if (a.undoId && a.undoId !== prev.id) { asst('Esse botão pertence a uma alteração anterior. Use o Desfazer da última alteração.', { delay: 100 }); return; }
       const current = resumeRef.current;
-      const restored = undoExecutionResume(current,prev.before,prev.after);
+      const restored = journal.current.undo(current,a.undoId,a.undoTarget),prev=restored.entry;
+      updateIntentTrial(activeIntentTrial(),{undoConflicts:restored.conflicts});
       if (!restored.changed.length) {
-        aiUndo.current = null;
-        asst('Você fez outras edições depois dessa alteração. Abra o card para ajustar sem perder o que preencheu.', { delay: 100 });
+        asst(restored.conflicts.join(' ')||'Não há alteração para desfazer.', { delay: 100 });
         return;
       }
-      aiUndo.current = null;
-      resumeRef.current = restored.resume;
-      setResume(restored.resume);
+      setResume(restored.resume,'journal');
       setFlow(f => {
         const reconciled = executionFlow(f,current,restored.resume,restored.changed);
-        const state = restoreExecutionFlow(reconciled,prev.flowBefore,restored.changed);
+        const state = restoreExecutionFlow(reconciled,prev!.flowBefore,restored.changed);
         // A manual selection made after the request also survives undo.
-        if (f.expIdx!==prev.flowAfter.expIdx || JSON.stringify(f.period)!==JSON.stringify(prev.flowAfter.period)) {
+        if (f.expIdx!==prev!.flowAfter.expIdx || JSON.stringify(f.period)!==JSON.stringify(prev!.flowAfter.period)) {
           state.expIdx=reconciled.expIdx;state.period=reconciled.period;state.bin=reconciled.bin;
         }
-        if (f.eduIdx!==prev.flowAfter.eduIdx) state.eduIdx=reconciled.eduIdx;
+        if (f.eduIdx!==prev!.flowAfter.eduIdx) state.eduIdx=reconciled.eduIdx;
+        else if(prev!.flowBefore.selectedEduId){const idx=restored.resume.education.findIndex(x=>x.id===prev!.flowBefore.selectedEduId);state.eduIdx=idx>=0?idx:reconciled.eduIdx;}
+        if(f.expIdx===prev!.flowAfter.expIdx&&prev!.flowBefore.selectedExpId){const idx=restored.resume.experiences.findIndex(x=>x.id===prev!.flowBefore.selectedExpId);state.expIdx=idx>=0?idx:reconciled.expIdx;}
+        state.expIdx=Math.max(0,Math.min(state.expIdx,restored.resume.experiences.length-1));state.eduIdx=Math.max(0,Math.min(state.eduIdx,restored.resume.education.length-1));
+        if(restored.changed.includes('experiência')){state.bin=restored.resume.experiences.length?'yes':prev!.flowBefore.bin;state.period=periodFromExperience(restored.resume.experiences[state.expIdx]);}
         return {...f,...state};
       });
-      asst('Pronto, desfiz a alteração.', { delay: 100 });
+      asst(['Pronto, desfiz a alteração.',...restored.conflicts].join(' '), { delay: 100 });
       return;
     }
     if (a.add === 'exp' && resumeRef.current.experiences.length < MAX_PROFESSIONAL_EXPERIENCES) {
@@ -690,17 +730,28 @@ export function useVelFlow() {
   const runImport = useCallback(async (kind: ImportKind) => {
     const file = importFile[kind];
     if (!file || importState) return;
+    const epoch=chatEpoch.current,session=journal.current.session,revision=journal.current.revision;
+    const current=()=>epoch===chatEpoch.current&&session===journal.current.session;
     setImportState('busy');
     try {
       const { analyzeResumePDF } = await import('../../services/aiResumeService');
       const result = await analyzeResumePDF(file);
+      if(!current())return;
+      if(revision!==journal.current.revision){setImportState(null);setImportErr({kind,message:'Você editou o currículo durante a importação. Confira o arquivo e importe novamente.'});return;}
       const merged: ResumeData = {
         ...resumeRef.current,
         ...result.resume,
         personalInfo: { ...resumeRef.current.personalInfo, ...(result.resume.personalInfo || {}) },
         style: resumeRef.current.style,
       };
-      setResume(merged);
+      const importError=validateResumeRestoration(merged);
+      if(importError)throw new Error(`Não apliquei a importação: ${importError}`);
+      setResume(merged,'import',[
+        ...Object.keys(merged.personalInfo).map(key=>['personalInfo',key]),['summary'],
+        ...Object.keys(merged.style).map(key=>['style',key]),
+        ...(['experiences','education','courses','languages','qrLinks'] as const).flatMap(key=>(merged[key]||[]).flatMap(item=>Object.keys(item).map(field=>[key,`@${item.id}`,field]))),
+      ]);
+      delete dialogue.current.pending;delete dialogue.current.queued;delete dialogue.current.lastTargets;delete dialogue.current.selected;
       const bin: Bin = merged.experiences.length ? 'yes' : null;
       const covered = stepsCoveredBy(merged);
       setFlow(f => ({ ...f, bin, done: covered, period: periodFromExperience(merged.experiences[0]), returnStep: undefined }));
@@ -720,11 +771,13 @@ export function useVelFlow() {
       asst(text, { action: { label: 'Ver currículo', view: 'cv' }, delay: 700 }, () => {
         toPhase2(covered, bin);
         later(() => {
+          if(!current())return;
           setImportState(null);
           setImportFile({ ai: null, ct: null });
         }, 900);
       });
     } catch (error) {
+      if(!current())return;
       setImportState(null);
       setImportErr({ kind, message: errorText(error, 'Falha ao ler o arquivo. Tente outro formato ou comece do zero.') });
     }
@@ -732,18 +785,24 @@ export function useVelFlow() {
 
   /* ---------------- texto livre na conversa ---------------- */
 
-  /** Currículo antes da última edição feita pela IA — o "Desfazer" da resposta volta para ele. */
-  const aiUndo = useRef<{ before: ResumeData; after: ResumeData; id: string; flowBefore: ExecutionFlow; flowAfter: ExecutionFlow; changed: string[] } | null>(null);
-  const chatEpoch = useRef(0);
+  /** Latest assistant request in the delta journal; no duplicate resume snapshot. */
+  const aiUndo = useRef<{id:string}|null>(null);
   useEffect(() => () => { chatEpoch.current++; disposeIntentEngine(); }, []);
   const executeEdits = useCallback((groups: VelEdit[][], extendUndo = false) => {
     const before = resumeRef.current, flowBefore = captureExecutionFlow(flowRef.current);
     const result = executeVelGroups(before, groups);
+    const targets=[...new Set(result.receipts.flatMap(receipt=>receipt.operations.flatMap(op=>{
+      if(op.op==='set')return [op.field];
+      if(op.op==='course_update'||op.op==='experience_update'||op.op==='education_update'){const parent=op.op==='course_update'?'courses':op.op==='experience_update'?'experiences':'education';return Object.keys(op.changes).map(field=>`${parent}.${field}`);}
+      return [];
+    })))];
+    if(targets.length)dialogue.current.lastTargets=[...new Set([...(extendUndo?dialogue.current.lastTargets||[]:[]),...targets])];
     if (result.changed.length) {
-      const previous = extendUndo && aiUndo.current && JSON.stringify(aiUndo.current.after) === JSON.stringify(before) ? aiUndo.current : null;
+      const previous = extendUndo ? aiUndo.current : null;
       const patch = executionFlow(flowBefore, before, result.resume, result.changed);
-      aiUndo.current = { before: previous?.before || before, after: result.resume, id: previous?.id || createId(), flowBefore: previous?.flowBefore || flowBefore, flowAfter:patch, changed: [...new Set([...(previous?.changed || []), ...result.changed])] };
-      resumeRef.current = result.resume; setResume(result.resume);
+      const id=previous?.id||createId();journal.current.record(id,result.receipts,{...flowBefore,selectedExpId:before.experiences[flowBefore.expIdx]?.id,selectedEduId:before.education[flowBefore.eduIdx]?.id},{...patch,selectedExpId:result.resume.experiences[patch.expIdx]?.id,selectedEduId:result.resume.education[patch.eduIdx]?.id},!!previous);aiUndo.current={id};
+      setResume(result.resume,'journal');
+      for(const receipt of result.receipts)for(const op of receipt.operations){const collection=op.op==='experience_add'||op.op==='experience_update'?'experiences':op.op==='education_add'||op.op==='education_update'?'education':op.op==='course_add'||op.op==='course_update'?'courses':op.op==='language'&&!op.remove?'languages':undefined;if(collection){const id='id' in op?op.id:receipt.createdIds.find(id=>result.resume[collection].some(item=>item.id===id));if(id)dialogue.current.selected={...dialogue.current.selected,[collection]:id};}}
       flowRef.current = { ...flowRef.current, ...patch };
       setFlow(x => ({ ...x, ...patch }));
     }
@@ -751,22 +810,23 @@ export function useVelFlow() {
   }, []);
 
   /**
-   * Manda a mensagem ao DeepSeek. Ele responde, pode editar o currículo (lista fechada de
-   * operações, ver shared/velChatEdits.ts) e sugere próximos pedidos. Se a chamada falhar,
+   * Manda conversa ou geração ao DeepSeek. Somente geração pode alterar o campo autorizado
+   * pelo pedido. Se a chamada falhar,
    * oferece um card sem fingir sucesso nem inferir alterações a partir de palavras soltas.
    */
   const askAssistant = useCallback(async (message: string, history: Array<{ role: 'user' | 'assistant'; text: string }>, fallback: () => void | Promise<void>, generation?: { target: 'summary' | 'description'; id?: string }, extendUndo = false) => {
     const epoch = chatEpoch.current;
     const attempt = workspaceAttempt.current;
     const requestedResume = resumeRef.current;
+    const requestedRevision=journal.current.revision;
     setTyping(true);
     if (flowRef.current.view === 'cv') setToast({ typing: true });
     try {
       const measuredTrial=activeIntentTrial();
-      const result = await askVel(message, history, resumeForAssistant(resumeRef.current), flowRef.current.step, generation);
+      const result = await askVel(message, history, resumeForAssistant(resumeRef.current), flowRef.current.step, generation,{preferredName:dialogue.current.preferredName});
       if (epoch !== chatEpoch.current || attempt !== workspaceAttempt.current) return;
       setTyping(false);
-      if (JSON.stringify(requestedResume) !== JSON.stringify(resumeRef.current)) {
+      if (requestedRevision!==journal.current.revision) {
         updateIntentTrial(measuredTrial,{cancelled:true});
         asst('Você editou o currículo enquanto eu respondia. Não apliquei o pedido para preservar suas alterações. Pode enviar novamente.', { delay: 120 });
         return;
@@ -788,8 +848,9 @@ export function useVelFlow() {
         : undefined;
       // "card" abre na hora e deixa o botão para reabrir; "button" só mostra o botão.
       const reply = velReplyAfterExecution(result.reply, message, edits, changed, o);
+      const responseRevision=journal.current.revision;
       asst(reply, { action: action || openAction, extra: action ? openAction : undefined, suggestions: result.suggestions, delay: 120 },
-        o?.mode === 'card' && openAction ? () => runAction(openAction) : undefined);
+        o?.mode === 'card' && openAction ? () => {if(responseRevision===journal.current.revision)runAction(openAction);} : undefined);
     } catch (error) {
       if (epoch !== chatEpoch.current || attempt !== workspaceAttempt.current) return;
       setTyping(false);
@@ -811,7 +872,7 @@ export function useVelFlow() {
       try{
         const access=await tryWorkspaceEntry(t);
         if(workspaceRequest!==workspaceAttempt.current)return;
-        if(access){setWorkspace(access);return;}
+        if(access){setDeveloperAccess(access);setWorkspace(access);return;}
         asst('Acesso indisponível. Confira o código e tente novamente.');return;
       }catch{
         if(workspaceRequest===workspaceAttempt.current){
@@ -840,37 +901,31 @@ export function useVelFlow() {
     }
     if (intent?.kind === 'view') { runAction({ label: t, view: intent.view }); return; }
     if (intent?.kind === 'undo') { runAction({ label: 'Desfazer', undo: true }); return; }
-    if (intent?.kind === 'edits') {
-      user(t);
-      const applied = executeEdits([intent.edits]);
-      if (applied.changed.length) {
-        doFlash('head');
-        if (f.phase === 1 && ((f.step === 'name' && applied.changed.includes('nome')) || (f.step === 'role' && applied.changed.includes('cargo')))) {
-          commit(f.step, true); return;
-        }
-      }
-      asst(applied.rejected.length ? applied.rejected.map(x => x.reason).join(' ') : applied.changed.length ? velReplyAfterExecution('', t, intent.edits, applied.changed, null) : 'O currículo já está assim.', {
-        action: applied.changed.length ? { label: 'Desfazer', undo: true, undoId: aiUndo.current!.id } : undefined, delay: 120,
-      });
-      return;
-    }
     // Conversa até aqui (sem a mensagem nova), para a IA ter contexto.
     const history = f.msgs.slice(-12).map(m => ({ role: m.role === 'user' ? 'user' as const : 'assistant' as const, text: m.text }));
     user(t);
 
     const epoch = chatEpoch.current;
     const measuredTrial=activeIntentTrial();
-    const local = await interpretLocally({ message:t,domain:'vel.resume',context:r,catalogVersion:VEL_CATALOG_VERSION });
-    if (workspaceRequest !== workspaceAttempt.current || epoch !== chatEpoch.current || JSON.stringify(r) !== JSON.stringify(resumeRef.current)) {updateIntentTrial(measuredTrial,{cancelled:true});return;}
+    const revision=journal.current.revision;
+    const local = await interpretLocally({ message:t,domain:'vel.resume',context:r,catalogVersion:VEL_CATALOG_VERSION,requestedAt:Date.now(),dialogue:{...dialogue.current,revision,...(f.step==='exp'&&f.open&&r.experiences[f.expIdx]?{selected:{...dialogue.current.selected,experiences:r.experiences[f.expIdx].id}}:{})},intake:f.phase===1&&f.step==='name'?'name':f.phase===1&&f.step==='role'?'jobTitle':f.step==='exp'&&f.open?'experiences':undefined });
+    if (workspaceRequest !== workspaceAttempt.current || epoch !== chatEpoch.current || revision!==journal.current.revision) {updateIntentTrial(measuredTrial,{cancelled:true,outcome:'cancelled'});return;}
+    if(local.dialogue)dialogue.current=local.dialogue;
+    if(local.control==='undo'){runAction({label:'Desfazer',undo:true,undoTarget:local.controlTarget});return;}
+    if(dialogue.current.pending&&!dialogue.current.pending.requestId)dialogue.current.pending.requestId=createId();
+    if(intent?.kind==='edits'&&local.segments.every(s=>s.kind==='conversation'))local.segments=[{text:t,kind:'edit',target:'style',operations:intent.edits,evidence:'rule'}];
     const actionable = local.segments.filter(s => s.kind !== 'conversation');
     if (actionable.length) {
       const applied = executeEdits(local.segments.filter(s => s.kind === 'edit').map(s => s.operations));
       const remaining = local.segments.filter(s => s.kind === 'generate' || s.kind === 'conversation');
       const pendingLocal = local.segments.filter(s => s.kind === 'clarify' || s.kind === 'open');
+      updateIntentTrial(measuredTrial,{outcome:pendingLocal.length?'pending':applied.changed.length?'changed':'unchanged',clarifications:pendingLocal.map(s=>s.target||'unknown'),catalogVersion:local.version});
+      if(f.phase===1&&!pendingLocal.length&&!applied.rejected.length&&!remaining.length&&local.segments.some(s=>s.kind==='edit'&&s.operations.some(e=>e.op==='set'&&e.field===(f.step==='name'?'name':f.step==='role'?'jobTitle':undefined)))){commit(f.step as 'name'|'role',true);return;}
       const card = cardFor(pendingLocal[0]?.target);
-      const reply = [applied.changed.length ? velReplyAfterExecution('',t,local.segments.filter(s=>s.kind==='edit').flatMap(s=>s.operations),applied.changed,null) : '', ...applied.rejected.map(x=>x.reason), ...pendingLocal.map(s=>s.reason || 'Complete os dados no card correspondente.')].filter(Boolean).join(' ');
-      if (reply || !remaining.length) asst(reply || 'Nenhuma alteração foi feita.', { action: applied.changed.length ? {label:'Desfazer',undo:true,undoId:aiUndo.current!.id} : card ? {label:STEP_LABEL[card as FormStep] || 'Editar',step:card,edit:true} : undefined, extra:applied.changed.length && card ? {label:STEP_LABEL[card as FormStep] || 'Editar',step:card,edit:true} : undefined, delay:120 });
-      if (pendingLocal.length && card) runAction({label:'Editar',step:card,edit:f.phase===2});
+      const reply = [executionReply(applied),...pendingLocal.map(s=>s.reason || 'Complete os dados no card correspondente.')].filter(Boolean).join(' ');
+      const choices=pendingLocal.flatMap(s=>(s.choices||[]).map(choice=>({label:choice.label,message:choice.message,...(s.pending?{pendingId:dialogue.current.pending?.requestId}:{})})));
+      if (reply || !remaining.length) asst(reply || (local.control==='cancel'?'Pedido pendente cancelado.':applied.receipts.length?'O currículo já está assim.':'Nenhuma alteração foi feita.'), { action: applied.changed.length ? {label:'Desfazer',undo:true,undoId:aiUndo.current!.id} : card ? {label:STEP_LABEL[card as FormStep] || 'Editar',step:card,edit:true} : undefined, extra:applied.changed.length && card ? {label:STEP_LABEL[card as FormStep] || 'Editar',step:card,edit:true} : undefined, choices,delay:120 });
+      if (pendingLocal.length && card&&!choices.length) runAction({label:'Editar',step:card,edit:f.phase===2});
       let groupStarted = applied.changed.length > 0;
       for (const s of remaining) {
         const id = s.target === 'experiences' ? resolveDescriptionTarget(s.text,resumeRef.current,flowRef.current.expIdx) : undefined;
@@ -896,22 +951,6 @@ export function useVelFlow() {
         return;
       }
       // Só grava se a resposta tem cara de nome: "Tudo bem?" vai para a IA, não para o currículo.
-      const answeredName = f.step === 'name' ? nameFromAnswer(t) : null;
-      if (answeredName) {
-        const name = fmtName(answeredName);
-        resumeRef.current = { ...r, personalInfo: { ...r.personalInfo, name } };
-        setPersonal('name', name);
-        commit('name', true);
-        return;
-      }
-      // O próprio nome repetido não é cargo.
-      if (f.step === 'role' && looksLikeRole(t) && fmtName(t) !== r.personalInfo.name) {
-        const role = t.charAt(0).toUpperCase() + t.slice(1);
-        resumeRef.current = { ...r, personalInfo: { ...r.personalInfo, jobTitle: role } };
-        setPersonal('jobTitle', role);
-        commit('role', true);
-        return;
-      }
       // Não reconheceu nome/cargo: pode ser uma dúvida — a IA responde e puxa de volta à pergunta.
       await askAssistant(t, history, () => asst(f.step === 'name' ? 'Pode me responder aqui mesmo. Qual é o seu nome completo, com sobrenome?' : 'Pode me responder aqui mesmo. Qual cargo você busca?'));
       return;
@@ -940,7 +979,8 @@ export function useVelFlow() {
       return true;
     } finally {textInFlight.current=false;setProcessingText(false);}
   },[handleTextImpl,typing]);
-  useEffect(()=>{if(flow.msgs.at(-1)?.role==='asst')markIntentResponseVisible();},[flow.msgs]);
+  handleTextRef.current=handleText;
+  useEffect(()=>{if(flow.msgs.at(-1)?.role!=='asst')return;const trial=visibleTrial.current;let painted:number|undefined;const frame=requestAnimationFrame(()=>{painted=requestAnimationFrame(()=>markIntentResponseVisible(trial));});return()=>{cancelAnimationFrame(frame);if(painted!==undefined)cancelAnimationFrame(painted);};},[flow.msgs]);
 
   /* ---------------- cupom e Pix ---------------- */
 
@@ -1100,6 +1140,7 @@ export function useVelFlow() {
     setCommercialOrigin(null);
     workspaceAttempt.current++;setWorkspace(null);
     chatEpoch.current++;
+    journal.current.reset(createId());dialogue.current={session:journal.current.session,revision:journal.current.revision,touchedAt:Date.now()};
     aiUndo.current = null;
     timers.current.forEach(clearTimeout);
     timers.current = [];
@@ -1118,6 +1159,7 @@ export function useVelFlow() {
     if (!d) return;
     setCommercialOrigin(d.commercial||null);
     chatEpoch.current++;
+    journal.current.reset(createId());dialogue.current={session:journal.current.session,revision:journal.current.revision,touchedAt:Date.now()};
     aiUndo.current = null;
     setTyping(false);
     setToast(null);
@@ -1158,6 +1200,7 @@ export function useVelFlow() {
     incomingLink.current?.abort();incomingLink.current=null;incomingCode.current=null;setResumeOffer(null);
     setCommercialOrigin(null);
     chatEpoch.current++;
+    journal.current.reset(createId());dialogue.current={session:journal.current.session,revision:journal.current.revision,touchedAt:Date.now()};
     aiUndo.current = null;
     setTyping(false);
     setToast(null);
@@ -1183,7 +1226,7 @@ export function useVelFlow() {
   }, [later, patchResume]);
 
   return {
-    resume, flow, setFlow, order, pending, typing, processingText, voiceContext: chatEpoch.current, toast, setToast, unread, setUnread, flash, intro, resumeOffer, history,workspace,setWorkspace,
+    resume, flow, setFlow, order, pending, typing, processingText, voiceContext: chatEpoch.current, toast, setToast, unread, setUnread, flash, intro, resumeOffer, history,workspace,setWorkspace,developerAccess,openDeveloper,
     picker, setPicker, cropping, setCropping, periodTab, setPeriodTab, qrEditor, setQrEditor, finishQrLink,
     importFile, importErr, importState, chooseImportFile, runImport, setImportErr,
     agree, setAgree, terms, setTerms, nudge, coupon, setCoupon, appliedCoupon, couponMsg, couponBusy, applyCoupon,

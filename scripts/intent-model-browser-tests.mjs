@@ -7,8 +7,10 @@ const origin=process.env.INTENT_TEST_ORIGIN || 'http://127.0.0.1:3006';
 const reference=JSON.parse(fs.readFileSync('artifacts/intent-engine/parity.json','utf8'));
 const fixture=JSON.parse(fs.readFileSync('packages/intent-engine/lab/evaluation.json','utf8'));
 const queryFile=fs.existsSync('artifacts/intent-engine/queries-v2.json')?JSON.parse(fs.readFileSync('artifacts/intent-engine/queries-v2.json','utf8')):null;
-const bank=JSON.parse(fs.readFileSync(`public/models/vel-intent/${reference.model}/bank.json`,'utf8'));
-if((bank.queryVersion??1)>=2)fixture.test=fixture.test.map((record,index)=>({...record,...queryFile.cases[fixture.calibration.length+index]}));
+const manifest=JSON.parse(fs.readFileSync('public/models/vel-intent/manifest.json','utf8')),v2=process.env.INTENT_CATALOG_V2==='1';
+const bank=JSON.parse(fs.readFileSync(`public/models/vel-intent/${v2?manifest.catalogs['vel-resume-2'].path:reference.model+'/bank.json'}`,'utf8'));
+if(v2){const records=[...fixture.calibration,...fixture.test];const queries=JSON.parse(execFileSync(process.execPath,['--import','tsx','packages/intent-engine/lab/prepare_queries.ts'],{input:JSON.stringify(records),encoding:'utf8'}));fixture.test=fixture.test.map((record,index)=>({...record,query:queries[fixture.calibration.length+index].text,blocked:queries[fixture.calibration.length+index].blocked}));}
+else if((bank.queryVersion??1)>=2)fixture.test=fixture.test.map((record,index)=>({...record,...queryFile.cases[fixture.calibration.length+index]}));
 const workerAsset=fs.readdirSync('dist/assets').find(name=>/^velIntent\.worker-.*\.js$/.test(name));assert(workerAsset,'Run npm run build before testing the worker');
 const browser=await chromium.launch({channel:'chrome',headless:true});
 const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -58,9 +60,10 @@ try {
   try{let rejected=false;try{await request(1);}catch{rejected=true;}const result=await request(2);return rejected&&result.vectors[0].length===384;}finally{worker.terminate();}
  },{model:reference.model,workerAsset});await recoveryContext.close();
  const report={...result,baselineMemory,totalMemoryMeasured:!!(baselineMemory&&result.loadedMemory&&result.warmMemory),interruptedDownloadRecovered,realMemoryPressureTested:false,model:reference.model,tokenizerParityPassed:true,runtimeErrors:errors,maxDifference,minCosine:Math.min(...similarities),similarities,p95,vectorTolerance:0.002,physicalAndroidValidated:false,browser:'headless Chrome desktop',vectorCount:reference.cases.length,semanticEvaluation:{cases:fixture.test.length,accepted,correct,precision:accepted?correct/accepted:0,coverage:correct/fixture.test.filter(c=>c.target).length,criticalErrors}};delete report.vectors;delete report.cachedVector;
- fs.writeFileSync('artifacts/intent-engine/browser-model-report.json',JSON.stringify(report,null,2));
+ fs.writeFileSync(`artifacts/intent-engine/browser-model-report${v2?'-v4':''}.json`,JSON.stringify(report,null,2));
  console.log('Model report',JSON.stringify({maxDifference,minCosine:report.minCosine,p95,semanticEvaluation:report.semanticEvaluation}));
  assert(maxDifference<=0.002,`Q8 browser parity differs by ${maxDifference}`);assert(result.overLimitRejected);assert(interruptedDownloadRecovered,'Interrupted download must recover without disabling the model');assert.equal(errors.length,0,errors.join('\n'));
  console.log('PASS model browser: Q8 parity, long-input rejection, worker reload/cache;',JSON.stringify({maxDifference,p95,coldMs:result.coldMs,cachedLoadMs:result.cachedLoadMs}));
+ assert.equal(criticalErrors,0);assert(correct/accepted>=.99);
  assert(p95<=500,'Desktop latency exceeds 500ms');
 } finally {await browser.close();}

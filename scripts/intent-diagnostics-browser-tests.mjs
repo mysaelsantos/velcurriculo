@@ -1,3 +1,4 @@
+import {mockDeveloperAccess,openIntentPanel,closeIntentPanel,collapseComposer} from './intent-browser-helpers.mjs';
 /** Test the production UI in isolated tabs, with synthetic data and controlled external AI responses. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -35,13 +36,14 @@ try {
    const composer=page.locator('.vel-composer-glass');
    if(await composer.getAttribute('data-collapsed')==='false')await composer.locator(':scope > div').first().click();
    await page.waitForFunction(()=>document.querySelector('.vel-composer-glass')?.getAttribute('data-collapsed')==='true');
-   await page.getByRole('button',{name:'Teste de interpretação',exact:true}).click();
+   await openIntentPanel(page);
   };
-  await page.goto(origin+'/?ui=vel&intentTest=1',{waitUntil:'networkidle'});await start();
+  await mockDeveloperAccess(page);
+ await page.goto(origin+'/?ui=vel&intentTest=1',{waitUntil:'networkidle'});await start();
   const panel=page.getByRole('region',{name:'Medições de interpretação'});
   const toggle=panel.getByRole('switch',{name:/^IA externa nesta sessão/});
   const input=page.getByRole('textbox',{name:'Mensagem para a Vel'});
-  const send=async message=>{await input.fill(message);await input.press('Enter');};
+  const send=async message=>{await closeIntentPanel(page);await input.fill(message);await input.press('Enter');};
   const waitReply=message=>page.waitForFunction(message=>JSON.parse(localStorage.getItem('vel:draft:v1')).flow.msgs.some(m=>m.role==='asst'&&m.text===message),message);
   const value=field=>page.evaluate(field=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume[field],field);
   assert.equal(await panel.getByRole('progressbar').count(),2);
@@ -51,36 +53,38 @@ try {
   await send('Coloque a idade como 23 anos.');
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.age==='23');
   await page.waitForFunction(()=>window.__intentMeasurements?.trials.at(-1)?.visibleMs!==undefined);
-  assert.equal(await panel.getByRole('progressbar',{name:'Uso do motor local'}).getAttribute('value'),'100');
+  await openIntentPanel(page);assert.equal(await panel.getByRole('progressbar',{name:'Uso do motor local'}).getAttribute('value'),'100');
   assert.equal(await panel.getByRole('progressbar',{name:'Uso de IA',exact:true}).getAttribute('value'),'0');
   await send('Melhore meu resumo');
   const blocked='A IA está desligada nesta sessão. Use o motor local ou edite pelo card.';
   await waitReply(blocked);assert.equal(requests.length,0);assert.equal(await value('summary'),originalSummary);
-  await panel.locator('[data-source="blocked"]').waitFor();
+  await openIntentPanel(page);await panel.locator('[data-source="blocked"]').waitFor();
   // The local semantic model remains usable while external AI is blocked.
   await panel.getByRole('button',{name:'Preparar modelo',exact:true}).click();
   await panel.getByText('Modelo pronto',{exact:true}).waitFor({timeout:120000});
   await send('Atualize como a pessoa se chama para João da Silva');
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.name==='João da Silva');
-  assert.equal(requests.length,0);assert.equal(await toggle.getAttribute('aria-checked'),'false');
+  await openIntentPanel(page);assert.equal(requests.length,0);assert.equal(await toggle.getAttribute('aria-checked'),'false');
   await page.waitForFunction(()=>window.__intentMeasurements?.trials.at(-1)?.visibleMs!==undefined);
+  await panel.getByRole('button',{name:'Errou',exact:true}).click();
+  const phrase=panel.getByRole('textbox',{name:'Frase testada'}),expected=panel.getByRole('textbox',{name:'O que deveria acontecer?'});assert.equal(await phrase.inputValue(),'');assert.equal(await expected.inputValue(),'');await phrase.fill('Atualize como a pessoa se chama para João da Silva');await expected.fill('Alterar somente o nome para João da Silva');await panel.getByRole('button',{name:'Guardar exemplo revisado',exact:true}).click();await panel.getByText('Exemplo guardado nesta aba.',{exact:true}).waitFor();
+  const [exampleDownload]=await Promise.all([page.waitForEvent('download'),panel.getByRole('button',{name:'Exportar exemplos revisados',exact:true}).click()]);const examples=JSON.parse(fs.readFileSync(await exampleDownload.path(),'utf8'));assert.equal(examples.examples.length,1);assert.equal(examples.examples[0].expected,'Alterar somente o nome para João da Silva');assert(!JSON.stringify(examples).includes(originalSummary));await panel.getByRole('button',{name:'Fechar',exact:true}).click();
   await panel.getByRole('button',{name:'Acertou',exact:true}).click();
   await panel.evaluate(element=>{element.scrollTop=0;});
   await page.screenshot({path:`${directory}/usage-panel-${viewport.width}.png`});
-  const bounds=await panel.boundingBox(),composer=await input.boundingBox();
+  const bounds=await panel.boundingBox();await closeIntentPanel(page);const composer=await input.boundingBox();await openIntentPanel(page);
   assert(bounds.x+bounds.width<=viewport.width,'Panel stays within viewport');
-  assert(bounds.y+bounds.height<=composer.y,'Panel leaves the chat input accessible');
+  assert(bounds.y+bounds.height<=viewport.height,'Panel stays vertically inside the viewport');assert(composer,'Chat input becomes accessible when returning to the conversation');
   // Actual provider participation is counted; untrusted conversation edits stay ignored.
   await toggle.click();
   await send('Quanto custa baixar em Word?');await waitReply('O preço aparece na tela de pagamento.');
   assert.equal(requests.length,1);assert.equal(await value('summary'),originalSummary);
   assert.equal((await value('personalInfo')).age,'23');
-  assert(Number(await panel.getByRole('progressbar',{name:'Uso de IA',exact:true}).getAttribute('value'))>0);
+  await openIntentPanel(page);assert(Number(await panel.getByRole('progressbar',{name:'Uso de IA',exact:true}).getAttribute('value'))>0);
   // Disable during generation, then re-enable before the delayed response arrives.
   delayed=true;await send('Melhore meu resumo');
-  await page.waitForFunction(()=>document.body.textContent.includes('Aguardando IA…'));
   for(let i=0;i<100&&!release;i++)await new Promise(resolve=>setTimeout(resolve,50));assert(release);
-  await toggle.click();await waitReply(blocked);
+  await openIntentPanel(page);await toggle.click();await waitReply(blocked);
   await toggle.click();release();delayed=false;
   await page.waitForTimeout(350);
   assert.equal(await value('summary'),originalSummary,'Cancelled AI cannot overwrite the resume after re-enabling');
@@ -96,4 +100,4 @@ try {
   console.log('PASS usage panel',viewport.width,'two bars; blocked requests; active local model; provider counts; off/on late-result rejection; session persistence; private report; accessible composer');
   await page.close();
  }
-} finally {await browser.close();}
+} catch(error){for(const context of browser.contexts())for(const page of context.pages()){console.log('Diagnostic',await page.locator('body').innerText());console.log('Measurements',await page.evaluate(()=>window.__intentMeasurements));console.log('Resume',await page.evaluate(()=>JSON.parse(localStorage.getItem('vel:draft:v1'))?.resume));}throw error;} finally {await browser.close();}

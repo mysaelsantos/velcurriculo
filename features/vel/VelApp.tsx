@@ -112,6 +112,7 @@ function Drawer({ v, open, onClose }: { v: VelFlow; open: boolean; onClose: () =
           <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke={BLUE} strokeWidth="1.8" strokeLinecap="round"><path d="M9 3.5v11M3.5 9h11" /></svg>
           Novo currículo
         </button>
+        {!!v.developerAccess&&<button onClick={()=>{onClose();v.openDeveloper();}} className="vel-hover-gray" style={{display:'flex',alignItems:'center',gap:10,minHeight:44,border:0,background:'transparent',borderRadius:999,padding:'0 14px',fontSize:14,color:BLUE,cursor:'pointer',textAlign:'left'}}>Modo desenvolvedor</button>}
         <div style={{ fontSize: 11, fontWeight: 600, color: '#8a94a6', padding: '18px 10px 6px', letterSpacing: '.05em' }}>MEUS CURRÍCULOS</div>
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
           {items.length === 0 && <div style={{ padding: '9px 10px', fontSize: 13, color: '#8a94a6' }}>{q ? 'Nada encontrado.' : 'Os currículos que você baixar aparecem aqui.'}</div>}
@@ -718,6 +719,11 @@ function VelScreen({ active }: { active: boolean }) {
                         <EditIcon />{a.label}
                       </button>
                     ))}
+                  </div>
+                )}
+                {!!m.choices?.length && (
+                  <div role="group" aria-label="Esclarecer pedido" style={{display:'flex',flexWrap:'wrap',gap:8}}>
+                    {m.choices.map(a=><button key={a.label} disabled={v.typing||v.processingText} onClick={()=>v.runAction(a)} className="vel-hover-blue vel-press" style={{minHeight:40,border:0,borderRadius:999,background:'#eff6ff',color:BLUE,padding:'8px 16px',fontSize:13.5,cursor:'pointer'}}>{a.label}</button>)}
                   </div>
                 )}
                 {/* Sugestões da Vel: só na última resposta e com a conversa parada. */}

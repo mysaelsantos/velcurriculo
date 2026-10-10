@@ -6,11 +6,34 @@ export interface Descriptor {
 export interface Segment<O = unknown> {
   text: string; kind: IntentKind; target?: string; operations: O[];
   evidence: 'rule' | 'semantic' | 'none'; similarity?: number; reason?: string;
+  choices?: Array<{ id: string; label: string; message: string }>;
+  pending?: PendingIntent<O>;
+  subfield?: string;
+}
+export interface PendingIntent<O = unknown> {
+  message: string; target: string; operations: O[];
+  slot: 'level' | 'target' | 'company' | 'jobTitle' | 'confirm' | 'value';
+  fingerprint?: string; targetIds?: string[]; options?: string[];
+  requestId?:string;
+}
+export interface DialogueContext<O = unknown> {
+  session: string; revision: number; touchedAt: number;
+  pending?: PendingIntent<O>; lastTargets?: string[];
+  queued?:PendingIntent<O>[];
+  selected?: Partial<Record<string,string>>; preferredName?: string;
 }
 export interface InterpretRequest<C = unknown> {
   message: string; domain: string; context: C; catalogVersion: string;
+  requestedAt?: number; dialogue?: DialogueContext;
+  intake?: 'name' | 'jobTitle' | 'experiences';
 }
-export interface InterpretResult<O = unknown> { version: string; segments: Segment<O>[] }
+export interface InterpretResult<O = unknown> {
+  version: string; segments: Segment<O>[];
+  groups?: Array<{ id: string; atomic: true; segment: number; operations: O[] }>;
+  dialogue?: DialogueContext<O>;
+  control?: 'cancel' | 'undo';
+  controlTarget?:string;
+}
 export interface SemanticBank {
   version: string; model: string; dimension: number;
   queryVersion?: number;

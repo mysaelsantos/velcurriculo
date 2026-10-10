@@ -1,3 +1,4 @@
+import {mockDeveloperAccess,openIntentPanel,closeIntentPanel,collapseComposer} from './intent-browser-helpers.mjs';
 /** Exercise a corrupted CacheStorage model with real Transformers.js/ONNX, without external AI. */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -15,10 +16,11 @@ try{
   window.seedCache=caches.open('transformers-cache').then(cache=>cache.put('/models/whisper-sentinel/config.json',new Response('preserve voice cache')));
  });
  await page.route('**/*',route=>{const url=new URL(route.request().url());if(url.origin!==origin)return route.abort();if(url.pathname.startsWith('/api/'))return route.fulfill({contentType:'application/json',body:'{}'});if(url.pathname.endsWith('model_quantized.onnx')&&++downloads===1)return route.fulfill({status:200,contentType:'application/octet-stream',body:'Controlled corrupted model'});return route.continue();});
+ await mockDeveloperAccess(page);
  await page.goto(origin+'/?ui=vel&intentTest=1',{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.__statuses.at(-1)?.state==='error',null,{timeout:30000});
  report.cachedAfterFailure=await page.evaluate(async()=>{const cache=await caches.open('transformers-cache');return (await cache.keys()).some(key=>key.url.includes('/models/vel-intent/')&&key.url.endsWith('model_quantized.onnx'));});
  const start=page.getByRole('button',{name:'Começar',exact:true});if(await start.isVisible())await start.click();
- await page.getByRole('button',{name:'Teste de interpretação',exact:true}).click();
+ await openIntentPanel(page);
  const count=await page.evaluate(()=>window.__statuses.length);
  await page.getByRole('button',{name:'Preparar modelo',exact:true}).click();await page.waitForFunction(count=>window.__statuses.length>count&&['ready','error'].includes(window.__statuses.at(-1)?.state),count,{timeout:120000});
  report.stateAfterRetry=await page.evaluate(()=>window.__statuses.at(-1)?.state);report.modelDownloads=downloads;

@@ -1,0 +1,37 @@
+{
+  "model": "ptbr-minilm-32768-weights-94478d9af907",
+  "queryVersion": 4,
+  "catalogVersion": "vel-resume-2",
+  "bank": {
+    "path": "banks/vel-resume-2-q4-0234775deb1e3078.json",
+    "sha256": "0234775deb1e30785628a42c7c286dc048da714c3fefc810a278619093576878",
+    "queryVersion": 4
+  },
+  "weightsSha256": "91e08258858d8ec2718c559e9bbe271fad5c93ef4dffc4edee3b70c295abac86",
+  "legacyBankSha256": "c63093f7b933fc6f2fb2f47bc1a6fa2a583a73c829d6a60a9999eb1fb75f4bef",
+  "reports": [
+    {
+      "stage": "original",
+      "cases": 58,
+      "accepted": 37,
+      "correct": 37,
+      "precision": 1.0,
+      "coverage": 0.9736842105263158,
+      "criticalErrors": 0,
+      "errors": []
+    },
+    {
+      "stage": "weights_q8",
+      "cases": 58,
+      "accepted": 37,
+      "correct": 37,
+      "precision": 1.0,
+      "coverage": 0.9736842105263158,
+      "criticalErrors": 0,
+      "errors": []
+    }
+  ],
+  "trainingSha256": "f25ea7ff0cee20abd2de115296c6d35038148ae23cf2aab82e02bea8dd1b9ad3",
+  "querySha256": "6325dc5144c8ce8f06ddeb983e8bf242d18c3efb1def335deb3a928b3888b97b",
+  "analysisSha256": "959fcb87e98a83a7ca5571c91f5c96d018729d657ecba9f37bc0dc7fd1236f98"
+}

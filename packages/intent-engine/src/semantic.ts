@@ -1,5 +1,6 @@
 import { normalize } from './index.js';
-export const SEMANTIC_QUERY_VERSION = 3;
+import { analyzeMessage } from './analysis.js';
+export const SEMANTIC_QUERY_VERSION = 4;
 export interface Assignment { field: string; value: string; }
 
 function fold(raw:string) {
@@ -9,7 +10,8 @@ function fold(raw:string) {
 }
 const verbs='(?:coloque|colocar|altere|alterar|mude|mudar|troque|trocar|atualize|atualizar|defina|definir|ajuste|ajustar|registre|registrar|corrija|corrigir|use|usar|ponha|deixe|salve|insira|preencha|inclua|adicione)';
 export function readAssignment(message:string):Assignment|null {
-  const raw=message.trim().replace(/^(?:por favor[, ]*|(?:eu )?(?:quero|queria|preciso|gostaria de) |(?:você )?pode )/iu,'').replace(/[.!?…]+$/u,'');
+  const a=analyzeMessage(message);if(a.reason||a.condition)return null;
+  const raw=a.text;
   const f=fold(raw);
   const patterns=[
     /^(?:minha identificacao|meu cadastro) e (?<value>.+?);\s*(?:corrija|atualize|preencha) (?:o )?(?<field>nome(?: completo)?)$/,

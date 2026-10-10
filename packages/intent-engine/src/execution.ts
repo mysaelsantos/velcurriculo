@@ -3,6 +3,10 @@ import { applyVelEdits, sanitizeVelEdits, type VelEdit } from '../../../shared/v
 import { MAX_PROFESSIONAL_EXPERIENCES } from '../../../shared/resumeLimits.js';
 import { getResumeQrEntries } from '../../../shared/qrContract.js';
 import { MAX_QR_TOTAL } from '../../../shared/qrPlatforms.js';
+import { getQrPlatform, normalizeQrUrl } from '../../../shared/qrPlatforms.js';
+import { parseVelAge } from '../../../shared/velAge.js';
+import { dateInterval } from './dates.js';
+import { normalize } from './index.js';
 
 const limits: Record<string, number> = { name:70,jobTitle:70,email:100,phone:20,whatsappPhone:20,address:100,age:2,maritalStatus:20,cnh:12,linkedin:200,summary:1000,company:50,location:50,description:1500,institution:70,degree:100,startDate:20,endDate:20,completionDate:20 };
 /** Validate original values before the legacy sanitizer can shorten them. */
@@ -25,10 +29,11 @@ function validDates(fields: Record<string, unknown>) {
     if (m) return Number(m[2]) * 12 + ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'].indexOf(m[1].toLowerCase());
     if (/^\d{4}$/.test(s)) return Number(s) * 12;
     if (/^\d{4}-\d{2}$/.test(s) && Number(s.slice(-2)) >= 1 && Number(s.slice(-2)) <= 12) return Number(s.slice(0,4))*12+Number(s.slice(-2))-1;
-    return NaN;
+    return dateInterval(s)?.[0] ?? NaN;
   };
   const start = parse(fields.startDate), end = parse(fields.endDate ?? fields.completionDate);
-  return !(Number.isNaN(start) || Number.isNaN(end) || (start !== null && end !== null && start > end));
+  const intervalEnd=dateInterval(String(fields.endDate??fields.completionDate??''))?.[1]??end;
+  return !(Number.isNaN(start) || Number.isNaN(end) || (start !== null && intervalEnd !== null && start > intervalEnd));
 }
 export function validateEditGroup(resume: ResumeData, operations: VelEdit[]): string | null {
   if (!operations.length || operations.length > 12 || sanitizeVelEdits(operations).length !== operations.length) return 'Operações inválidas ou limite de 12 operações excedido.';
@@ -47,11 +52,19 @@ export function validateEditGroup(resume: ResumeData, operations: VelEdit[]): st
     if (e.op === 'experience_add' && (!e.fields.jobTitle?.trim() || !e.fields.company?.trim() || projected.experiences.length >= MAX_PROFESSIONAL_EXPERIENCES)) return 'Informe cargo e empresa; confira o limite de experiências.';
     if ('fields' in e && !validDates(e.fields)) return 'As datas informadas são inválidas ou estão invertidas.';
     if (e.op === 'course_add' && (e.name.length > 100 || e.institution.length > 70 || (e.year && !/^\d{4}$/.test(e.year)))) return 'Dados do curso inválidos.';
+    if(e.op==='course_add'&&operations.some(x=>x.op==='remove'&&x.collection==='courses')&&projected.courses.some(c=>normalize(c.name)===normalize(e.name)))return 'Já existe outro curso com esse nome. Escolha como deseja tratar a duplicata antes de substituir.';
     if (e.op === 'skills') {
       const remaining = projected.skills.filter(s => !e.remove.some(v => v.toLowerCase() === s.toLowerCase()));
       if (e.add.length > 15 || e.remove.length > 15 || [...e.add,...e.remove].some(s => !s.trim() || s.length > 60) || new Set([...remaining,...e.add].map(s => s.toLowerCase())).size > 30) return 'Limite de habilidades excedido.';
     }
     if (e.op === 'language' && (!e.language.trim() || e.language.length > 30 || (e.remove && !projected.languages.some(l => l.language.toLowerCase() === e.language.toLowerCase())))) return 'Idioma inválido ou não encontrado.';
+    if(e.op==='language'&&projected.languages.filter(l=>normalize(l.language)===normalize(e.language)).length>1)return 'Há idiomas repetidos. Escolha um único item pelo card.';
+    if(e.op==='language'&&!e.remove&&operations.some(x=>x.op==='language'&&x.remove)&&projected.languages.some(l=>normalize(l.language)===normalize(e.language)))return 'O idioma de destino já existe. Nenhum idioma foi removido.';
+    if (e.op === 'language' && !e.remove && !e.level && !projected.languages.some(l=>normalize(l.language)===normalize(e.language))) return 'Qual é seu nível nesse idioma: Básico, Intermediário, Avançado ou Fluente?';
+    if (e.op === 'collection_filter') {
+      const existing=e.collection==='skills'?projected.skills.map(normalize):projected[e.collection].map(item=>item.id);
+      if(e.keep.some(key=>!existing.includes(key)))return 'Um item indicado não foi encontrado; nenhum item desse grupo foi removido.';
+    }
     if (e.op === 'qr_link') {
       const links = projected.qrLinks || [];
       if (e.id && !links.some(l => l.id === e.id && l.platform === e.platform)) return 'QR não encontrado.';
@@ -59,15 +72,51 @@ export function validateEditGroup(resume: ResumeData, operations: VelEdit[]): st
     }
     projected = applyVelEdits(projected, [e]).resume;
   }
+  if(qrCount(projected)>MAX_QR_TOTAL&&qrCount(projected)>qrCount(resume))return 'Esse pedido ultrapassaria o limite de QR Codes. Desative ou remova um QR antes de ativar outro.';
   return null;
 }
 /** Each group is atomic; independent groups can succeed without hiding rejections. */
 export function executeVelGroups(resume: ResumeData, groups: VelEdit[][]) {
   let next = resume, count = 0; const changed: string[] = [], rejected: Array<{ group: number; reason: string }> = [];
+  const receipts: Array<{group:number;operations:VelEdit[];before:ResumeData;after:ResumeData;changed:string[];createdIds:string[]}> = [];
   groups.forEach((operations, group) => {
     const reason = count + operations.length > 12 ? 'Limite de 12 operações por pedido excedido.' : validateEditGroup(next, operations);
     if (reason) { rejected.push({group,reason}); return; }
-    const result = applyVelEdits(next, operations); next = result.resume; changed.push(...result.changed); count += operations.length;
+    const before=next,result = applyVelEdits(next, operations); next = result.resume; changed.push(...result.changed); count += operations.length;
+    receipts.push({group,operations,before,after:next,changed:result.changed,createdIds:['experiences','education','courses','languages'].flatMap(key=>{const k=key as 'courses';return next[k].filter(item=>!before[k].some(old=>old.id===item.id)).map(item=>item.id);})});
   });
-  return { resume: next, changed: [...new Set(changed)], rejected };
+  return { resume: next, changed: [...new Set(changed)], rejected, receipts };
+}
+export function executionReply(result:ReturnType<typeof executeVelGroups>):string {
+  const labels:Record<string,string>={name:'nome',jobTitle:'cargo',phone:'telefone',whatsappPhone:'WhatsApp',email:'e-mail',address:'endereço',age:'idade',maritalStatus:'estado civil',cnh:'CNH',linkedin:'LinkedIn',summary:'resumo'};
+  const replies:string[]=[];
+  for(const receipt of result.receipts){if(!receipt.changed.length)continue;
+    for(const e of receipt.operations){
+      if(e.op==='set'){const before=e.field==='summary'?receipt.before.summary:receipt.before.personalInfo[e.field],after=e.field==='summary'?receipt.after.summary:receipt.after.personalInfo[e.field];if(before===after)continue;replies.push(after?`Atualizei ${labels[e.field]}${e.field==='summary'?'.':` para ${after}${e.field==='age'?' anos':''}.`}`:`Removi ${labels[e.field]}.`);}
+      else if(e.op==='collection_clear'||e.op==='collection_filter'){const count=receipt.before[e.collection].length-receipt.after[e.collection].length;if(count)replies.push(`Removi ${count} ${({courses:'curso(s)',experiences:'experiência(s)',education:'formação(ões)',languages:'idioma(s)',skills:'habilidade(s)'})[e.collection]}.`);}
+    }
+    if(!receipt.operations.some(e=>e.op==='set'||e.op==='collection_clear'||e.op==='collection_filter')){
+      for(const e of receipt.operations){
+        if(e.op==='language')replies.push(e.remove?`Removi ${e.language}.`:`Atualizei ${e.language}${e.level?` para o nível ${e.level}`:''}.`);
+        else if(e.op==='course_update'){const item=receipt.after.courses.find(x=>x.id===e.id),fields:Record<string,string>={name:'nome',institution:'instituição',completionDate:'conclusão'};for(const [field,value]of Object.entries(e.changes))replies.push(`Atualizei ${fields[field]} de ${item?.name||'seu curso'}${value?` para ${value}`:': campo removido'}.`);}
+        else if(e.op==='course_add')replies.push(`Adicionei o curso ${e.name}.`);
+        else if(e.op==='remove'){const item=receipt.before[e.collection].find(x=>x.id===e.id);replies.push(`Removi ${e.collection==='courses'?'o curso':e.collection==='education'?'a formação':'a experiência'} ${item&&('name' in item?item.name:'company' in item?item.company:item.degree)||'selecionada'}.`);}
+        else if(e.op==='style')replies.push('Atualizei o visual do seu currículo.');
+        else replies.push(`Atualizei ${receipt.changed.join(', ')} do currículo.`);
+      }
+    }
+  }
+  return [...replies,...result.rejected.map(x=>x.reason)].join(' ');
+}
+/** Used before undo/import; does not rewrite old snapshots or normalize optional keys. */
+function qrCount(resume:ResumeData):number {return getResumeQrEntries({...resume,qrLinks:[]}).length+(resume.qrLinks?.length||0);}
+export function validateResumeRestoration(resume:ResumeData):string|null {
+  if(resume.experiences.length>MAX_PROFESSIONAL_EXPERIENCES)return 'Não há espaço para restaurar a experiência sem ultrapassar o limite de 10.';
+  if(resume.skills.length>30)return 'A restauração ultrapassaria o limite de habilidades.';
+  if(qrCount(resume)>MAX_QR_TOTAL)return 'A restauração ultrapassaria o limite de QR Codes.';
+  if(resume.qrLinks?.some(link=>!getQrPlatform(link.platform)||!normalizeQrUrl(link.url).url))return 'A restauração contém um QR inválido.';
+  if(resume.personalInfo.age&&parseVelAge(resume.personalInfo.age)===null)return 'A restauração contém uma idade inválida.';
+  for(const key of ['experiences','education','courses','languages','qrLinks'] as const){const list=resume[key]||[];if(new Set(list.map(x=>x.id)).size!==list.length||list.some(x=>!x.id))return 'Há IDs repetidos ou ausentes na restauração.';}
+  for(const item of [...resume.experiences,...resume.education,...resume.courses])if(!validDates(item as unknown as Record<string,unknown>))return 'A restauração produziria datas inválidas ou invertidas.';
+  return null;
 }

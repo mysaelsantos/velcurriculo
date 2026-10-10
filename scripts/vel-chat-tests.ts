@@ -80,13 +80,13 @@ test('aplicar: resumo, visual, habilidades, idioma, curso e experiência', () =>
   ok(changed.length === 6, `resumo do que mudou incompleto: ${changed}`);
 });
 
-test('idiomas: só Básico, Avançado e Fluente são níveis; intermediário é descartado', () => {
-  const levels = ['básico', 'AVANÇADO', 'Fluente'];
+test('idiomas: quatro níveis aceitos e valores desconhecidos rejeitados', () => {
+  const levels = ['básico','intermediário', 'AVANÇADO', 'Fluente'];
   const kept = levels.map(level => (sanitizeVelEdits([{ op: 'language', language: 'Inglês', level }])[0] as { level?: string }).level);
-  ok(kept.join('|') === 'Básico|Avançado|Fluente', `os três níveis deveriam passar normalizados: ${kept}`);
-  const edits = sanitizeVelEdits([{ op: 'language', language: 'Inglês', level: 'intermediário' }]);
+  ok(kept.join('|') === 'Básico|Intermediário|Avançado|Fluente', `os quatro níveis deveriam passar normalizados: ${kept}`);
+  const edits = sanitizeVelEdits([{ op: 'language', language: 'Inglês', level: 'especialista' }]);
   ok(edits.length === 0, 'nível inválido deveria rejeitar a edição inteira');
-  const { resume } = applyVelEdits(base(), sanitizeVelEdits([{ op: 'language', language: 'Inglês', level: 'intermediário' }]));
+  const { resume } = applyVelEdits(base(), sanitizeVelEdits([{ op: 'language', language: 'Inglês', level: 'especialista' }]));
   ok(resume.languages.length === 0, 'nível inválido não pode virar Básico silenciosamente');
 });
 

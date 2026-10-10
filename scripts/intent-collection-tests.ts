@@ -24,9 +24,10 @@ for(const [collection,messages]of Object.entries(cases))for(const message of mes
  const noop=executeVelGroups(result.resume,[intent.operations]);assert.deepEqual(noop.changed,[]);assert.deepEqual(noop.rejected,[]);
  assertions++;
 }
-for(const message of ['Não apague todos os cursos complementares','Não limpe meus idiomas','Não tire minhas habilidades','Nunca apague meus cursos','Como apagar todos os cursos?','Devo excluir todas as formações?','Se eu apagar todos os cursos, fica melhor?','Apague todos os cursos exceto Excel','Apague todos os cursos menos Excel','Apague apenas os cursos antigos','Apague todos os cursos de Excel','Remova todas as experiências da empresa Mercado Sol','Apague todos os cursos e mantenha Excel','Apague todos','Meu irmão quer apagar todos os cursos']){
+for(const message of ['Não apague todos os cursos complementares','Não limpe meus idiomas','Não tire minhas habilidades','Nunca apague meus cursos','Como apagar todos os cursos?','Devo excluir todas as formações?','Se eu apagar todos os cursos, fica melhor?','Apague apenas os cursos antigos','Apague todos os cursos de Excel','Remova todas as experiências da empresa Mercado Sol','Apague todos os cursos e mantenha Excel','Apague todos','Meu irmão quer apagar todos os cursos']){
  assert.equal(interpretVelSegment(message,base()).operations.length,0,message);assertions++;
 }
+for(const message of ['Apague todos os cursos exceto Excel','Apague todos os cursos menos Excel']){const result=executeVelGroups(base(),[interpretVelSegment(message,base()).operations]);assert.deepEqual(result.resume.courses.map(x=>x.id),['c0']);assert.deepEqual(result.resume.personalInfo,base().personalInfo);assertions++;}
 const before=base();
 assert.deepEqual(interpretVelSegment('Apague o curso Excel',before).operations,[{op:'remove',collection:'courses',id:'c0'}]);
 assert.equal(executeVelGroups(before,[interpretVelSegment('Apague o curso Excel',before).operations]).resume.courses.length,19);

@@ -1,3 +1,4 @@
+import {mockDeveloperAccess,openIntentPanel,closeIntentPanel,collapseComposer} from './intent-browser-helpers.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {pathToFileURL} from 'node:url';
@@ -31,12 +32,14 @@ try {
    return route.continue();
   });
   await page.addInitScript(resume=>localStorage.setItem('vel:draft:v1',JSON.stringify({t:Date.now(),resume,flow:{phase:2,view:'chat',step:'contact',open:true,list:false,edit:false,dir:1,done:['name','role','bin','exp','period','age'],msgs:[],bin:'yes',period:{start:{m:1,y:2022},end:{m:10,y:2026},current:true},expIdx:1,eduIdx:0,rateShown:false}})),snapshot());
-  await page.goto(origin+'/?ui=vel&intentTest=1',{waitUntil:'networkidle'});
+  await mockDeveloperAccess(page);
+ await page.goto(origin+'/?ui=vel&intentTest=1',{waitUntil:'networkidle'});
   const start=page.getByRole('button',{name:'Começar',exact:true});if(await start.isVisible())await start.click();
   await page.getByRole('button',{name:'Continuar editando',exact:true}).click();
   await page.getByRole('button',{name:/^Conversa/}).click();
+  await collapseComposer(page);
   const input=page.getByRole('textbox',{name:'Mensagem para a Vel'});
-  const send=async text=>{await input.fill(text);await input.press('Enter');};
+  const send=async text=>{await collapseComposer(page);await input.fill(text);await input.press('Enter');};
   const waitAge=age=>page.waitForFunction(age=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.age===age,age);
   if(process.env.INTENT_COLLECTION_ONLY==='1'){
    const composer=page.locator('.vel-composer-glass');if(await composer.getAttribute('data-collapsed')==='false')await composer.locator(':scope > div').first().click();
@@ -48,7 +51,7 @@ try {
     const after=(await read(page)).resume;for(const key of Object.keys(original))if(key!==collection)assert.deepEqual(after[key],original[key],message+' preserves '+key);
     await page.waitForFunction(()=>window.__intentMeasurements?.trials.at(-1)?.visibleMs!==undefined);
     if(collection==='courses'){
-     await waitMessage(page,'Removi todos os cursos do seu currículo.');
+     await waitMessage(page,'Removi 20 curso(s).');
      await page.screenshot({path:`artifacts/intent-engine/browser/collections-${viewport.width}.png`});
      await send(message);await waitMessage(page,'O currículo já está assim.');
     }
@@ -114,7 +117,27 @@ try {
   await page.getByPlaceholder('E-mail',{exact:true}).fill('manual-posterior@example.com');
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.email==='manual-posterior@example.com');
   await send('Desfazer');await waitAge('23');assert.equal((await read(page)).resume.personalInfo.email,'manual-posterior@example.com');
+  // Pending slots survive independent edits; an older choice cannot answer a newer request.
+  const beforeDialogueCalls=requests.length;
+  await send('Adicione espanhol');await page.getByRole('button',{name:'Intermediário',exact:true}).waitFor();
+  await send('Coloque a idade como 26 anos');await waitAge('26');
+  await page.getByRole('button',{name:'Intermediário',exact:true}).click();
+  await waitMessage(page,'Essa escolha pertence a um pedido anterior. Envie novamente.');
+  assert.equal((await read(page)).resume.languages.length,1);
+  await send('Intermediário');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.languages.some(l=>l.language==='Espanhol'&&l.proficiency==='Intermediário'));
+  await send('Desfazer');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.languages.length===1);
+  assert.equal((await read(page)).resume.languages[0].id,'l1');
+  await send('Desfazer');await waitAge('23');
+  await send('Adicione curso de Excel');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.courses.length===1);
+  const courseId=(await read(page)).resume.courses[0].id;
+  await send('Mude o nome do curso para Excel avançado');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.courses[0].name==='Excel avançado');
+  await send('Mude o ano do curso para 2024');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.courses[0].completionDate==='2024');
+  await send('Não, é 2025');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.courses[0].completionDate==='2025');
+  assert.equal((await read(page)).resume.courses[0].id,courseId);assert.equal((await read(page)).resume.courses.length,1);
+  await send('Desfazer');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.courses[0].completionDate==='2024');
+  assert.equal(requests.length,beforeDialogueCalls,'Local dialogue edits do not add provider calls');
   // Real WASM model: this wording is deliberately absent from the field aliases.
+  const panel=await openIntentPanel(page);await panel.getByRole('button',{name:/^(Preparar modelo|Verificar modelo carregado)$/}).click();await panel.getByText('Modelo pronto',{exact:true}).waitFor({timeout:120000});await closeIntentPanel(page);
   const beforeSemanticCalls=requests.length;
   await send('Atualize como a pessoa se chama para João da Silva');
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.name==='João da Silva',null,{timeout:120000});
@@ -122,7 +145,7 @@ try {
   const semantic=await page.evaluate(()=>({status:window.__intentStatus,results:window.__intentResults}));
   assert.equal(semantic.status?.state,'ready');assert.equal(semantic.status?.mode,'experimental');
   assert(semantic.results.some(result=>result.segments.some(s=>s.kind==='edit'&&s.target==='name'&&s.evidence==='semantic')));
-  await page.getByRole('button',{name:'Teste de interpretação',exact:true}).click();
+  await openIntentPanel(page);
   await page.waitForFunction(()=>document.querySelector('[data-intent-trial]')?.textContent.includes('Modelo no aparelho'));
   await page.getByRole('button',{name:'Acertou',exact:true}).click();
   await page.getByText('1 acertos em 1 pedidos avaliados (100%). A avaliação é manual.',{exact:true}).waitFor();
@@ -131,7 +154,7 @@ try {
   assert.equal(report.trials.at(-1).source,'semantic');assert.equal(report.trials.at(-1).rating,'correct');assert(report.trials.at(-1).inferenceMs>0);assert(report.loading.readyMs>0);assert(report.loading.firstRequestMs>=0);assert(report.loading.firstByteMs>=report.loading.firstRequestMs);
   assert(!JSON.stringify(report).includes('João da Silva'));assert(!JSON.stringify(report).includes('manual-posterior@example.com'));
   fs.writeFileSync(`artifacts/intent-engine/browser/${process.env.INTENT_REPORT_PREFIX||'measurements'}-${viewport.width}.json`,JSON.stringify(report,null,2));
-  await page.getByRole('button',{name:'Teste de interpretação · Fechar'}).click();
+  await closeIntentPanel(page);
   await send('Desfazer');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.name==='Ana Silva');
   assert.equal(errors.length,0,errors.join('\n'));
   await page.screenshot({path:`artifacts/intent-engine/browser/chat-${viewport.width}.png`});await page.close();
@@ -141,9 +164,11 @@ try {
  if(process.env.INTENT_TEMPLATE_ONLY!=='1'&&process.env.INTENT_COLLECTION_ONLY!=='1'){
  const page=await browser.newPage();await page.route('**/api/**',route=>route.fulfill({contentType:'application/json',body:'{}'}));
  if(globalThis.intentDeployCookies)await page.context().addCookies(globalThis.intentDeployCookies);
+ await mockDeveloperAccess(page);
  await page.goto(origin+'/?ui=vel',{waitUntil:'networkidle'});await page.getByRole('button',{name:'Começar',exact:true}).click();await page.getByRole('button',{name:/Começar do zero/}).click();
  await page.getByPlaceholder('Ex.: maria da silva').waitFor();
- const input=page.getByRole('textbox',{name:'Mensagem para a Vel'});await input.fill('Meu nome é João Silva');await input.press('Enter');await waitMessage(page,'Prazer, João! Qual cargo você está buscando?');
+ await collapseComposer(page);const input=page.getByRole('textbox',{name:'Mensagem para a Vel'});await input.fill('Meu nome é João Silva');await input.press('Enter');await waitMessage(page,'Prazer, João! Qual cargo você está buscando?');
+ await collapseComposer(page);
  await input.fill('Meu cargo é Recepcionista');await input.press('Enter');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1'))?.flow.phase===2);
  console.log('PASS initial name/role flow');await page.close();
  }

@@ -38,7 +38,7 @@ async function fixture(){
 async function test(name,run){const page=await fixture();try{await run(page);reports.push({name,passed:true});console.log('PASS',name);}catch(error){reports.push({name,passed:false,error:error.message});console.log('FAIL',name,error.message);if(!baseline)throw error;}finally{await page.close();}}
 try{
  await test('slow-bank',async page=>{
-  await page.route('**/bank.json',async route=>{await new Promise(resolve=>setTimeout(resolve,6000));await route.continue();});
+  await page.route('**/banks/*.json',async route=>{await new Promise(resolve=>setTimeout(resolve,6000));await route.continue();});
   const result=await page.evaluate(async()=>{try{await window.engine.prepareIntentEngine('automatic');return window.engine.getIntentEngineStatus();}catch(error){return {state:'rejected',error:String(error)};}});
   assert.equal(result.state,'ready','A valid bank arriving after 6 seconds must still prepare');
  });
@@ -73,7 +73,7 @@ try{
   await page.evaluate(()=>window.engine.prepareIntentEngine('automatic'));
   await page.evaluate(async()=>{
    window.jobError=true;
-   await window.engine.interpretLocally({message:'Atualize como a pessoa se chama para João da Silva',domain:'vel.resume',catalogVersion:'vel-resume-1',context:{personalInfo:{name:'Ana',age:'30'},experiences:[],education:[],courses:[],languages:[],skills:[],style:{template:'template-modern'}}});
+   await window.engine.interpretLocally({message:'Atualize como a pessoa se chama para João da Silva',domain:'vel.resume',catalogVersion:'vel-resume-2',context:{personalInfo:{name:'Ana',age:'30'},experiences:[],education:[],courses:[],languages:[],skills:[],style:{template:'template-modern'}}});
   });
   const result=await page.evaluate(()=>({status:window.engine.getIntentEngineStatus(),loading:window.telemetry.getIntentMeasurements().loading}));
   assert.equal(result.status.state,'ready','A rejected input does not invalidate the loaded model');assert.equal(result.loading.state,'ready');
@@ -85,7 +85,7 @@ try{
  });
  await test('fatal-runtime-failure-creates-new-worker',async page=>{
   await page.evaluate(()=>window.engine.prepareIntentEngine());
-  await page.evaluate(async()=>{window.jobFatal=true;window.jobError=true;await window.engine.interpretLocally({message:'Atualize como a pessoa se chama para João da Silva',domain:'vel.resume',catalogVersion:'vel-resume-1',context:{personalInfo:{name:'Ana',age:'30'},experiences:[],education:[],courses:[],languages:[],skills:[],style:{template:'template-modern'}}});});
+  await page.evaluate(async()=>{window.jobFatal=true;window.jobError=true;await window.engine.interpretLocally({message:'Atualize como a pessoa se chama para João da Silva',domain:'vel.resume',catalogVersion:'vel-resume-2',context:{personalInfo:{name:'Ana',age:'30'},experiences:[],education:[],courses:[],languages:[],skills:[],style:{template:'template-modern'}}});});
   assert.equal(await page.evaluate(()=>window.workers[0].terminated),true);
   await page.evaluate(()=>window.engine.prepareIntentEngine());assert.equal(await page.evaluate(()=>window.workers.length),2);assert.equal(await page.evaluate(()=>window.engine.getIntentEngineStatus().state),'ready');
  });
@@ -97,6 +97,20 @@ try{
   });
   assert.equal(failed.status.state,'error');assert.equal(failed.loading.state,'error');assert.equal(failed.loading.trigger,'automatic');assert(failed.loading.started);
   await page.evaluate(()=>{window.holdJobs=false;return window.engine.prepareIntentEngine('manual');});assert.equal(await page.evaluate(()=>window.engine.getIntentEngineStatus().state),'ready');
+ });
+ await test('ready-is-after-warmup-response',async page=>{
+  await page.evaluate(()=>{window.holdJobs=true;window.preparation=window.engine.prepareIntentEngine();});await page.waitForFunction(()=>window.workers.length===1);
+  const state=await page.evaluate(()=>{window.workers[0].onmessage({data:{type:'telemetry',event:'ready',at:performance.timeOrigin+performance.now()}});return {loading:window.measurements.loading.state,engine:window.engine.getIntentEngineStatus().state};});
+  assert.equal(state.loading,'loading');assert.equal(state.engine,'loading');await page.evaluate(()=>window.workers[0].finish());await page.evaluate(()=>window.preparation);assert.equal(await page.evaluate(()=>window.measurements.loading.state),'ready');
+ });
+ await test('warm-query-timeout-never-applies-late',async page=>{
+  await page.evaluate(()=>window.engine.prepareIntentEngine());
+  const result=await page.evaluate(async()=>{
+   window.holdJobs=true;const start=performance.now();
+   const interpreted=await window.engine.interpretLocally({message:'Atualize como a pessoa se chama para João da Silva',domain:'vel.resume',catalogVersion:'vel-resume-2',context:{personalInfo:{name:'Ana',age:'30'},summary:'',experiences:[],education:[],courses:[],languages:[],skills:[],style:{template:'template-modern',color:'#0078e8',showQRCode:false}}});
+   const elapsed=performance.now()-start,before=JSON.stringify(interpreted);window.workers[0].finish();await new Promise(resolve=>setTimeout(resolve,50));return {elapsed,unchanged:before===JSON.stringify(interpreted),operations:interpreted.segments.flatMap(s=>s.operations),status:window.engine.getIntentEngineStatus().state};
+  });
+  assert(result.elapsed>=1900&&result.elapsed<3000);assert.equal(result.operations.length,0);assert.equal(result.unchanged,true);assert.equal(result.status,'ready');
  });
  fs.mkdirSync('artifacts/intent-engine',{recursive:true});fs.writeFileSync(`artifacts/intent-engine/lifecycle-${baseline?'before':'after'}.json`,JSON.stringify({reports},null,2));
 }finally{await browser.close();}

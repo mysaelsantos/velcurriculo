@@ -38,7 +38,7 @@ try{
   const input=page.getByRole('textbox',{name:'Mensagem para a Vel'});
   const send=async text=>{await input.fill(text);await input.press('Enter');};
   const card=page.getByRole('region',{name:'Modo desenvolvedor'});
-  const openTest=async()=>{await send(entry);await card.waitFor({state:'visible',timeout:45000});await card.getByRole('button',{name:/^Teste de interpretação /}).click();};
+  const openTest=async()=>{const cached=page.getByRole('button',{name:'Modo desenvolvedor',exact:true});if(await cached.count()){await page.getByRole('button',{name:'Menu',exact:true}).click();await cached.click();}else await send(entry);await card.waitFor({state:'visible',timeout:45000});await card.getByRole('button',{name:/^Teste de interpretação /}).click();};
   assert.equal(await page.locator('[data-intent-diagnostics]').count(),0);
   const paidBefore=await page.evaluate(()=>Object.entries(localStorage).filter(([key])=>/paid|payment|pag/i.test(key)));
   await openTest();

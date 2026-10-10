@@ -105,7 +105,7 @@ export function useStepMeta(v: VelFlow): StepMeta {
     case 'contact': return { ok: emailValid || phoneValid, sec: 'Pular', ...(p.email.includes('@') && !emailValid ? sub('Confira o e-mail', ERR) : sub('Informe um e-mail ou telefone')), go: commit('contact') };
     case 'style': return { ok: !v.picker, auto: v.picker, ...sub(v.picker ? 'Ajuste o tom do currículo' : 'Veja a mudança no currículo'), go: commit('style') };
     case 'photo': return { ok: !!p.profilePicture && !v.cropping, auto: v.cropping, sec: 'Pular', ...sub(v.cropping ? 'Arraste para posicionar e use o zoom' : p.profilePicture ? 'Ficou ótima' : 'Toque no círculo para enviar'), go: commit('photo') };
-    case 'langs': return { ok: resume.languages.length > 0, sec: 'Não falo outro idioma', ...sub(resume.languages.length ? resume.languages.map(l => l.language).join(', ') : 'Toque para adicionar'), go: commit('langs') };
+    case 'langs': return { ok: resume.languages.length > 0 && resume.languages.every(l=>LANG_LEVELS.includes(l.proficiency as typeof LANG_LEVELS[number])), sec: 'Não falo outro idioma', ...sub(resume.languages.length ? resume.languages.map(l => l.language).join(', ') : 'Toque para adicionar'), go: commit('langs') };
     case 'skills': return { ok: resume.skills.length > 0, sec: 'Pular', ...sub(resume.skills.length ? `${resume.skills.length} adicionadas` : 'Toque nas sugestões ou digite'), go: commit('skills') };
     case 'qr': {
       const { view, platformId, editId, text } = v.qrEditor;
@@ -694,7 +694,7 @@ function StepPeriod({ v, meta }: { v: VelFlow; meta: StepMeta }) {
 function EducationFields({ v, edu }: { v: VelFlow; edu: Education }) {
   const [editingYear, setEditingYear] = useState(false);
   const studying = edu.endDate === 'Atualmente';
-  const patch = (change: Partial<Education>) => v.patchResume(r => ({ ...r, education: r.education.map(item => item.id === edu.id ? { ...item, ...change } : item) }));
+  const patch = (change: Partial<Education>) => v.patchResume(r => ({ ...r, education: r.education.map(item => item.id === edu.id ? { ...item, ...change } : item) }),Object.keys(change).map(k=>['education',`@${edu.id}`,k]));
   return (
     <>
       <input className="vel-input" value={edu.degree} maxLength={CHAR_LIMITS.eduDegree} onChange={e => patch({ degree: e.target.value })} placeholder="Formação" aria-label="Formação" style={inputStyle(48)} />
@@ -782,7 +782,7 @@ function StepCourses({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   const ids = useMemo(() => courses.map(c => c.id), [courses]);
   // Vindo de um toque no curso, na prévia, abre já expandido (o foco é lido só na montagem do card).
   const [openId, setOpenId] = useExpanded(ids, v.focus?.step === 'courses' ? v.focus.id ?? null : null);
-  const patch = (id: string, change: Partial<(typeof courses)[number]>) => setCourses(list => list.map(x => (x.id === id ? { ...x, ...change } : x)));
+  const patch = (id: string, change: Partial<(typeof courses)[number]>) => v.patchResume(r=>({...r,courses:r.courses.map(x=>x.id===id?{...x,...change}:x)}),Object.keys(change).map(k=>['courses',`@${id}`,k]));
   return (
     <div style={col(12)}>
       <StepTitle title="Fez algum curso?" meta={meta} />
@@ -1250,7 +1250,7 @@ function StepQr({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   const results = useMemo(() => searchQrPlatforms(q), [q]);
   const platform = getQrPlatform(platformId ?? undefined);
   const built = platform && text.trim() ? buildQrLinkUrl(platform.id, text) : null;
-  const setStyle = (patch: Partial<typeof style>) => v.patchResume(r => ({ ...r, style: { ...r.style, ...patch } }));
+  const setStyle = (patch: Partial<typeof style>) => v.patchResume(r => ({ ...r, style: { ...r.style, ...patch } }),Object.keys(patch).map(k=>['style',k]));
 
   if (view === 'pick') {
     return (
@@ -1379,7 +1379,7 @@ const hexToHsv = (hex: string) => {
 function StepStyle({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   const style = v.resume.style;
   const color = style.color.toLowerCase();
-  const setColor = (c: string) => v.patchResume(r => ({ ...r, style: { ...r.style, color: c } }));
+  const setColor = (c: string) => v.patchResume(r => ({ ...r, style: { ...r.style, color: c } }),[['style','color']]);
   const [hsv, setHsv] = useState(() => hexToHsv(color));
   const [hexIn, setHexIn] = useState(color.toUpperCase());
   const [prev, setPrev] = useState(color);
@@ -1409,7 +1409,7 @@ function StepStyle({ v, meta }: { v: VelFlow; meta: StepMeta }) {
             ].map(t => {
               const on = style.template === t.id;
               return (
-                <button key={t.id} onClick={() => v.patchResume(r => ({ ...r, style: { ...r.style, template: t.id } }))} style={{ border: 'none', boxShadow: on ? `0 0 0 2px ${BLUE}` : '0 0 0 1px #eceff3', background: '#fff', borderRadius: 18, padding: '7px 7px 10px', cursor: 'pointer', ...col(8), transition: 'box-shadow .2s' }}>
+                <button key={t.id} onClick={() => v.patchResume(r => ({ ...r, style: { ...r.style, template: t.id } }),[['style','template']])} style={{ border: 'none', boxShadow: on ? `0 0 0 2px ${BLUE}` : '0 0 0 1px #eceff3', background: '#fff', borderRadius: 18, padding: '7px 7px 10px', cursor: 'pointer', ...col(8), transition: 'box-shadow .2s' }}>
                   <div style={{ height: 88, borderRadius: 12, background: '#f5f7fa', overflow: 'hidden', ...col(4), padding: t.pad }}>
                     <div style={{ height: t.headH, background: t.headBg, borderRadius: 2, transition: 'background .25s' }} />
                     <div style={{ height: 3, width: '70%', background: '#cfd5de', borderRadius: 2, alignSelf: t.align }} />
@@ -1582,12 +1582,12 @@ function StepPhoto({ v, meta }: { v: VelFlow; meta: StepMeta }) {
 
 function StepLangs({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   const langs = v.resume.languages;
-  const setLangs = (fn: (l: typeof langs) => typeof langs) => v.patchResume(r => ({ ...r, languages: fn(r.languages) }));
+  const setLangs = (fn: (l: typeof langs) => typeof langs, touched:string[][]=[]) => v.patchResume(r => ({ ...r, languages: fn(r.languages) }),touched);
   const [other, setOther] = useState('');
   const addOther = () => {
     const t = other.trim().slice(0, CHAR_LIMITS.language);
     if (t && !langs.some(l => l.language.toLowerCase() === t.toLowerCase())) {
-      setLangs(list => [...list, { id: createId(), language: t.charAt(0).toUpperCase() + t.slice(1), proficiency: 'Básico' }]);
+      setLangs(list => [...list, { id: createId(), language: t.charAt(0).toUpperCase() + t.slice(1), proficiency: '' }]);
     }
     setOther('');
   };
@@ -1595,7 +1595,7 @@ function StepLangs({ v, meta }: { v: VelFlow; meta: StepMeta }) {
     <div style={col(14)}>
       <StepTitle title="Fala outros idiomas?" meta={meta} />
       <SortableList items={langs} getKey={l => l.id} gap={14} onReorder={(from, to) => setLangs(list => moveItem(list, from, to))} render={(l, _i, { handle }) => {
-        // -1 = nível que não é um dos três (vazio, antigo ou importado): nenhum botão marcado, em vez de marcar "Básico" sem ser.
+        // -1 = nível que não é um dos quatro (vazio, antigo ou importado): nenhum botão marcado, em vez de marcar "Básico" sem ser.
         const idx = LANG_LEVELS.indexOf(l.proficiency as typeof LANG_LEVELS[number]);
         return (
           <div style={{ ...col(8), animation: 'vin .3s ease both', background: '#fff', borderRadius: 20 }}>
@@ -1603,10 +1603,9 @@ function StepLangs({ v, meta }: { v: VelFlow; meta: StepMeta }) {
               <span style={{ fontSize: 14, fontWeight: 500 }}>{l.language}</span>
               <RowActions tone="#f2f4f7" handle={langs.length > 1 ? handle : undefined} onRemove={() => setLangs(list => list.filter(x => x.id !== l.id))} removeTitle={`Excluir ${l.language}?`} />
             </div>
-            <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: `repeat(${LANG_LEVELS.length},1fr)`, background: '#f2f4f7', borderRadius: 999, padding: 3 }}>
-              <div style={{ position: 'absolute', top: 3, bottom: 3, left: 3, width: `calc(${100 / LANG_LEVELS.length}% - 1.5px)`, background: BLUE, borderRadius: 999, transform: `translateX(${Math.max(idx, 0) * 100}%)`, opacity: idx < 0 ? 0 : 1, transition: 'transform .4s cubic-bezier(.32,.72,0,1), opacity .25s' }} />
+            <div role="radiogroup" aria-label={`Nível de ${l.language}`} style={{ display: 'grid', gridTemplateColumns:'repeat(2,minmax(0,1fr))',gap:3,background: '#f2f4f7', borderRadius: 20, padding: 3 }}>
               {LANG_LEVELS.map((label, k) => (
-                <button key={label} onClick={() => setLangs(list => list.map(x => (x.id === l.id ? { ...x, proficiency: label } : x)))} style={{ position: 'relative', zIndex: 1, height: 36, border: 'none', background: 'transparent', borderRadius: 999, fontSize: 12, fontWeight: 500, color: idx === k ? '#fff' : '#5f6b7f', cursor: 'pointer', transition: 'color .3s' }}>{label}</button>
+                <button key={label} role="radio" aria-checked={idx===k} onKeyDown={e=>{if(['ArrowRight','ArrowDown','ArrowLeft','ArrowUp'].includes(e.key)){e.preventDefault();const next=LANG_LEVELS[(k+(e.key==='ArrowRight'||e.key==='ArrowDown'?1:LANG_LEVELS.length-1))%LANG_LEVELS.length];setLangs(list=>list.map(x=>x.id===l.id?{...x,proficiency:next}:x),[['languages',`@${l.id}`,'proficiency']]);const buttons=e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('button');buttons?.[(k+(e.key==='ArrowRight'||e.key==='ArrowDown'?1:LANG_LEVELS.length-1))%LANG_LEVELS.length]?.focus();}}} onClick={() => setLangs(list => list.map(x => (x.id === l.id ? { ...x, proficiency: label } : x)),[['languages',`@${l.id}`,'proficiency']])} style={{ position: 'relative', zIndex: 1, height: 36, border: 'none', background:idx===k?BLUE:'transparent', borderRadius: 999, fontSize: 12, fontWeight: 500, color: idx === k ? '#fff' : '#5f6b7f', cursor: 'pointer', transition: 'color .3s,background .3s' }}>{label}</button>
               ))}
             </div>
           </div>
@@ -1614,7 +1613,7 @@ function StepLangs({ v, meta }: { v: VelFlow; meta: StepMeta }) {
       }} />
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
         {LANG_SUGGESTIONS.filter(n => !langs.some(l => l.language === n)).map((label, i) => (
-          <button key={label} onClick={() => setLangs(list => [...list, { id: createId(), language: label, proficiency: 'Básico' }])} style={{ ...chip(false), height: 36, animation: `vpop .45s ${i * 0.05}s cubic-bezier(.34,1.56,.64,1) both` }}>+ {label}</button>
+          <button key={label} onClick={() => setLangs(list => [...list, { id: createId(), language: label, proficiency: '' }])} style={{ ...chip(false), height: 36, animation: `vpop .45s ${i * 0.05}s cubic-bezier(.34,1.56,.64,1) both` }}>+ {label}</button>
         ))}
       </div>
       <div style={{ display: 'flex', gap: 8, background: '#f5f7fa', borderRadius: 999, padding: '4px 4px 4px 18px', alignItems: 'center' }}>
@@ -1685,7 +1684,7 @@ function StepSummary({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [busy, setBusy] = useState(false);
   const [fail, setFail] = useState<string | null>(null);
-  const setSummary = (t: string) => v.patchResume(r => ({ ...r, summary: t.slice(0, CHAR_LIMITS.summary) }));
+  const setSummary = (t: string) => v.patchResume(r => ({ ...r, summary: t.slice(0, CHAR_LIMITS.summary) }),[['summary']]);
 
   useEffect(() => {
     const ta = ref.current;

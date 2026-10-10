@@ -1,0 +1,105 @@
+import { normalize, type Descriptor } from './index.js';
+
+export interface MessageAnalysis {
+  original: string;
+  text: string;
+  action?: 'assign' | 'remove' | 'replace' | 'copy' | 'keep';
+  field?: string;
+  subfield?: string;
+  reference?: string;
+  value?: string;
+  valueSpan?: [number, number];
+  negated: boolean;
+  correction: boolean;
+  condition: boolean;
+  explicit: boolean;
+  preferredName?: string;
+  candidates: string[];
+  approximateAction?:boolean;
+  reason?: string;
+}
+const assignWords = ['coloque','colocar','altere','alterar','mude','muda','mudar','troque','troca','trocar','atualize','atualiza','atualizar','defina','definir','preencha','preencher','ajuste','ajustar','registre','registrar','adicione','adicionar','inclua','incluir','corrija','corrigir','bote','bota','ponha','use','usar','deixe','deixar','salve','insira'];
+const known = new Map([['coloka','coloque'],['idadde','idade'],['templete','template']]);
+/** Only command/field text may be approximated. Literal values are never passed here. */
+export function damerauLevenshtein(a: string, b: string): number {
+  const rows = Array.from({length:a.length+1},()=>Array<number>(b.length+1).fill(0));
+  for(let i=0;i<=a.length;i++)rows[i][0]=i;
+  for(let j=0;j<=b.length;j++)rows[0][j]=j;
+  for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++) {
+    rows[i][j]=Math.min(rows[i-1][j]+1,rows[i][j-1]+1,rows[i-1][j-1]+Number(a[i-1]!==b[j-1]));
+    if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])rows[i][j]=Math.min(rows[i][j],rows[i-2][j-2]+1);
+  }
+  return rows[a.length][b.length];
+}
+export function fieldCandidates(text:string, descriptors:Descriptor[]):string[] {
+  const words=normalize(text).split(/[^a-z]+/).filter(w=>w.length>=4);
+  let best=Infinity;const found=new Set<string>();
+  for(const d of descriptors)for(const alias of d.aliases) {
+    const a=normalize(alias);if(!/^[a-z]{4,}$/.test(a))continue;
+    for(const word of words) {
+      const distance=damerauLevenshtein(word,a),limit=word.length<=5?1:2;
+      if(distance===0||distance>limit)continue;
+      if(distance<best){best=distance;found.clear();}
+      if(distance===best)found.add(d.id);
+    }
+  }
+  return [...found];
+}
+const strip = (s:string)=>s.trim().replace(/^(?:por favor[, ]*|(?:eu )?(?:quero|queria|preciso|gostaria de) |(?:você )?pode )/iu,'').replace(/[.!?…]+$/u,'');
+const correctionPattern=/^(?<prefix>(?:meu nome|minha idade|meu cargo|meu endereço|meu telefone|meu estado civil))\s+n[aã]o\s+[eé]\s+.+?,\s*(?:mas\s+)?[eé]\s+(?<value>.+)$/iu;
+function outsideQuotes(text:string):string {
+  let quote='',out='';
+  for(let i=0;i<text.length;i++){const c=text[i];if(quote){out+=' ';if(c===quote&&text[i-1]!=='\\')quote='';}
+    else if(c==='"'||c==='“'||c==='‘'||c==="'"&&(i===0||/[\s:=]/.test(text[i-1]))){quote=c==='“'?'”':c==='‘'?'’':c;out+=' ';}
+    else out+=c;}
+  return out;
+}
+/** Structural interpretation precedes extraction. Offsets refer to the original text. */
+export function analyzeMessage(message:string, descriptors:Descriptor[]=[]):MessageAnalysis {
+  let text=strip(message);
+  const result:MessageAnalysis={original:message,text,negated:false,correction:false,condition:false,explicit:false,candidates:[]};
+  const n=normalize(outsideQuotes(text));
+  result.condition=/\b(?:se (?:voce|achar|for|ficar|puder)|caso|talvez|se necessario|dependendo)\b/.test(n);
+  if(result.condition){result.reason='Essa alteração depende de uma condição. Confirme o valor que deseja usar.';return result;}
+  const preferred=text.match(/,?\s+mas\s+prefiro\s+ser\s+chamad[oa]\s+de\s+(.+)$/iu);
+  if(preferred&&/^(?:mas|,)/.test(outsideQuotes(text).slice(preferred.index).trim())){result.preferredName=preferred[1].trim().replace(/^[“"]|[”"]$/g,'');text=text.slice(0,preferred.index).trim();}
+  const correction=text.match(correctionPattern);
+  if(correction?.groups&&outsideQuotes(text).match(correctionPattern)){text=`${correction.groups.prefix} é ${correction.groups.value}`;result.correction=true;}
+  const marital=text.match(/^(?:eu )?n[aã]o sou\s+(?:casad[oa]|solteir[oa]|divorciad[oa]|vi[uú]v[oa]),?\s*(?:mas )?sou\s+(casad[oa]|solteir[oa]|divorciad[oa]|vi[uú]v[oa])$/iu);
+  if(marital){text=`Meu estado civil é ${marital[1]}`;result.correction=true;}
+  // A separately negated instruction must not become part of a literal value.
+  const negatedTail=text.match(/,?\s+mas\s+n[aã]o\s+(?:altere|mude|troque|remova|apague|atualize)\b/iu);
+  if(negatedTail&&outsideQuotes(text).slice(negatedTail.index,negatedTail.index!+negatedTail[0].length).trim())text=text.slice(0,negatedTail.index).trim();
+  result.negated=/^(?:nao (?:altere|mude|troque|remova|apague|coloque|atualize|adicione)|nunca)\b/.test(normalize(text));
+  result.explicit=/^(?:col\w+|alter\w+|mud\w+|tro\w+|atual\w+|def\w+|preen\w+|ajust\w+|reg\w+|adic\w+|incl\w+|corr\w+|bot\w+|pon\w+|use|deixe|salv\w+|insir\w+|rem\w+|ret\w+|tir\w+|excl\w+|apag\w+|limp\w+|substit\w+|copi\w+|manten\w+|manter|meu|minha|me chamo|tenho)\b/.test(normalize(text));
+  const normalized=normalize(text);
+  result.action=/^(?:rem|ret|tir|excl|apag|limp)/.test(normalized)?'remove':/^substit/.test(normalized)?'replace':/^copi/.test(normalized)?'copy':/^(?:manten|manter)/.test(normalized)?'keep':result.explicit?'assign':undefined;
+  // Locate the assignment boundary before correcting approved aliases.
+  const boundary=text.match(/\s+(?:para|pra|como|em|é|eh|agora é)\s+|\s*[:=]\s*/iu);
+  let head=boundary?text.slice(0,boundary.index):text;
+  const tail=boundary?text.slice(boundary.index!+boundary[0].length):'';
+  head=head.replace(/\b(?:coloka|idadde|templete)\b/giu,w=>known.get(normalize(w))!);
+  if(boundary){result.value=tail;const start=message.lastIndexOf(tail);if(start>=0)result.valueSpan=[start,start+tail.length];}
+  result.text=head+(boundary?boundary[0]+tail:'');
+  const first=normalize(head).split(' ')[0];
+  if(boundary&&first.length>=4&&!assignWords.includes(first)&&!first.match(/^(?:remov|retir|apag|excl|limp|substit|copi|manten|meu|minha|minhas|tenho|moro|no|na)/)){
+    const limit=first.length<=5?1:2;
+    if(assignWords.some(w=>damerauLevenshtein(first,w)<=limit)){
+      const fieldText=normalize(head).slice(first.length).trim().replace(/^(?:o|a|meu|minha)\s+/,'');
+      result.candidates=[...new Set(descriptors.filter(d=>d.aliases.some(alias=>normalize(alias)===fieldText)).map(d=>d.id))];
+      result.approximateAction=true;result.explicit=true;
+    }
+  }
+  const prefix=normalize(head).replace(new RegExp(`^(?:${assignWords.join('|')})\\s+`),'').replace(/^(?:o|a|meu|minha|o meu|a minha)\s+/,'');
+  const exact=descriptors.flatMap(d=>d.aliases.map(a=>({id:d.id,a:normalize(a)}))).filter(x=>prefix===x.a).sort((a,b)=>b.a.length-a.a.length)[0];
+  if(exact){result.field=exact.id.split('.')[0];result.subfield=exact.id.includes('.')?exact.id:undefined;}
+  else if(boundary&&result.explicit&&!result.approximateAction){result.candidates=fieldCandidates(prefix,descriptors);}
+  if(/\b(?:nao e|mas e)\b/.test(normalize(tail))&&!result.correction&&!/^[“"].*[”"]$/.test(tail))result.reason='Há valores contraditórios. Qual deles devo usar?';
+  return result;
+}
+
+/** Bare intake answers must never swallow a command or a professional narrative. */
+export function isFreeIntakeAnswer(message:string):boolean {
+  const n=normalize(message);
+  return !analyzeMessage(message).explicit&&!/^(?:trabalhei|atuei|nao|se|caso|esquece|desfaca|deixa|qual|como)\b/.test(n)&&!/[?=:]/.test(message)&&!message.includes('\n');
+}

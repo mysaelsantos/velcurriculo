@@ -1,14 +1,21 @@
 /** Test measurements contain no messages, resume values, URLs or provider keys. */
-export type Trial = {id:number; started:number; processingMs?:number; visibleMs?:number; interpretationMs?:number; inferenceMs?:number; source:string; targets:string[]; kinds:string[]; changed:boolean; providerCalls?:number;providerBlocked?:boolean;cancelled?:boolean; error?:boolean; rating?:'correct'|'incorrect'};
+export type Trial = {id:number; started:number; processingMs?:number; visibleMs?:number; interpretationMs?:number; inferenceMs?:number; source:string; targets:string[]; kinds:string[]; changed:boolean; providerCalls?:number;providerBlocked?:boolean;cancelled?:boolean; error?:boolean; rating?:'correct'|'incorrect'; outcome?:'changed'|'unchanged'|'pending'|'cancelled';undoConflicts?:string[];clarifications?:string[];catalogVersion?:string;queryVersion?:number};
 export type IntentLoadTrigger='automatic'|'manual'|'request';
 type Loading = {state:string; started?:number; trigger?:IntentLoadTrigger;startAfterPageMs?:number;firstRequestMs?:number; firstByteMs?:number; downloadMs?:number; readyMs?:number; loadedBytes:number; totalBytes:number; cached?:boolean};
 const state:{model:string;loading:Loading;trials:Trial[]}={model:'',loading:{state:'idle',loadedBytes:0,totalBytes:0},trials:[]};
 let sequence=0,active:number|undefined,developerUntil=0;
+export type IntentExample={trial:number;phrase:string;expected:string;category:'field'|'value'|'target'|'negation'|'undo'|'other'};
+let examples:IntentExample[]=[];
+let accessTimer:ReturnType<typeof setTimeout>|undefined;
+const expireExamples=()=>{if(developerUntil&&developerUntil<=Date.now()){examples=[];developerUntil=0;}};
+export function getIntentExamples(){expireExamples();return structuredClone(examples);}
+export function saveIntentExample(example:IntentExample){expireExamples();if(!intentTestEnabled()||!state.trials.some(t=>t.id===example.trial)||!example.phrase.trim()||example.phrase.length>4000||!example.expected.trim()||example.expected.length>500||!['field','value','target','negation','undo','other'].includes(example.category))return false;examples=[...examples.filter(e=>e.trial!==example.trial),{...example,phrase:example.phrase.trim(),expected:example.expected.trim()}].slice(-100);emit();return true;}
+export function exportIntentExamples(){return {version:1,exportedAt:new Date().toISOString(),examples:getIntentExamples(),note:'Voluntarily reviewed examples, kept only in this tab. No resume snapshots; not sent to a service or used for automatic training.'};}
 const now=()=>performance.timeOrigin+performance.now();
 export const intentTestFromUrl=()=>typeof window!=='undefined'&&new URLSearchParams(window.location.search).get('intentTest')==='1';
 export const intentTestEnabled=()=>typeof window!=='undefined'&&(developerUntil>Date.now()||intentTestFromUrl());
 /** Measurement access follows the authenticated workspace lifetime; it grants no server permissions. */
-export function enableWorkspaceIntentTest(expiresAt:number){if(Number.isFinite(expiresAt)&&expiresAt>Date.now()){developerUntil=expiresAt;emit();}}
+export function enableWorkspaceIntentTest(expiresAt:number){expireExamples();if(Number.isFinite(expiresAt)&&expiresAt>Date.now()){if(accessTimer)clearTimeout(accessTimer);developerUntil=expiresAt;accessTimer=setTimeout(()=>{expireExamples();emit();},Math.min(expiresAt-Date.now()+1,2147483647));emit();}}
 export function getIntentMeasurements(){return structuredClone(state);}
 function emit(){if(intentTestEnabled())window.dispatchEvent(new CustomEvent('vel:intent-measurements',{detail:getIntentMeasurements()}));}
 export function beginIntentTrial(){if(!intentTestEnabled())return undefined;const trial:Trial={id:++sequence,started:now(),source:'pending',targets:[],kinds:[],changed:false};state.trials.push(trial);state.trials=state.trials.slice(-100);active=trial.id;emit();return trial.id;}
@@ -16,7 +23,7 @@ export function updateIntentTrial(id:number|undefined,values:Partial<Omit<Trial,
 export function activeIntentTrial(){return active;}
 export function finishIntentTrial(id:number|undefined,changed:boolean,error=false){const trial=state.trials.find(t=>t.id===id);if(trial)updateIntentTrial(id,{processingMs:now()-trial.started,changed:trial.cancelled?false:changed,error});}
 export function markIntentProvider(id=active){const trial=state.trials.find(t=>t.id===id);if(trial)updateIntentTrial(trial.id,{providerCalls:(trial.providerCalls||0)+1,source:trial.kinds.includes('edit')||trial.kinds.includes('edits')?'mixed':'provider'});}
-export function markIntentResponseVisible(){const trial=state.trials.find(t=>t.id===active);if(trial&&trial.visibleMs===undefined)updateIntentTrial(trial.id,{visibleMs:now()-trial.started});}
+export function markIntentResponseVisible(id:number|undefined){const trial=state.trials.find(t=>t.id===id);if(trial&&trial.visibleMs===undefined)updateIntentTrial(trial.id,{visibleMs:now()-trial.started});}
 /** Keep chat trials, but discard measurements belonging to a terminated worker. */
 export function resetIntentLoad(){state.model='';state.loading={state:'idle',loadedBytes:0,totalBytes:0};emit();}
 export function startIntentLoad(trigger:IntentLoadTrigger='request'){if(state.loading.state==='ready'||state.loading.state==='loading')return;state.loading={state:'loading',started:now(),trigger,startAfterPageMs:performance.now(),loadedBytes:0,totalBytes:0};emit();}
@@ -30,7 +37,7 @@ export function recordIntentLoad(event:{event:string;at?:number;loaded?:number;t
  if(event.event==='error')load.state='error';emit();
 }
 export function rateIntentTrial(id:number,rating:'correct'|'incorrect'){updateIntentTrial(id,{rating});}
-export function clearIntentTrials(){state.trials=[];active=undefined;emit();}
+export function clearIntentTrials(){state.trials=[];examples=[];active=undefined;emit();}
 export function intentUsage(trials:Trial[]){
  const measured=trials.filter(trial=>trial.source!=='pending'),total=measured.length;
  const ai=measured.filter(trial=>(trial.providerCalls||0)>0||['provider','mixed'].includes(trial.source)).length;
