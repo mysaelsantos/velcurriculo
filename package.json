@@ -28,6 +28,8 @@
     "test:intent-engine": "tsx scripts/intent-engine-tests.ts",
     "test:intent-audit": "tsx scripts/intent-audit-tests.ts",
     "test:intent-audit:browser": "node scripts/intent-audit-browser.mjs",
+    "test:intent-qr": "tsx scripts/intent-qr-command-tests.ts",
+    "test:intent-qr:browser": "node scripts/intent-qr-command-browser.mjs",
     "test:intent-api": "tsx scripts/intent-api-tests.ts",
     "test:intent-browser": "node scripts/intent-engine-browser-tests.mjs",
     "test:intent-diagnostics": "node scripts/intent-diagnostics-browser-tests.mjs",

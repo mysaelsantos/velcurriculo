@@ -72,11 +72,11 @@ export function analyzeMessage(message:string, descriptors:Descriptor[]=[]):Mess
   const marital=text.match(/^(?:eu )?n[aã]o sou\s+(?:casad[oa]|solteir[oa]|divorciad[oa]|vi[uú]v[oa]),?\s*(?:mas )?sou\s+(casad[oa]|solteir[oa]|divorciad[oa]|vi[uú]v[oa])$/iu);
   if(marital){text=`Meu estado civil é ${marital[1]}`;result.correction=true;}
   // A separately negated instruction must not become part of a literal value.
-  const negativeInstruction='(?:nao|não) (?:(?:quero|desejo|preciso|gostaria de) (?:que (?:(?:voce|você) )?)?)?(?:alter\\w*|mud\\w*|tro\\w*|rem\\w*|apag\\w*|col\\w*|atual\\w*|adic\\w*|excl\\w*|retir\\w*|tir\\w*|limp\\w*|substit\\w*|copi\\w*|defin\\w*|inclu\\w*|corr\\w*|preench\\w*|ajust\\w*|registr\\w*|use|usar)';
+  const negativeInstruction='(?:nao|não) (?:(?:quero|desejo|preciso|gostaria de) (?:que (?:(?:voce|você) )?)?)?(?:ativ\\w*|desativ\\w*|lig\\w*|deslig\\w*|ocult\\w*|mostr\\w*|exib\\w*|escond\\w*|habilit\\w*|desabilit\\w*|alter\\w*|mud\\w*|tro\\w*|rem\\w*|apag\\w*|col\\w*|atual\\w*|adic\\w*|excl\\w*|retir\\w*|tir\\w*|limp\\w*|substit\\w*|copi\\w*|defin\\w*|inclu\\w*|corr\\w*|preench\\w*|ajust\\w*|registr\\w*|use|usar)';
   const negatedTail=outsideQuotes(text).match(new RegExp(',?\\s+(?:mas|e)\\s+'+negativeInstruction+'\\b','iu'));
   if(negatedTail)text=text.slice(0,negatedTail.index).trim();
   result.negated=new RegExp('^(?:'+negativeInstruction+'|nunca)\\b','iu').test(text);
-  result.explicit=/^(?:col\w+|alter\w+|mud\w+|tro\w+|atual\w+|def\w+|preen\w+|ajust\w+|reg\w+|adic\w+|incl\w+|corr\w+|bot\w+|pon\w+|use|deixe|salv\w+|insir\w+|rem\w+|ret\w+|tir\w+|excl\w+|apag\w+|limp\w+|substit\w+|copi\w+|manten\w+|manter|meu|minha|me chamo|tenho)\b/.test(normalize(text));
+  result.explicit=/^(?:ativ\w+|desativ\w+|lig\w+|deslig\w+|ocult\w+|mostr\w+|exib\w+|escond\w+|habilit\w+|desabilit\w+|col\w+|alter\w+|mud\w+|tro\w+|atual\w+|def\w+|preen\w+|ajust\w+|reg\w+|adic\w+|incl\w+|corr\w+|bot\w+|pon\w+|use|deixe|salv\w+|insir\w+|rem\w+|ret\w+|tir\w+|excl\w+|apag\w+|limp\w+|substit\w+|copi\w+|manten\w+|manter|meu|minha|me chamo|tenho)\b/.test(normalize(text));
   const normalized=normalize(text);
   result.action=/^(?:rem|ret|tir|excl|apag|limp)/.test(normalized)?'remove':/^substit/.test(normalized)?'replace':/^copi/.test(normalized)?'copy':/^(?:manten|manter)/.test(normalized)?'keep':result.explicit?'assign':undefined;
   // Locate the assignment boundary before correcting approved aliases.

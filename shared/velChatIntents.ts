@@ -1,6 +1,5 @@
 import type { ResumeData } from '../types.js';
 import { type VelEdit, type VelOpen, type VelOpenStep } from './velChatEdits.js';
-import { buildWhatsappQrUrl } from './qrContract.js';
 import { interpretVelSegment, splitVelMessage, velColors } from '../packages/intent-engine/src/vel.js';
 
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[.!?…]+$/g, '').replace(/\s+/g, ' ').trim();
@@ -55,14 +54,6 @@ export function resolveVelChatIntent(raw: string, resume: ResumeData, suggestion
   if (color) return { kind: 'edits', edits: [{ op: 'style', color: COLORS[color[1]] || color[1] }] };
   const template = command.match(/^(?:(?:mude|mudar|troque|trocar|use|usar|coloque|colocar)(?: o)? )?modelo(?: do (?:meu )?curriculo)? (?:para |pra |em )?(classico|moderno|minimalista)$/);
   if (template) return { kind: 'edits', edits: [{ op: 'style', template: ({ classico: 'classic', moderno: 'modern', minimalista: 'minimalist' } as const)[template[1] as 'classico' | 'moderno' | 'minimalista'] }] };
-  const qr = command.match(/^(ative|ativar|ligue|ligar|mostre|mostrar|desative|desativar|desligue|desligar|oculte|ocultar|remova|remover)(?: o)? qr(?: code)?(?: do)? (whatsapp|linkedin)(?: do curriculo)?$/);
-  if (qr) {
-    const enabled = /^(ative|ativar|ligue|ligar|mostre|mostrar)$/.test(qr[1]);
-    if (enabled && !(qr[2] === 'whatsapp' ? buildWhatsappQrUrl(resume.personalInfo.whatsappPhone || resume.personalInfo.phone) : resume.personalInfo.linkedin?.trim())) {
-      return { kind: 'open', open: { step: 'contact', mode: 'card', label: 'Preencher contato' } };
-    }
-    return { kind: 'edits', edits: [{ op: 'style', ...(qr[2] === 'whatsapp' ? { showQRCode: enabled } : { showLinkedinQr: enabled }) }] };
-  }
   if (/^(?:remova|remover|tire|tirar|exclua|excluir)(?: a minha| minha| a)? foto(?: do curriculo)?$/.test(command)) return { kind: 'edits', edits: [{ op: 'photo_remove' }] };
 
   if (/^(?:comecar do zero|novo curriculo|como comecar)$/.test(command)) return { kind: 'open', open: { step: 'start', mode: 'card', label: 'Como começar' } };
@@ -82,6 +73,7 @@ export function resolveVelChatIntent(raw: string, resume: ResumeData, suggestion
 
   const local = interpretVelSegment(raw, resume);
   if (local.kind === 'edit' && splitVelMessage(raw).length === 1) return { kind: 'edits', edits: local.operations };
+  if (local.kind === 'open' && ['whatsappPhone','linkedin'].includes(local.target || '')) return { kind: 'open', open: { step: 'contact', mode: 'card', label: 'Preencher contato' } };
 
   const target = command.replace(/^(?:abrir|abra|enviar|preencher|preencha|editar|edite|mudar|mude|trocar|troque|alterar|altere|atualizar|atualize|adicionar|adicione|incluir|inclua|colocar|coloque|escolher|escolha|revisar|revise)(?: um| uma)?(?: nova| novo)? /, '');
   const topic = TOPICS.find(([re]) => re.test(target));

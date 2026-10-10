@@ -2,6 +2,7 @@ import catalog from '../catalog.json';
 import type { ResumeData } from '../../../types.js';
 import { sanitizeVelEdits, type VelEdit, type VelOpenStep } from '../../../shared/velChatEdits.js';
 import { parseVelAge } from '../../../shared/velAge.js';
+import { buildWhatsappQrUrl, buildLinkedinQrUrl } from '../../../shared/qrContract.js';
 import { nameFromAnswer, looksLikeRole } from '../../../shared/velText.js';
 import { validateOperationValues, validateEditGroup } from './execution.js';
 import { readAssignment, semanticQuery, blockedSemanticMessage, pendingField } from './semantic.js';
@@ -20,6 +21,7 @@ export const velEditableFields: Descriptor[] = [...velCatalog, ...Object.entries
 })];
 const action = '(?:coloque|colocar|altere|alterar|mude|muda|mudar|troque|troca|trocar|atualize|atualiza|atualizar|defina|definir|preencha|preencher|ajuste|ajustar|registre|registrar|adicione|adicionar|inclua|incluir|corrija|corrigir|bote|bota)';
 const remove = '(?:remova|remove|remover|retire|retirar|tire|tira|tirar|exclua|exclui|excluir|apague|apaga|apagar|limpe|limpa|limpar)';
+const qrAction = '(?:ative|ativa|ativar|ligue|liga|ligar|mostre|mostra|mostrar|exiba|exibe|exibir|habilite|habilita|habilitar|desative|desativa|desativar|desligue|desliga|desligar|oculte|oculta|ocultar|esconda|esconde|esconder|desabilite|desabilita|desabilitar|remova|remove|remover|apague|apaga|apagar|tire|tira|tirar)';
 export const velColors: Record<string,string> = { azul:'#0078e8','azul escuro':'#002e9e',verde:'#065f46','verde claro':'#22c55e',roxo:'#7c3aed',rosa:'#db2777',cinza:'#374151',vermelho:'#dc2626',laranja:'#f97316',preto:'#0f1729' };
 const trimRequest = (s: string) => s.trim().replace(/^(?:por favor[, ]*|(?:eu )?(?:quero|queria|preciso|gostaria de) |(?:(?:voce|você) )?pode )/i, '').replace(/(?:[, ]+por favor)?[.!?…]*$/u, '').trim();
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -191,6 +193,14 @@ function interpretLegacySegment(raw: string, resume: ResumeData): Segment<VelEdi
   const generate = t.match(/^(?:escreva|escrever|gere|gerar|melhore|melhorar|reescreva|reescrever|revise|revisar|adapte|adaptar)(?: o| meu| a| minha)? (resumo|descricao)(?:\b.*)$/);
   if (generate) return segment(raw, 'generate', generate[1] === 'resumo' ? 'summary' : 'experiences');
   if (/^(?:sugira|sugerir) habilidades/.test(t)) return segment(raw, 'conversation');
+  const contactQr = t.match(new RegExp(`^(${qrAction}) (?:(?:o|meu|o meu) )?(?:qr(?: ?code)?|codigo qr) (?:(?:do|de|para o|para) )?(whatsapp|whats app|zap|linkedin|linked in)(?: do (?:meu )?curriculo)?$`));
+  if (contactQr) {
+    const enabled = /^(?:ativ|lig|mostr|exib|habilit)/.test(contactQr[1]);
+    const whatsapp = /^(?:whats ?app|zap)$/.test(contactQr[2]);
+    const value = whatsapp ? buildWhatsappQrUrl(resume.personalInfo.whatsappPhone || resume.personalInfo.phone) : buildLinkedinQrUrl(resume.personalInfo.linkedin);
+    if (enabled && !value) return segment(raw, 'open', whatsapp ? 'whatsappPhone' : 'linkedin', [], whatsapp ? 'Informe o número do WhatsApp com DDD para ativar seu QR Code.' : 'Informe seu perfil do LinkedIn para ativar seu QR Code.');
+    return { ...edit(raw, 'style', [{ op: 'style', ...(whatsapp ? { showQRCode: enabled } : { showLinkedinQr: enabled }) }]), subfield: whatsapp ? 'style.showQRCode' : 'style.showLinkedinQr' };
+  }
   const color = t.match(new RegExp(`^${action} (?:a )?cor(?: do (?:meu )?curriculo)? (?:para |pra |como |em |de )?(#[0-9a-f]{6}|azul escuro|verde claro|azul|verde|roxo|rosa|cinza|vermelho|laranja|preto)$`));
   if (color) return edit(raw,'style',[{op:'style',color:velColors[color[1]] || color[1]}]);
   const template=t.match(/^(?:(?:mude|troque|use|coloque) (?:o )?)?modelo(?: do (?:meu )?curriculo)? (?:para |pra |como |em )?(classico|moderno|minimalista)$/);
@@ -407,7 +417,7 @@ function continuePending(message:string,resume:ResumeData,dialogue:DialogueConte
 
 /** Split only at a new action; never on the conjunction inside a name/address/value. */
 export function splitVelMessage(message: string) {
-  const boundaries=new RegExp(`(?:;\\s*|\\n+|\\s+(?:e(?: depois)?|mas)\\s+|,\\s*(?:(?:e|mas)\\s+)?)(?=(?:(?:por favor[, ]*|quero |pode )?(?:nao |não )?(?:${action}|${remove}|coloka|substitua|copie|mantenha|escreva|gere|melhore|reescreva|revise|quanto|qual|como|meu (?:nome|cargo|telefone|email|endereço|estado civil)|minha idade|(?:o |a )?(?:estado civil|idade|cnh)(?=\\s+\\S)|(?:o |a )?(?:e-mail|email|telefone) (?:é|e|como|para)|tenho|moro))(?![\\p{L}\\p{N}_]))`,'giu');
+  const boundaries=new RegExp(`(?:;\\s*|\\n+|\\s+(?:e(?: depois)?|mas)\\s+|,\\s*(?:(?:e|mas)\\s+)?)(?=(?:(?:por favor[, ]*|quero |pode )?(?:nao |não )?(?:${qrAction} (?:(?:o|meu|o meu) )?(?:qr|codigo qr)|${action}|${remove}|coloka|substitua|copie|mantenha|escreva|gere|melhore|reescreva|revise|quanto|qual|como|meu (?:nome|cargo|telefone|email|endereço|estado civil)|minha idade|(?:o |a )?(?:estado civil|idade|cnh)(?=\\s+\\S)|(?:o |a )?(?:e-mail|email|telefone) (?:é|e|como|para)|tenho|moro))(?![\\p{L}\\p{N}_]))`,'giu');
   const parts:string[]=[];let start=0,cursor=0,quote='';
   for(const match of message.matchAll(boundaries)) {
     const at=match.index!;
