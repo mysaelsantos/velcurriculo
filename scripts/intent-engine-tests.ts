@@ -159,17 +159,31 @@ check('declarações brasileiras preservam valores e alcançam as operações do
 });
 check('qualificadores do currículo e aliases completos não entram no valor',()=>{
  const examples=[['nome','name','Marcos Santos'],['nome completo','name','João e Maria Santos'],['cargo desejado','jobTitle','Técnico de enfermagem'],['objetivo profissional','jobTitle','Auxiliar administrativo'],['endereço','address','Rua da Paz e João, 25'],['correio eletrônico','email','marcos@example.com'],['número de telefone','phone','11987654321'],['telefone do whatsapp','whatsappPhone','21987654321'],['idade','age','24'],['estado civil','maritalStatus','Solteiro(a)'],['perfil do linkedin','linkedin','https://linkedin.com/in/marcos'],['resumo profissional','summary','Profissional com experiência em vendas.']] as const;
- for(const verb of ['Mude','Altere','Atualize'])for(const qualifier of ['', ' do currículo',' do meu currículo',' no currículo',' no meu currículo',' dos dados pessoais'])for(const [alias,field,value]of examples){
+ for(const verb of ['Mude','Altere','Atualize'])for(const qualifier of ['', ' do currículo',' do meu currículo',' no currículo',' no meu currículo',' dos dados pessoais',' neste currículo',' nesse currículo',' que aparece no currículo',' que está no meu currículo'])for(const [alias,field,value]of examples){
   const message=`${verb} o ${alias}${qualifier} para ${field==='summary'?`"${value}"`:value}`;
   assert.deepEqual(interpretVelSegment(message,base()).operations,[{op:'set',field,value}],message);
  }
  for(const message of ['Mude o nome do arquivo para Marcos Santos','Mude o nome do documento para Marcos Santos','Mude o nome do meu irmão para Marcos Santos','Mude o nome da minha mãe para Marcos Santos'])assert.equal(interpretVelSegment(message,base()).operations.length,0,message);
  for(const value of ['Do Nascimento','Ana Para Santos','João e Maria','Do Currículo Para Santos'])assert.equal((interpretVelSegment(`Mude o nome completo para "${value}"`,base()).operations[0] as any).value,value);
+ assert.equal((interpretVelSegment('Mude o nome "João Para Santos"',base()).operations[0] as any).value,'João Para Santos');
+ for(const message of ['Mude o nome João Para Santos','Mude o nome de algum lugar para Marcos Santos','Mude o nome que eu mencionei para Marcos Santos'])assert.equal(interpretVelSegment(message,base()).operations.length,0,message);
  assert.deepEqual(interpretVelSegment('Mude o nome completo Marcos Santos',base()).operations,[{op:'set',field:'name',value:'Marcos Santos'}]);
  for(const name of ['Ana Silva','do currículo para Marcos Santos']){
   const before=base(),expected=base();before.personalInfo.name=name;expected.personalInfo.name='Marcos Santos';
   assert.deepEqual(executeVelGroups(before,[interpretVelSegment('Mude o nome do currículo para Marcos Santos',before).operations]).resume,expected);
  }
+});
+check('instruções de grafia pedem o nome literal sem gravar metadados',()=>{
+ const hints=['Gleice Kelly com Gleice com Y e S','Gleice Kelly com Y e S','Gleice Kelly com as letras Y e S','Gleice Kelly com "Y" e "S"','"Gleice Kelly" com Y e S','Luiz com Z no final','Ana com dois N','Ana com 2 N','Ana com NN','José sem acento','José com acento','Gleice Kelly, se escreve com ípsilon e esse','Gleice Kelly escrito com Y e S','Gleice Kelly soletrado com Y e S'];
+ for(const prefix of ['Troque o nome para ','Meu nome é ','Mude o nome '])for(const hint of hints){
+  const message=prefix+hint,before=base(),result=interpretVelSegment(message,before);
+  assert.equal(result.kind,'clarify',message);assert.equal(result.target,'name',message);assert.equal(result.issue,'invalid_value',message);
+  assert.deepEqual(result.operations,[],message);assert.deepEqual(executeVelGroups(before,[result.operations]).resume,before,message);
+ }
+ for(const name of ['Ana e Maria Santos','Ana Com Carvalho','José de Sá','Yasmin Santos','Luiz Silva','Ana Y Santos'])assert.deepEqual(interpretVelSegment(`Mude o nome para ${name}`,base()).operations,[{op:'set',field:'name',value:name}],name);
+ // Quotes authorize a literal value; quotes around individual letters do not.
+ for(const [start,end]of [['"','"'],['“','”'],["'","'"],['‘','’']])assert.deepEqual(interpretVelSegment(`Mude o nome para ${start}Gleice Kelly com Y e S${end}`,base()).operations,[{op:'set',field:'name',value:'Gleice Kelly com Y e S'}]);
+ assert.equal(interpretVelSegment('Não mude o nome para Gleice Kelly com Y e S',base()).kind,'ignore');
 });
 check('revisão de texto preserva instruções e escopo de geração',()=>{
  for(const article of ['', 'o ', 'meu ', 'o meu ']) for(const instruction of ['corrija erros','corrija erros de português','corrija a pontuação']) {
@@ -193,6 +207,28 @@ const result=await interpret({message:'Coloque a idade como 23 anos e melhore me
 assert.deepEqual(result.segments.map(s=>s.kind),['edit','generate']);checks++;
 const request={message:'Ajuste minha identificação para João da Silva',domain:'vel.resume',catalogVersion:VEL_CATALOG_VERSION,context:base()};
 const bank={version:VEL_CATALOG_VERSION,model:'test-only',dimension:2,entries:[{id:'name',vectors:[[1,0]],negatives:[[0,1]],threshold:.8,margin:.1}]};
+const spellingMessage='Troque o nome para Gleice Kelly com Gleice com Y e S.';
+let spellingEmbeds=0;
+const spelling=await interpret({...request,message:spellingMessage},{bank,embed:async()=>{spellingEmbeds++;return [[1,0]];}});
+assert.equal(spellingEmbeds,0,'Semantic similarity cannot resolve unspecified spelling');
+assert.deepEqual(spelling.segments[0].operations,[]);assert.equal(spelling.dialogue?.pending?.slot,'value');
+for(const message of ['Gleysy Kelly','"Gleysy Kelly"']){
+ const answer=await interpret({...request,message,dialogue:spelling.dialogue});
+ assert.deepEqual(answer.segments[0].operations,[{op:'set',field:'name',value:'Gleysy Kelly'}]);assert.equal(answer.continued,true);assert.equal(answer.dialogue?.pending,undefined);
+}
+for(const message of ['com Y e S','Gleice Kelly com Y e S']){
+ const answer=await interpret({...request,message,dialogue:spelling.dialogue});assert.deepEqual(answer.segments[0].operations,[]);assert.equal(answer.dialogue?.pending?.target,'name');
+}
+const independent=base();independent.personalInfo.age='24';
+assert.deepEqual((await interpret({...request,context:independent,message:'Gleysy Kelly',dialogue:spelling.dialogue})).segments[0].operations,[{op:'set',field:'name',value:'Gleysy Kelly'}]);
+const manual=base();manual.personalInfo.name='Nome manual';
+assert.equal((await interpret({...request,context:manual,message:'Gleysy Kelly',dialogue:spelling.dialogue})).segments[0].issue,'stale_context');
+const mixedSpelling=await interpret({...request,message:spellingMessage+' e coloque idade como 24 anos'});
+assert.deepEqual(executeVelGroups(base(),mixedSpelling.segments.map(s=>s.operations)).resume,{...base(),personalInfo:{...base().personalInfo,age:'24'}});
+assert.equal((await interpret({...request,message:'Gleice Kelly com Y e S',intake:'name'})).segments[0].kind,'clarify');
+const cancelledSpelling=await interpret({...request,message:'Esquece',dialogue:spelling.dialogue});assert.equal(cancelledSpelling.dialogue?.pending,undefined);
+assert.equal((await interpret({...request,message:'Gleysy Kelly',dialogue:cancelledSpelling.dialogue})).segments.some(s=>s.kind==='edit'),false);
+assert.equal((await interpret({...request,message:'Gleysy Kelly',dialogue:spelling.dialogue,requestedAt:spelling.dialogue!.touchedAt+300001})).segments.some(s=>s.kind==='edit'),false);checks++;
 assert.equal((await interpret({...request,message:'Mude o nome do arquivo para Marcos Santos'},{bank,embed:async()=>[[1,0]]})).segments[0].operations.length,0,'Ranking cannot turn a document reference into a personal name');checks++;
 const ambiguousName=await interpret({...request,message:'Mude o nome do arquivo para Marcos Santos'});
 assert.equal(ambiguousName.dialogue?.pending,undefined,'An unresolved reference is not a missing personal-name value');

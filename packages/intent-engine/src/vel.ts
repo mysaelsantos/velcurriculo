@@ -21,7 +21,7 @@ export const velEditableFields: Descriptor[] = [...velCatalog, ...Object.entries
 })];
 const action = '(?:coloque|colocar|altere|alterar|mude|muda|mudar|troque|troca|trocar|atualize|atualiza|atualizar|defina|definir|preencha|preencher|ajuste|ajustar|registre|registrar|adicione|adicionar|inclua|incluir|corrija|corrigir|bote|bota)';
 const remove = '(?:remova|remove|remover|retire|retirar|tire|tira|tirar|exclua|exclui|excluir|apague|apaga|apagar|limpe|limpa|limpar)';
-const resumeFieldQualifier = '(?:(?:do|no) (?:meu )?curriculo|(?:dos|nos) (?:meus )?dados pessoais)';
+const resumeFieldQualifier = '(?:(?:do|no) (?:meu )?curriculo|(?:neste|nesse) curriculo|que (?:aparece|esta) no (?:meu )?curriculo|(?:dos|nos) (?:meus )?dados pessoais)';
 const qrAction = '(?:ative|ativa|ativar|ligue|liga|ligar|mostre|mostra|mostrar|exiba|exibe|exibir|habilite|habilita|habilitar|desative|desativa|desativar|desligue|desliga|desligar|oculte|oculta|ocultar|esconda|esconde|esconder|desabilite|desabilita|desabilitar|remova|remove|remover|apague|apaga|apagar|tire|tira|tirar)';
 export const velColors: Record<string,string> = { azul:'#0078e8','azul escuro':'#002e9e',verde:'#065f46','verde claro':'#22c55e',roxo:'#7c3aed',rosa:'#db2777',cinza:'#374151',vermelho:'#dc2626',laranja:'#f97316',preto:'#0f1729' };
 const trimRequest = (s: string) => s.trim().replace(/^(?:por favor[, ]*|(?:eu )?(?:quero|queria|preciso|gostaria de) |(?:(?:voce|você) )?pode )/i, '').replace(/(?:[, ]+por favor)?[.!?…]*$/u, '').trim();
@@ -90,8 +90,22 @@ const edit = (text: string, target: string, operations: VelEdit[]) => {
   const clean = sanitizeVelEdits(operations);
   return clean.length === operations.length ? segment(text, 'edit', target, clean) : clarify(text, target);
 };
+function literalValue(value:string):string {
+  const trimmed=value.trim();
+  return /^(?:"[^\"]*"|“[^“”]*”|'[^']*'|‘[^‘’]*’)$/.test(trimmed)?trimmed.slice(1,-1):trimmed;
+}
+/** Spelling directions do not specify where letters belong. Ask for the literal name. */
+function nameSpellingHint(value:string):boolean {
+  if(literalValue(value)!==value.trim())return false;
+  const n=normalize(value).replace(/["“”'‘’]/g,'');
+  return /\b(?:se escreve|escreve se|escrit[oa] com|soletrad[oa])\b/.test(n)
+    || /\b(?:com|sem) (?:(?:a |as )?letras? )?(?:(?:um|uma|dois|duas|tres|2|3) )?(?:[a-z]|ipsilon|esse|erre|ele|ene|efe|aga|ce|ze|xis|dabliu)(?=$|[\s,.])/.test(n)
+    || /\b(?:com|sem) (?:(?:o |um )?(?:acento|til|hifen)|(?:a |uma )?cedilha)\b/.test(n)
+    || /\b(?:com|sem) ([a-z])\1{1,2}(?=$|[\s,.])/.test(n);
+}
 function textValue(d: Descriptor, raw: string, value: string): Segment<VelEdit> {
-  value = value.trim().replace(/^(["“])(.*)["”]$/s, '$2');
+  if(d.id==='name'&&nameSpellingHint(value))return clarify(raw,d.id,'Como devo escrever o nome completo? Digite a grafia exata, sem as instruções sobre letras.','invalid_value');
+  value = literalValue(value);
   if (d.id === 'age') {
     const age = parseVelAge(value);
     return age ? edit(raw, d.id, [{ op: 'set', field: 'age', value: age }]) : clarify(raw, d.id, 'Informe uma idade inteira entre 14 e 99 anos.','invalid_value');
@@ -121,6 +135,9 @@ function compactAssignment(raw:string):Segment<VelEdit>|undefined {
   const fields=velCatalog.filter(d=>['text','email','phone','age','enum','url'].includes(d.extractor));
   const entries=fields.flatMap(d=>[...d.aliases,...(d.id==='age'?['idadde']:[])].map(alias=>({d,alias:normalize(alias)}))).sort((a,b)=>b.alias.length-a.alias.length);
   const source=trimRequest(raw);
+  // An unquoted assignment delimiter belongs to the full field/value parser.
+  // Do not capture its field description as a compact literal value.
+  if(readAssignment(unquoted(source)))return;
   for(const {d,alias}of entries){
     const command=`(?:${action}|coloka) (?:(?:o|a|meu|minha|o meu|a minha) )?`;
     const prefix=['age','maritalStatus','cnh'].includes(d.id)?`(?:${command}|(?:(?:meu|minha|o|a) )?)`:command;
@@ -167,7 +184,7 @@ function descriptorValue(d:Descriptor,raw:string,value:string,field:string,resum
   }
   if(['text','email','phone','age','enum','url'].includes(d.extractor)){
     const header=normalize(field).replace(new RegExp(` ${resumeFieldQualifier}$`),'').trim();
-    if(!d.aliases.some(alias=>normalize(alias)===header)&&/\b(?:do|da|dos|das|no|na|nos|nas|de)\b/.test(header))return clarify(raw,d.id,'Essa referência não identifica um campo dos seus dados pessoais. Informe o campo e o valor desejados.','ambiguous_target');
+    if(!d.aliases.some(alias=>normalize(alias)===header)&&(/\b(?:do|da|dos|das|no|na|nos|nas|de)\b/.test(header)||d.aliases.some(alias=>header.startsWith(normalize(alias)+' '))))return clarify(raw,d.id,'Essa referência não identifica um campo dos seus dados pessoais. Informe o campo e o valor desejados.','ambiguous_target');
     return textValue(d,raw,value);
   }
   const n=normalize(value);
@@ -413,7 +430,7 @@ function continuePending(message:string,resume:ResumeData,dialogue:DialogueConte
   if(p.slot==='value'){
     const descriptor=velCatalog.find(d=>d.id===p.target&&['text','email','phone','age','enum','url'].includes(d.extractor));
     const correction=message.match(/^n[aã]o(?:,\s*(?:[eé]\s+)?|\s+[eé]\s+)(.+)$/iu),value=correction?.[1]||message;
-    if(descriptor&&(correction||isFreeIntakeAnswer(message)||descriptor.validator==='url'&&/^https:\/\//.test(message))&&(descriptor.id!=='name'||nameFromAnswer(value,true))&&(descriptor.id!=='jobTitle'||looksLikeRole(value)))return accept(textValue(descriptor,message,value));
+    if(descriptor&&(correction||isFreeIntakeAnswer(message)||descriptor.validator==='url'&&/^https:\/\//.test(message))&&(descriptor.id!=='name'||nameFromAnswer(literalValue(value),true)||nameSpellingHint(value))&&(descriptor.id!=='jobTitle'||looksLikeRole(value)))return accept(textValue(descriptor,message,value));
     return;
   }
   if(p.slot==='collection'){
@@ -490,7 +507,7 @@ export async function interpret(request: InterpretRequest<ResumeData>, options: 
     }else segments=[clarify(request.message,parent,'Informe o campo que deseja corrigir.')];
   }
   else if(!continuation&&correction&&dialogue.lastTargets?.length){const s=clarify(request.message,undefined,'Qual dos campos do último pedido deseja corrigir?');s.choices=dialogue.lastTargets.map(id=>({id,label:velEditableFields.find(d=>d.id===id)?.aliases[0]||id,message:`Altere ${velEditableFields.find(d=>d.id===id)?.aliases[0]||id} para ${trimRequest(correction[1])}`}));segments=[s];}
-  if(segments.every(s=>s.kind==='conversation')&&request.intake&&['name','jobTitle'].includes(request.intake)&&isFreeIntakeAnswer(request.message)&&(request.intake==='name'?nameFromAnswer(request.message):looksLikeRole(request.message)&&normalize(request.message)!==normalize(request.context.personalInfo.name)))segments=[textValue(velCatalog.find(d=>d.id===request.intake)!,request.message,request.message)];
+  if(segments.every(s=>s.kind==='conversation')&&request.intake&&['name','jobTitle'].includes(request.intake)&&isFreeIntakeAnswer(request.message)&&(request.intake==='name'?nameFromAnswer(literalValue(request.message))||nameSpellingHint(request.message):looksLikeRole(request.message)&&normalize(request.message)!==normalize(request.context.personalInfo.name)))segments=[textValue(velCatalog.find(d=>d.id===request.intake)!,request.message,request.message)];
   const assigned=new Map<string,Set<string>>();
   for(const s of segments)for(const op of s.operations)for(const [key,value]of assignments(op)){const values=assigned.get(key)||new Set<string>();values.add(value);assigned.set(key,values);}
   for(const s of segments)if(s.operations.some(op=>assignments(op).some(([key])=>(assigned.get(key)?.size||0)>1)))Object.assign(s,clarify(s.text,s.target,'Você informou valores diferentes para o mesmo campo. Qual devo usar?'));

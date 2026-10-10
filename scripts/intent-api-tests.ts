@@ -21,6 +21,11 @@ try {
  assert.equal((await fetch(`http://127.0.0.1:${port}/v1/interpret`)).status,404);
  const v2={...request,catalogVersion:'vel-resume-2'};
  const postV2=(body:unknown)=>fetch(`http://127.0.0.1:${port}/v2/interpret`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify(body)});
+ const spellingMessage='Troque o nome para Gleice Kelly com Gleice com Y e S.';
+ const spelling=await(await postV2({...v2,message:spellingMessage})).json();
+ assert.equal(spelling.segments[0].kind,'clarify');assert.deepEqual(spelling.segments[0].operations,[]);assert.equal(spelling.dialogue.pending.slot,'value');
+ const spellingAnswer=await(await postV2({...v2,message:'Gleysy Kelly',dialogue:spelling.dialogue})).json();assert.deepEqual(spellingAnswer.segments[0].operations,[{op:'set',field:'name',value:'Gleysy Kelly'}]);
+ const legacySpelling=await(await post({...request,message:spellingMessage})).json();assert.equal(legacySpelling.segments[0].kind,'clarify');assert.deepEqual(legacySpelling.segments[0].operations,[]);assert.equal(legacySpelling.dialogue,undefined);
  assert.equal((await postV2({...v2,message:'x'.repeat(4001)})).status,400);
  assert.equal((await postV2({...v2,dialogue:{session:'test',revision:-1,touchedAt:Date.now()}})).status,400);
  const pending=await(await postV2({...v2,message:'Adicione espanhol'})).json();assert.equal(pending.dialogue.pending.slot,'level');assert.equal(pending.segments[0].operations.length,0);

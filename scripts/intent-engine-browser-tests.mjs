@@ -14,7 +14,7 @@ const read=page=>page.evaluate(()=>JSON.parse(localStorage.getItem('vel:draft:v1
 const waitMessage=(page,text)=>page.waitForFunction(text=>JSON.parse(localStorage.getItem('vel:draft:v1'))?.flow.msgs.some(m=>m.role==='asst'&&m.text===text),text);
 fs.mkdirSync('artifacts/intent-engine/browser',{recursive:true});
 try {
- for(const viewport of [{width:390,height:844},{width:1440,height:900}]) {
+ for(const viewport of process.env.INTENT_INITIAL_ONLY==='1'?[]:[{width:390,height:844},{width:1440,height:900}]) {
   const page=await browser.newPage({viewport});const errors=[];page.on('pageerror',e=>errors.push(e.message));
   // Keep this regression focused on on-demand rules/semantics; automatic startup has its own suite.
   await page.addInitScript(()=>{const connection=new EventTarget();Object.assign(connection,{saveData:true});Object.defineProperty(navigator,'connection',{configurable:true,value:connection});});
@@ -43,7 +43,7 @@ try {
   const waitAge=age=>page.waitForFunction(age=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.age===age,age);
   if(process.env.INTENT_NAME_ONLY==='1'){
    const before=structuredClone((await read(page)).resume);
-   for(const [message,name]of [['Mude o nome do currículo para Marcos Santos','Marcos Santos'],['Quero mudar o nome completo do meu currículo para João e Maria Santos','João e Maria Santos'],['Atualize o nome completo para Marcos Santos','Marcos Santos']]){
+   for(const [message,name]of [['Mude o nome do currículo para Marcos Santos','Marcos Santos'],['Quero mudar o nome completo do meu currículo para João e Maria Santos','João e Maria Santos'],['Atualize o nome completo para Marcos Santos','Marcos Santos'],['Mude o nome que aparece no currículo para Marcos Santos','Marcos Santos'],['Mude o nome nesse currículo para Marcos Santos','Marcos Santos']]){
     await send(message);await page.waitForFunction(name=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.name===name,name);
     assert.deepEqual((await read(page)).resume,{...before,personalInfo:{...before.personalInfo,name}},message+' changes only the name');
     await page.waitForFunction(()=>window.__intentMeasurements?.trials.at(-1)?.visibleMs!==undefined);
@@ -51,9 +51,19 @@ try {
     await send('Desfazer');await page.waitForFunction(expected=>JSON.stringify(JSON.parse(localStorage.getItem('vel:draft:v1')).resume)===JSON.stringify(expected),before);
    }
    await send('Não mude o nome do currículo para Marcos Santos');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).flow.msgs.at(-1)?.text==='Nenhuma alteração foi feita.');
+   const spellingMessage='Troque o nome para Gleice Kelly com Gleice com Y e S.';
+   const spellingQuestion='Como devo escrever o nome completo? Digite a grafia exata, sem as instruções sobre letras.';
+   await send(spellingMessage);await waitMessage(page,spellingQuestion);assert.deepEqual((await read(page)).resume,before);
+   await send('com Y e S');await page.waitForFunction(question=>{const msgs=JSON.parse(localStorage.getItem('vel:draft:v1')).flow.msgs;return msgs.at(-1)?.role==='asst'&&msgs.at(-1)?.text===question&&msgs.filter(m=>m.text===question).length===2;},spellingQuestion);
+   assert.deepEqual((await read(page)).resume,before,'Repeated spelling instructions cannot be saved as a name');
+   // This is an explicit test answer, never an inferred spelling.
+   await send('Gleysy Kelly');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.name==='Gleysy Kelly');
+   assert.deepEqual((await read(page)).resume,{...before,personalInfo:{...before.personalInfo,name:'Gleysy Kelly'}});
+   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).flow.msgs.at(-1)?.text.includes('Gleysy Kelly'));
+   await send('Desfazer');await page.waitForFunction(expected=>JSON.stringify(JSON.parse(localStorage.getItem('vel:draft:v1')).resume)===JSON.stringify(expected),before);
    assert.deepEqual((await read(page)).resume,before);assert.equal(requests.length,0);assert.equal(errors.length,0,errors.join('\n'));
-   fs.writeFileSync(`artifacts/intent-engine/browser/scoped-name-${viewport.width}.json`,JSON.stringify({origin,viewport,exactMessage:'Mude o nome do currículo para Marcos Santos',onlyNameChanged:true,fullAliasesPassed:true,conjunctionPreserved:true,undoPassed:true,negationPassed:true,providerCalls:requests.length,errors},null,2));
-   console.log('PASS scoped name',viewport.width,'exact user phrase, full alias, name only, conjunction, undo, negation, no provider');await page.close();continue;
+   fs.writeFileSync(`artifacts/intent-engine/browser/scoped-name-${viewport.width}.json`,JSON.stringify({origin,viewport,exactMessage:'Mude o nome do currículo para Marcos Santos',onlyNameChanged:true,fullAliasesPassed:true,conjunctionPreserved:true,spellingMessage,spellingQuestion,spellingInstructionsNotSaved:true,explicitSpellingAnswerPassed:true,undoPassed:true,negationPassed:true,providerCalls:requests.length,errors},null,2));
+   console.log('PASS scoped name',viewport.width,'qualified aliases, name only, spelling clarification/answer, conjunction, undo, negation, no provider');await page.close();continue;
   }
   if(process.env.INTENT_COLLECTION_ONLY==='1'){
    const composer=page.locator('.vel-composer-glass');if(await composer.getAttribute('data-collapsed')==='false')await composer.locator(':scope > div').first().click();
@@ -197,7 +207,13 @@ try {
  await mockDeveloperAccess(page);
  await page.goto(origin+'/?ui=vel',{waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Começar',exact:true}).click();await page.getByRole('button',{name:/Começar do zero/}).click();
  await page.getByPlaceholder('Ex.: maria da silva').waitFor();
- await collapseComposer(page);const input=page.getByRole('textbox',{name:'Mensagem para a Vel'});await input.fill('Meu nome é João Silva');await input.press('Enter');await waitMessage(page,'Prazer, João! Qual cargo você está buscando?');
+ await collapseComposer(page);const input=page.getByRole('textbox',{name:'Mensagem para a Vel'});
+ await input.fill('Ana Silva com dois N');await input.press('Enter');
+ // No draft is persisted until a step is completed. Check the rendered question
+ // and untouched name input while the first step is still pending.
+ await page.waitForFunction(text=>document.body.textContent.replace(/\s+/g,'').includes(text.replace(/\s+/g,'')),'Como devo escrever o nome completo? Digite a grafia exata, sem as instruções sobre letras.');
+ assert.equal(await page.getByPlaceholder('Ex.: maria da silva').inputValue(),'');
+ await collapseComposer(page);await input.fill('João Silva');await input.press('Enter');await waitMessage(page,'Prazer, João! Qual cargo você está buscando?');
  await collapseComposer(page);
  await input.fill('Meu cargo é Recepcionista');await input.press('Enter');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1'))?.flow.phase===2);
  console.log('PASS initial name/role flow');await page.close();
