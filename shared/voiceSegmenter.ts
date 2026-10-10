@@ -9,6 +9,8 @@
  *  - o ruído curto (tosse, porta) é descartado de forma explícita (`discarded`), não some sem rastro.
  */
 
+import { acousticRms, SteadyNoiseTracker } from './voiceActivity.js';
+
 export type SegmenterOptions = {
   sampleRate: number;
   /** Áudio guardado ANTES da fala detectada, para não cortar o início da primeira palavra. */
@@ -36,13 +38,7 @@ export const DEFAULT_SEGMENTER: SegmenterOptions = {
 export type SegmenterEvent =
   | { type: 'speech-start' }
   | { type: 'phrase'; audio: Float32Array; speechMs: number; reason: 'silencio' | 'limite' | 'fim' }
-  | { type: 'discarded'; speechMs: number };
-
-const rmsOf = (samples: Float32Array) => {
-  let sum = 0;
-  for (let i = 0; i < samples.length; i += 1) sum += samples[i] * samples[i];
-  return samples.length ? Math.sqrt(sum / samples.length) : 0;
-};
+  | { type: 'discarded'; speechMs: number; reason?: 'ruido' };
 
 export class Segmenter {
   private readonly o: SegmenterOptions;
@@ -55,6 +51,7 @@ export class Segmenter {
   private noiseFloor = 0.004;
   private lastRms = 0;
   private continuation = false;
+  private readonly steadyNoise = new SteadyNoiseTracker();
 
   constructor(options: Partial<SegmenterOptions> = {}) {
     this.o = { ...DEFAULT_SEGMENTER, ...options };
@@ -68,6 +65,7 @@ export class Segmenter {
   reset() {
     this.chunks = []; this.buffered = 0; this.active = false;
     this.voicedSamples = 0; this.lastRms = 0; this.continuation = false;
+    this.steadyNoise.reset();
   }
 
   get level() {
@@ -84,17 +82,28 @@ export class Segmenter {
   }
 
   push(chunk: Float32Array): SegmenterEvent[] {
+    if (!chunk.length) return [];
     const events: SegmenterEvent[] = [];
     const { sampleRate } = this.o;
     this.clock += chunk.length;
     this.chunks.push(chunk);
     this.buffered += chunk.length;
 
-    const rms = rmsOf(chunk);
+    const rms = acousticRms(chunk);
     this.lastRms = rms;
+    const noise = this.steadyNoise.push(rms, chunk.length, sampleRate);
+    if (noise && rms >= this.o.minRms) {
+      this.noiseFloor = Math.max(this.noiseFloor, rms);
+      if (this.active) {
+        const speechMs = this.voicedSamples / sampleRate * 1000;
+        this.chunks = []; this.buffered = 0; this.active = false;
+        this.voicedSamples = 0; this.continuation = false;
+        return [{ type: 'discarded', speechMs, reason: 'ruido' }];
+      }
+    }
     if (!this.active) this.noiseFloor = Math.min(0.05, Math.max(0.0005, this.noiseFloor * 0.97 + rms * 0.03));
 
-    if (rms > this.threshold) {
+    if (!noise && rms > this.threshold) {
       this.lastVoiceClock = this.clock;
       this.voicedSamples += chunk.length;
       if (!this.active) {
@@ -130,7 +139,7 @@ export class Segmenter {
     if (!this.active) return null;
     const audio = this.concat();
     const trimmed = this.trim(audio);
-    return trimmed?.audio ?? audio;
+    return trimmed?.audio ?? null;
   }
 
   private concat() {
@@ -151,7 +160,7 @@ export class Segmenter {
     let first = -1;
     let last = -1;
     for (let i = 0; i + frame <= audio.length; i += frame) {
-      if (rmsOf(audio.subarray(i, i + frame)) > threshold) {
+      if (acousticRms(audio.subarray(i, i + frame)) > threshold) {
         if (first < 0) first = i;
         last = i + frame;
       }
@@ -176,6 +185,6 @@ export class Segmenter {
     this.continuation = reason === 'limite';
     if (speechMs === 0 || (!continued && speechMs < this.o.minSpeechMs)) return [{ type: 'discarded', speechMs }];
     const trimmed = this.trim(audio);
-    return [{ type: 'phrase', audio: trimmed?.audio ?? audio, speechMs, reason }];
+    return trimmed ? [{ type: 'phrase', audio: trimmed.audio, speechMs, reason }] : [{ type: 'discarded', speechMs, reason: 'ruido' }];
   }
 }

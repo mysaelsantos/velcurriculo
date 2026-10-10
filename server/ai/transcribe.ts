@@ -45,9 +45,6 @@ const EXTENSAO: Record<string, string> = {
   'audio/mp3': 'mp3', 'audio/flac': 'flac',
 };
 
-/** Dica de vocabulário (<= 224 tokens): reduz erro em termos do produto sem afetar o resto. */
-export const VOCAB_PROMPT = 'Currículo profissional em português do Brasil. Experiência, formação, habilidades, cursos, Excel, atendimento ao cliente, notas fiscais, CNH, LinkedIn, WhatsApp.';
-
 export type TranscribeInput = { audio: Uint8Array; mimeType: string; language?: string; prompt?: string };
 export type TranscribeResult = {
   text: string;
@@ -81,7 +78,7 @@ export async function transcribeAudio(input: TranscribeInput, deps: TranscribeDe
   const stats = /wav|wave/.test(input.mimeType) ? wavStats(input.audio, 0.008) : null;
   if (stats) {
     if (stats.durationS < 0.3) return { text: '', durationS: stats.durationS, skipped: 'curto' };
-    if (stats.activeRatio < 0.05) return { text: '', durationS: stats.durationS, skipped: 'silencio' };
+    if (stats.activeRatio < 0.05 || stats.steadyNoise) return { text: '', durationS: stats.durationS, skipped: 'silencio' };
   }
 
   const form = new FormData();
@@ -90,7 +87,9 @@ export async function transcribeAudio(input: TranscribeInput, deps: TranscribeDe
   form.append('language', input.language && /^[a-z]{2}$/.test(input.language) ? input.language : 'pt');
   form.append('response_format', 'verbose_json');
   form.append('temperature', '0');
-  form.append('prompt', input.prompt ?? VOCAB_PROMPT);
+  // No default vocabulary list: Whisper can transcribe the hint itself over background noise.
+  // Explicit prompts remain available to trusted server callers; the public route never accepts one.
+  if (input.prompt?.trim()) form.append('prompt', input.prompt.trim());
 
   let response: Response;
   try {

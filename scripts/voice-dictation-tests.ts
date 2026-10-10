@@ -3,6 +3,7 @@ import { cleanTranscript, composeDictation, fixDomainWords, holdPartial, looksLi
 import { LinearResampler } from '../shared/voiceResample.js';
 import { bytesToBase64, encodeWavPcm16, wavStats } from '../shared/voiceWav.js';
 import { Segmenter, type SegmenterEvent } from '../shared/voiceSegmenter.js';
+import { acousticRms } from '../shared/voiceActivity.js';
 import { MAX_AUDIO_BASE64, handleTranscribeAudio, segmentoSuspeito, transcribeAudio } from '../server/ai/transcribe.js';
 import { exigirVivacidade } from './audit-liveness.js';
 import { dictationChange, dictationWordDelay } from '../shared/voiceReveal.js';
@@ -30,6 +31,19 @@ const viva = (o: string, n: number, min = 1) => exigirVivacidade((m) => { throw 
 
 const tone = (seconds: number, amplitude = 0.3) => Float32Array.from({ length: Math.round(16000 * seconds) }, (_, i) => amplitude * Math.sin((2 * Math.PI * 220 * i) / 16000));
 const silence = (seconds: number) => new Float32Array(Math.round(16000 * seconds));
+// Flat sine waves exercise energy/short words. Long speech needs a changing envelope;
+// a 20 s constant sine is a hum, not a recording of a sentence.
+const voiced = (seconds: number, amplitude = .3) => Float32Array.from({ length: Math.round(16000 * seconds) }, (_, i) => {
+  const t = i / 16000;
+  return amplitude * (.65 + .3 * Math.sin(2 * Math.PI * 3 * t)) * Math.sin(2 * Math.PI * 220 * t);
+});
+const staticNoise = (seconds: number, amplitude = .04) => {
+  let seed = 12345;
+  return Float32Array.from({ length: Math.round(16000 * seconds) }, () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return amplitude * (seed / 0xffffffff * 2 - 1);
+  });
+};
 const wavB64 = (samples: Float32Array) => bytesToBase64(encodeWavPcm16(samples));
 
 /* ------------------------------------------------------------------ texto */
@@ -233,7 +247,7 @@ test('segmentador: duas frases separadas por 1 s de silêncio saem separadas e e
 
 test('segmentador: fala contínua é cortada no limite e o resto sai no flush', () => {
   const seg = new Segmenter();
-  const events = feed(seg, tone(20));
+  const events = feed(seg, voiced(20));
   const limite = phrases(events);
   ok(limite.length === 1 && limite[0].reason === 'limite', `corte por limite: ${JSON.stringify(limite.map((p) => p.reason))}`);
   const duracao = limite[0].audio.length / 16000;
@@ -264,6 +278,34 @@ test('segmentador: snapshot dá a frase em andamento (para o texto parcial) e so
   ok(parcial !== null && parcial.length / 16000 > 1.8 && seg.speaking, 'sem snapshot durante a fala');
   feed(seg, silence(1.2));
   ok(seg.snapshot() === null && !seg.speaking, 'snapshot sobrou depois de fechar');
+});
+
+test('áudio: offset contínuo, buffer travado e valores inválidos não são voz', () => {
+  for (const audio of [new Float32Array(16000).fill(.08), new Float32Array(16000).fill(NaN), new Float32Array(16000).fill(Infinity)]) {
+    ok(acousticRms(audio) === 0, 'buffer sem sinal acústico tem energia de fala');
+    const seg = new Segmenter();
+    ok(phrases([...feed(seg, audio), ...seg.flush()]).length === 0, 'buffer travado virou frase');
+  }
+  ok(acousticRms(voiced(.45)) > .1, 'sinal com voz perdeu a energia');
+});
+
+test('segmentador: 45 s de silêncio, zumbido e ruído estático não geram transcrições repetidas', () => {
+  const cases = [silence(45), tone(45, .04), staticNoise(45), new Float32Array(16000 * 45).fill(.06)];
+  for (const audio of cases) {
+    const seg = new Segmenter();
+    ok(phrases([...feed(seg, audio), ...seg.flush()]).length === 0, 'ruído contínuo gerou requisições de transcrição');
+    ok(seg.snapshot() === null, 'ruído conservou hipótese parcial');
+    const next = phrases(feed(seg, cat(silence(1), voiced(.45), silence(1))));
+    ok(next.length === 1, 'a proteção contra ruído impediu a próxima palavra curta');
+  }
+});
+
+test('segmentador: a fala com offset e fundo estático continua reconhecida', () => {
+  const audio = voiced(6, .12), background = staticNoise(6, .005);
+  for (let i = 0; i < audio.length; i++) audio[i] += background[i] + .06;
+  const seg = new Segmenter();
+  const result = phrases(feed(seg, cat(silence(1), audio, silence(1))));
+  ok(result.length === 1 && result[0].speechMs > 5000, 'offset/fundo provocou descarte da fala');
 });
 
 /* ---------------------------------------------------------------- servidor */
@@ -297,10 +339,11 @@ const fakeSession = (settleTimeoutMs = 100, onUtterance?: (text: string) => void
     startCapture: async (callback, _url, onInterrupted) => { capture = callback; interrupted = onInterrupted; return { contextRate: 16000, setMuted: muted => mutes.push(muted), stop: async () => { releases++; } }; },
   });
   const phrase = (seconds = 0.6, pause = 1) => {
-    const audio = cat(tone(seconds), silence(pause));
+    const audio = cat(voiced(seconds), silence(pause));
     for (let i = 0; i < audio.length; i += 1024) capture(audio.subarray(i, i + 1024));
   };
-  return { session, phrase, views, notices, finals, mutes, released: () => releases, interrupt: () => interrupted?.() };
+  const pcm = (audio: Float32Array) => { for (let i = 0; i < audio.length; i += 1024) capture(audio.subarray(i, i + 1024)); };
+  return { session, phrase, pcm, views, notices, finals, mutes, released: () => releases, interrupt: () => interrupted?.() };
 };
 
 test('sessão: respostas de rede invertidas preservam a ordem das frases na barra', async () => {
@@ -358,6 +401,19 @@ test('conversa: entrega cada fala uma vez, em ordem, e segue capturando', async 
   } finally { f.session.cancel(); }
 });
 
+test('conversa: microfone aberto sem fala não chama backend nem envia mensagens; falas iguais continuam válidas', async () => {
+  const delivered: string[] = [], f = fakeSession(100, text => delivered.push(text));
+  await f.session.start();
+  try {
+    f.pcm(silence(90)); f.pcm(staticNoise(45)); f.pcm(silence(1));
+    ok(f.finals.length === 0 && delivered.length === 0, 'silêncio/estática entrou na fila de ações');
+    f.phrase(.45); f.finals[0].resolve('Sim.'); await settle();
+    f.pcm(silence(30)); f.phrase(.45); f.finals[1].resolve('Sim.'); await settle();
+    ok(delivered.join('|') === 'Sim.|Sim.', 'deduplicação apagou uma resposta realmente repetida');
+    f.pcm(silence(45)); ok(f.finals.length === 2, 'silêncio após uma fala reutilizou a transcrição anterior');
+  } finally { f.session.cancel(); }
+});
+
 test('conversa: corte de áudio longo espera a pausa e concatena todos os fragmentos', async () => {
   const delivered: string[] = [];
   const f = fakeSession(100, text => delivered.push(text));
@@ -370,6 +426,19 @@ test('conversa: corte de áudio longo espera a pausa e concatena todos os fragme
     ok(f.finals.length === 2, 'continuação não foi transcrita');
     f.finals[1].resolve('para auxiliar administrativo.'); await settle();
     ok(delivered.join('|') === 'Altere o meu cargo para auxiliar administrativo.', 'fala longa foi separada em ações');
+  } finally { f.session.cancel(); }
+});
+
+test('conversa: ruído depois do corte longo não autoriza o prefixo incompleto do comando', async () => {
+  const delivered: string[] = [], f = fakeSession(100, text => delivered.push(text));
+  await f.session.start();
+  try {
+    f.phrase(16, 0); ok(f.finals.length === 1, 'corte longo não abriu a transcrição');
+    f.pcm(staticNoise(5, .08)); f.finals[0].resolve('Remova o'); await settle();
+    ok(delivered.length === 0, 'ruído autorizou um comando incompleto');
+    f.pcm(silence(1)); f.phrase(); ok(f.finals.length === 2, 'ruído abriu uma transcrição adicional');
+    f.finals[1].resolve('Minha idade é 24.'); await settle();
+    ok(delivered.join('|') === 'Minha idade é 24.', 'fala seguinte ficou bloqueada pelo ruído');
   } finally { f.session.cancel(); }
 });
 
@@ -502,6 +571,32 @@ test('servidor: silêncio e áudio curtíssimo NÃO chamam o provedor', async ()
   ok(chamadas === 0, `o provedor foi chamado ${chamadas} vez(es) para áudio sem fala (o Groq inventa "E aí" em silêncio)`);
 });
 
+test('servidor: energia DC, zumbido/estática fortes não acionam Whisper mesmo que ele inventasse a frase da imagem', async () => {
+  let calls = 0;
+  const spy = (async () => { calls++; return groqOk({ text: 'Excel, atendimento ao cliente, notas fiscais, CNH, LinkedIn, WhatsApp.', segments: [{ text: 'Excel, atendimento ao cliente, notas fiscais, CNH, LinkedIn, WhatsApp.', no_speech_prob: 0, avg_logprob: 0 }] }); }) as typeof fetch;
+  for (const audio of [new Float32Array(64000).fill(.1), tone(4, .04), staticNoise(4)]) {
+    const result = await transcribeAudio({ audio: encodeWavPcm16(audio), mimeType: 'audio/wav' }, { apiKey: 'test', fetch: spy });
+    ok(result.text === '' && result.skipped === 'silencio', 'ruído virou texto enviado pelo provedor');
+  }
+  ok(calls === 0, `foram pagas ${calls} chamadas para ruído`);
+});
+
+test('servidor: a frase da imagem não está numa lista proibida quando há fala válida', async () => {
+  const expected = 'Excel, atendimento ao cliente, notas fiscais, CNH, LinkedIn, WhatsApp.';
+  let prompt: FormDataEntryValue | null | undefined;
+  const spy = (async (_url, init) => { prompt = (init?.body as FormData).get('prompt'); return groqOk({ text: expected, segments: [{ text: expected, no_speech_prob: .01, avg_logprob: -.2 }] }); }) as typeof fetch;
+  const result = await transcribeAudio({ audio: encodeWavPcm16(voiced(5)), mimeType: 'audio/wav' }, { apiKey: 'test', fetch: spy });
+  ok(result.text === expected && prompt === null, 'frase legítima foi apagada ou a dica de vocabulário ainda foi enviada');
+});
+
+test('servidor: dica explícita somente do chamador interno; rota pública ignora prompt do cliente', async () => {
+  const prompts: Array<FormDataEntryValue | null> = [];
+  const spy = (async (_url, init) => { prompts.push((init?.body as FormData).get('prompt')); return groqOk({ text: 'Gleyse.' }); }) as typeof fetch;
+  await transcribeAudio({ audio: encodeWavPcm16(voiced(.6)), mimeType: 'audio/wav', prompt: ' Gleyse ' }, { apiKey: 'test', fetch: spy });
+  const res = makeRes(); await handleTranscribeAudio(req({ audio: wavB64(voiced(.6)), prompt: 'Inventar Excel WhatsApp' }), res, { fetch: spy });
+  ok(prompts[0] === 'Gleyse' && prompts[1] === null, 'rota aceitou um prompt do cliente ou dica interna foi alterada');
+});
+
 test('servidor: fala vai ao Groq com os parâmetros certos e a resposta é limpa', async () => {
   let url = '';
   let headers: Record<string, string> = {};
@@ -528,7 +623,7 @@ test('servidor: fala vai ao Groq com os parâmetros certos e a resposta é limpa
   ok(url === 'https://api.groq.com/openai/v1/audio/transcriptions', `URL: ${url}`);
   ok(headers.Authorization === 'Bearer test-key-nao-e-segredo', 'cabeçalho de autorização ausente');
   ok(f.get('model') === 'whisper-large-v3-turbo' && f.get('language') === 'pt' && f.get('response_format') === 'verbose_json', 'parâmetros do Groq errados');
-  ok(String(f.get('prompt')).includes('Currículo'), 'dica de vocabulário ausente');
+  ok(!f.has('prompt'), 'lista de vocabulário pode ser inventada como transcrição no ruído');
   ok(!JSON.stringify(res.body).includes('test-key'), 'a chave vazou na resposta');
   ok(segmentoSuspeito({ no_speech_prob: 0.9, avg_logprob: -1.8 }) && segmentoSuspeito({ compression_ratio: 3 }) && !segmentoSuspeito({ no_speech_prob: 0.9, avg_logprob: -0.2 }), 'regra de segmento suspeito errada');
 });

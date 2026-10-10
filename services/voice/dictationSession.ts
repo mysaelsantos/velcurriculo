@@ -193,7 +193,12 @@ export class DictationSession {
       this.partialToken += 1;
       this.tentative = '';
       // Um fragmento curto depois do limite ainda encerra a fala anterior.
-      if (this.cb.onUtterance && this.slots.length) this.slots[this.slots.length - 1].closesTurn = true;
+      if (this.cb.onUtterance && this.slots.length) {
+        const last = this.slots[this.slots.length - 1];
+        // Noise cannot authorize the prefix of an unfinished long command.
+        if (event.reason === 'ruido' && !last.closesTurn) last.failed = true;
+        last.closesTurn = true;
+      }
       this.emit();
       return;
     }

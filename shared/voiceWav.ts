@@ -1,3 +1,5 @@
+import { STEADY_NOISE_SECONDS, steadyEnergy } from './voiceActivity.js';
+
 /**
  * WAV PCM 16 bits mono — formato que o Whisper (e o Groq) aceitam sem conversão — e base64.
  * Puro (sem DOM): serve ao navegador, ao servidor e aos testes.
@@ -41,7 +43,7 @@ export function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-export type WavStats = { sampleRate: number; durationS: number; rms: number; activeRatio: number };
+export type WavStats = { sampleRate: number; durationS: number; rms: number; activeRatio: number; steadyNoise: boolean };
 
 /**
  * Lê um WAV PCM16 mono e mede a energia: duração, RMS geral e a fração de janelas de 20 ms com
@@ -79,25 +81,32 @@ export function wavStats(bytes: Uint8Array, activeRms = 0.012): WavStats | null 
   if (dataStart < 0 || bits !== 16 || channels < 1 || !rate) return null;
 
   const frames = Math.floor(dataSize / (2 * channels));
-  if (frames === 0) return { sampleRate: rate, durationS: 0, rms: 0, activeRatio: 0 };
+  if (frames === 0) return { sampleRate: rate, durationS: 0, rms: 0, activeRatio: 0, steadyNoise: false };
 
   const window = Math.max(1, Math.round(rate * 0.02));
   let sumSquares = 0;
   let windows = 0;
   let active = 0;
   let windowSum = 0;
+  let windowMean = 0;
   let windowCount = 0;
+  let energySum = 0, energySquares = 0;
   for (let i = 0; i < frames; i += 1) {
     const sample = view.getInt16(dataStart + i * 2 * channels, true) / 32768;
     sumSquares += sample * sample;
     windowSum += sample * sample;
+    windowMean += sample;
     windowCount += 1;
     if (windowCount === window) {
       windows += 1;
-      if (Math.sqrt(windowSum / windowCount) > activeRms) active += 1;
+      const energy = Math.sqrt(Math.max(0, windowSum / windowCount - (windowMean / windowCount) ** 2));
+      if (energy > activeRms) { active += 1; energySum += energy; energySquares += energy * energy; }
       windowSum = 0;
+      windowMean = 0;
       windowCount = 0;
     }
   }
-  return { sampleRate: rate, durationS: frames / rate, rms: Math.sqrt(sumSquares / frames), activeRatio: windows ? active / windows : 0 };
+  const mean = active ? energySum / active : 0;
+  return { sampleRate: rate, durationS: frames / rate, rms: Math.sqrt(sumSquares / frames), activeRatio: windows ? active / windows : 0,
+    steadyNoise: active * window / rate >= STEADY_NOISE_SECONDS && active / windows > 0.8 && steadyEnergy(mean, energySquares / active - mean * mean) };
 }
