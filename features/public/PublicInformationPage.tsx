@@ -7,11 +7,11 @@ import BottomNavBar, { type BottomNavItem } from '../../components/ui/bottom-nav
 import { PublicInformationLink } from './PublicInformationLinks';
 import { closePublicPage, openPublicPage } from './publicRoutes';
 
-const MOBILE_PAGE_ICONS = { service: BookOpen, terms: ScrollText, privacy: ShieldCheck, cookies: Cookie };
+const PAGE_ICONS = { service: BookOpen, terms: ScrollText, privacy: ShieldCheck, cookies: Cookie };
 const MOBILE_LABEL_WIDTH = { service: 90, terms: 44, privacy: 70, cookies: 48 };
 const MOBILE_PAGES: BottomNavItem<PublicPageId>[] = PUBLIC_PAGE_ORDER.map(id => ({
   id, label: PUBLIC_DOCUMENTS[id].label, href: PUBLIC_DOCUMENTS[id].path,
-  icon: MOBILE_PAGE_ICONS[id], labelWidth: MOBILE_LABEL_WIDTH[id],
+  icon: PAGE_ICONS[id], labelWidth: MOBILE_LABEL_WIDTH[id],
 }));
 
 export default function PublicInformationPage({ page }: { page: PublicPageId }) {
@@ -30,7 +30,10 @@ export default function PublicInformationPage({ page }: { page: PublicPageId }) 
     scroll.current?.querySelector<HTMLElement>(`#${page}-${id}`)?.scrollIntoView({ block: 'start', behavior: reduced ? 'instant' : 'smooth' });
   };
   const toc = <ol>{doc.sections.map(section => <li key={section.id}><a href={`#${page}-${section.id}`} onClick={event => goToSection(event, section.id)}>{section.title.replace(/^\d+\. /, '')}</a></li>)}</ol>;
-  const pages = <>{PUBLIC_PAGE_ORDER.map(id => <PublicInformationLink key={id} page={id} aria-current={id === page ? 'page' : undefined}>{PUBLIC_DOCUMENTS[id].label}</PublicInformationLink>)}</>;
+  const pages = <>{PUBLIC_PAGE_ORDER.map(id => {
+    const Icon = PAGE_ICONS[id];
+    return <PublicInformationLink key={id} page={id} aria-current={id === page ? 'page' : undefined}><Icon size={20} strokeWidth={2} aria-hidden="true" /><span>{PUBLIC_DOCUMENTS[id].label}</span></PublicInformationLink>;
+  })}</>;
   return <div className="vel-public-page" data-public-page={page}>
     <div className="vel-public-top-blur" aria-hidden="true"><GradualBlur target="parent" position="top" height="100%" strength={2} divCount={6} curve="bezier" exponential /></div>
     <header className="vel-public-header">
