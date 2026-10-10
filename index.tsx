@@ -11,6 +11,7 @@ import './index.css';
 import { velAccountRoute } from './features/vel/velRoutes';
 import { installFocusRingFade } from './services/focusRingFade';
 import { installRoundedCarets } from './services/roundedCaret';
+import PublicInformationBoundary from './features/public/PublicInformationBoundary';
 
 installFocusRingFade();
 installRoundedCarets();
@@ -89,12 +90,10 @@ const SCREENS = {
   classic: () => import('./App'),
 };
 const screen: keyof typeof SCREENS = isUserPortalRoute ? 'portal' : isVelRoute ? 'vel' : 'classic';
-const boot: Promise<React.ComponentType> = SCREENS[screen]().then(module => module.default);
-
-boot.then(Component => {
-  root.render(
-    <React.StrictMode>
-      <Component />
-    </React.StrictMode>
-  );
-});
+const Workspace = React.lazy(SCREENS[screen]);
+// Public documents can load immediately, in parallel with the preserved workspace.
+root.render(
+  <React.StrictMode>
+    <PublicInformationBoundary><React.Suspense fallback={null}><Workspace /></React.Suspense></PublicInformationBoundary>
+  </React.StrictMode>
+);

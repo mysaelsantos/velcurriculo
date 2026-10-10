@@ -132,6 +132,8 @@ export function useVelFlow() {
   const [unread, setUnread] = useState(0);
   const [flash, setFlash] = useState<string | null>(null);
   const [resumeOffer, setResumeOffer] = useState<Draft | null>(null);
+  // Recolher o painel preserva as boas-vindas; abrir outra etapa encerra esse card.
+  const [welcomeOffer, setWelcomeOffer] = useState<Draft | null>(null);
   const [commercialOrigin,setCommercialOrigin]=useState<CommercialResumeOrigin|null>(null);
   const incomingLink=useRef<AbortController|null>(null),incomingCode=useRef<string|null>(null);
   const [intro, setIntro] = useState<'show' | 'leaving' | null>('show');
@@ -259,9 +261,13 @@ export function useVelFlow() {
   useEffect(() => {
     const draft = readDraft() || readClassicDraft();
     if (draft) {
-      setResumeOffer(draft);
+      if (!draft.commercial) setResumeOffer(draft);
       setIntro(null);
-      if(draft.commercial){setCommercialOrigin(draft.commercial);setResume(draft.resume);resumeRef.current=draft.resume;setFlow({...draft.flow,view:'cv',phase:2,open:false,list:false,edit:false});}
+      if(draft.commercial){
+        const welcomeFlow: Flow={...draft.flow,step:pending(draft.flow.done,draft.flow.bin)[0]||'pay',view:'cv',phase:2,open:true,list:false,edit:false};
+        setCommercialOrigin(draft.commercial);setResume(draft.resume);resumeRef.current=draft.resume;
+        setFlow(welcomeFlow);setWelcomeOffer({...draft,flow:welcomeFlow});
+      }
     }
 
     // Link do WhatsApp (?continuar=CODIGO): o que o cliente preencheu la vence o rascunho local,
@@ -274,7 +280,7 @@ export function useVelFlow() {
       incomingCode.current=codigo;
       const request=new AbortController();incomingLink.current=request;
       window.history.replaceState(null, '', window.location.pathname);
-      setResumeOffer(null);setIntro(null);setTyping(true);
+      setResumeOffer(null);setWelcomeOffer(null);setIntro(null);setTyping(true);
       // Let an effect cleanup cancel the request before it starts (including StrictMode's rehearsal).
       Promise.resolve().then(()=>request.signal.aborted?null:fetch('/api/continuar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo }),signal:request.signal }))
         .then(async (resposta) => {
@@ -306,8 +312,9 @@ export function useVelFlow() {
             // o cliente que saiu do WhatsApp ve o que montou antes de escolher o que fazer.
             setResume(doWhatsapp.resume);
             resumeRef.current = doWhatsapp.resume;
-            setFlow({ ...doWhatsapp.flow, view: 'cv', phase: 2, open: false, list: false, edit: false });
-            setResumeOffer(doWhatsapp);
+            const welcomeFlow: Flow={...doWhatsapp.flow,step:doWhatsapp.whatsappPagamento==='pago'&&readPaidSnapshots().includes(versionId(doWhatsapp.resume))?'download':pending(doWhatsapp.flow.done,doWhatsapp.flow.bin)[0]||'pay',view:'cv',phase:2,open:true,list:false,edit:false};
+            setFlow(welcomeFlow);
+            setWelcomeOffer({...doWhatsapp,flow:welcomeFlow});
             setIntro(null);
           } else {
             // A falha precisa aparecer também quando há uma prévia comercial salva neste navegador.
@@ -333,6 +340,10 @@ export function useVelFlow() {
     }
     return()=>incomingLink.current?.abort();
   }, []);
+
+  useEffect(()=>{
+    if(welcomeOffer&&(flow.list||flow.edit||workspace||flow.step!==welcomeOffer.flow.step))setWelcomeOffer(null);
+  },[welcomeOffer,flow.list,flow.edit,flow.step,workspace]);
 
   useEffect(() => {
     if (resumeOffer || !flow.done.length) return;
@@ -523,6 +534,7 @@ export function useVelFlow() {
   /* ---------------- navegação entre etapas ---------------- */
 
   const openStep = useCallback((step: StepKey, edit = false) => {
+    setWelcomeOffer(null);
     setFlow(f => ({ ...f, step, open: true, list: false, edit, dir: 1, returnStep: undefined }));
   }, []);
 
@@ -548,6 +560,7 @@ export function useVelFlow() {
    * assim "Salvar" fecha o painel em vez de seguir para a próxima etapa pendente (ver `commit`).
    */
   const openCard = useCallback((target: EditTarget) => {
+    setWelcomeOffer(null);
     const f = flowRef.current;
     const r = resumeRef.current;
     const collection=target.step==='exp'||target.step==='period'?'experiences':target.step==='edu'?'education':target.step==='courses'?'courses':target.step==='langs'?'languages':undefined;
@@ -695,6 +708,7 @@ export function useVelFlow() {
       return;
     }
     if (a.step) {
+      setWelcomeOffer(null);
       setPicker(false);
       setCropping(false);
       setTerms(false);
@@ -1148,7 +1162,7 @@ export function useVelFlow() {
   /* ---------------- reinício, rascunho e histórico ---------------- */
 
   const hardReset = useCallback(() => {
-    incomingLink.current?.abort();incomingLink.current=null;incomingCode.current=null;setResumeOffer(null);
+    incomingLink.current?.abort();incomingLink.current=null;incomingCode.current=null;setResumeOffer(null);setWelcomeOffer(null);
     setCommercialOrigin(null);
     workspaceAttempt.current++;setWorkspace(null);
     chatEpoch.current++;
@@ -1167,7 +1181,8 @@ export function useVelFlow() {
   }, []);
 
   const continueDraft = useCallback(() => {
-    const d = resumeOffer;
+    // A conversa pode alterar o currículo enquanto este card está recolhido.
+    const d = resumeOffer || (welcomeOffer ? {...welcomeOffer,resume:resumeRef.current,flow:flowRef.current} : null);
     if (!d) return;
     setCommercialOrigin(d.commercial||null);
     chatEpoch.current++;
@@ -1180,6 +1195,7 @@ export function useVelFlow() {
     resumeRef.current = d.resume;
     setFlow({ ...d.flow, expIdx: d.flow.expIdx || 0, eduIdx: d.flow.eduIdx || 0, view: d.flow.phase === 2 ? 'cv' : 'chat', step: d.whatsappPagamento === 'pago' && readPaidSnapshots().includes(versionId(d.resume)) ? 'download' : d.flow.phase === 1 ? d.flow.step : next || 'pay', open: true, list: false, edit: d.flow.phase === 1 && d.flow.edit });
     setResumeOffer(null);
+    setWelcomeOffer(null);
 
     // Pix aberto antes de fechar o navegador: reabre onde parou e já consulta se foi pago.
     // Só vale para a mesma versão do currículo (regra de produção).
@@ -1193,7 +1209,7 @@ export function useVelFlow() {
     } else if (session) {
       clearPixSession();
     }
-  }, [checkPix, later, pending, resumeOffer]);
+  }, [checkPix, later, pending, resumeOffer, welcomeOffer]);
 
   /** Card do WhatsApp, "Só quero ver o currículo": aplica o rascunho e deixa o currículo na tela. */
   const viewDraft = useCallback(() => {
@@ -1209,7 +1225,7 @@ export function useVelFlow() {
   }, [hardReset]);
 
   const openSaved = useCallback((saved: SavedResume) => {
-    incomingLink.current?.abort();incomingLink.current=null;incomingCode.current=null;setResumeOffer(null);
+    incomingLink.current?.abort();incomingLink.current=null;incomingCode.current=null;setResumeOffer(null);setWelcomeOffer(null);
     setCommercialOrigin(null);
     chatEpoch.current++;
     journal.current.reset(createId());dialogue.current={session:journal.current.session,revision:journal.current.revision,touchedAt:Date.now()};
@@ -1244,7 +1260,7 @@ export function useVelFlow() {
     agree, setAgree, terms, setTerms, nudge, coupon, setCoupon, appliedCoupon, couponMsg, couponBusy, applyCoupon,
     pix, pixState, pixNote, startPix, checkPix, price, isPaid,
     dl, download, rating, setRating, rateTags, setRateTags, rateText, setRateText, finishRate,
-    first, user, asst, commit, openStep, close, openCard, cardNonce, focus, clearFocus, canEditFromPreview, runAction, pickStart, handleText,
+    first, user, asst, commit, openStep, close, openCard, cardNonce, focus, clearFocus, canEditFromPreview, runAction, pickStart, handleText, welcomeOffer,
     patchResume, setQrLinks, setPersonal, patchExperience, setPeriod, setEducation, setBin,
     selectExperience, addExperience, removeExperience, reorderExperiences, updateExperience, patchEducation, selectEducation, addEducation, removeEducation, reorderEducation,
     hardReset, continueDraft, viewDraft, discardDraft, openSaved, beginIntro,

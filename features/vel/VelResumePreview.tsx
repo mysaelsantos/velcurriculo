@@ -23,14 +23,20 @@ const CanvaEnginePreview = React.lazy(() => import('../../components/CanvaEngine
  * Tocar numa parte do currículo (`onEditTarget`) também não mexe neles: a camada
  * `PreviewTargetLayer` fica na moldura desta tela e lê o documento que já temos aqui.
  */
-export default function VelResumePreview({ resume, isPaid, showFillHints, onEditTarget, editEnabled = false }: {
+export default function VelResumePreview({ resume, isPaid, showFillHints, onEditTarget, editEnabled = false, keyboardOpen = false }: {
   resume: ResumeData;
   isPaid: boolean;
   showFillHints: boolean;
   /** Toque (ou clique) numa parte do currículo. */
   onEditTarget?: (hit: PageHit) => void;
   editEnabled?: boolean;
+  /** Preserva o enquadramento anterior enquanto a área do preview rola acima do teclado. */
+  keyboardOpen?: boolean;
 }) {
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const fullHeight = useRef(0);
+  const keyboardRef = useRef(keyboardOpen);
+  keyboardRef.current = keyboardOpen;
   const frameRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const slotRef = useRef<HTMLDivElement>(null);
@@ -42,6 +48,21 @@ export default function VelResumePreview({ resume, isPaid, showFillHints, onEdit
   const [shield, setShield] = useState(false);
   const shieldTimer = useRef<number | null>(null);
   const longPress = useRef<{ timer: number | null; x: number; y: number }>({ timer: null, x: 0, y: 0 });
+
+  useLayoutEffect(() => {
+    const layout = layoutRef.current;
+    if (!layout) return;
+    const measure = () => {
+      const editing = document.activeElement?.matches('input, textarea, [contenteditable="true"]');
+      // A animação do teclado começa antes de atingir o limiar de keyboardOpen.
+      const shrinkingForKeyboard = editing && window.visualViewport && window.visualViewport.height < window.innerHeight - 1;
+      if (!keyboardRef.current && !shrinkingForKeyboard) fullHeight.current = layout.clientHeight;
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(layout);
+    return () => observer.disconnect();
+  }, []);
 
   useLayoutEffect(() => {
     const slot = slotRef.current;
@@ -88,7 +109,7 @@ export default function VelResumePreview({ resume, isPaid, showFillHints, onEdit
   }, [resume]);
 
   const pageCount = canvaDocument?.pages.length || 1;
-  const { handlers: swipeHandlers, swipeStyle } = useSwipeNavigation(pageCount, currentPage, setCurrentPage);
+  const { handlers: swipeHandlers, swipeStyle } = useSwipeNavigation(pageCount, currentPage, setCurrentPage, keyboardOpen);
   const color = resume.style?.color || '#002e9e';
   const paginationTextColor = useMemo(() => getHeaderContrastColors(color).primary, [color]);
   const isTemplateTransitioning = isLoading && Boolean(canvaDocument) && canvaDocument?.theme.template !== (resume.style?.template || 'template-modern');
@@ -106,14 +127,14 @@ export default function VelResumePreview({ resume, isPaid, showFillHints, onEdit
   };
 
   return (
-    <div className="vel-preview-layout">
+    <div ref={layoutRef} className="vel-preview-layout" style={keyboardOpen && fullHeight.current ? { height: fullHeight.current } : undefined}>
       <UnpaidPrintGuard active={!isPaid} />
       <div ref={slotRef} className="vel-preview-sheet-slot">
         <div id="resume-preview" className="w-full">
           <div
             ref={frameRef}
             className="vel-page-frame w-full"
-            style={{ position: 'relative', touchAction: 'pinch-zoom', userSelect: 'none', ...swipeStyle }}
+            style={{ position: 'relative', touchAction: keyboardOpen ? 'pan-y pinch-zoom' : 'pinch-zoom', userSelect: 'none', ...swipeStyle }}
             onTouchStart={event => {
               swipeHandlers.onTouchStart(event);
               const touch = event.touches[0];
@@ -128,6 +149,10 @@ export default function VelResumePreview({ resume, isPaid, showFillHints, onEdit
             }}
             onTouchEnd={() => {
               swipeHandlers.onTouchEnd();
+              clearLongPress();
+            }}
+            onTouchCancel={() => {
+              swipeHandlers.onTouchCancel();
               clearLongPress();
             }}
             onMouseDown={swipeHandlers.onMouseDown}

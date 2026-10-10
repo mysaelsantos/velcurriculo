@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { formatBRL } from './velModel';
+import { VelLogo } from './VelLogo';
+import { PublicInformationLinks } from '../public/PublicInformationLinks';
+export { VelLogo } from './VelLogo';
 
 /**
  * Abertura com o carrossel 3D dos três modelos (porta fiel do protótipo).
@@ -21,15 +24,6 @@ const wrap3 = (x: number) => ((((x + 1.5) % 3) + 3) % 3) - 1.5;
 
 type Rect = { l: number; t: number; w: number; h: number };
 type Viewer = { idx: number; phase: 'from' | 'open' | 'back'; from: Rect; to: Rect & { pillTop: number } };
-
-export const VelLogo = ({ style, logoRef }: { style?: React.CSSProperties; logoRef?: React.Ref<SVGSVGElement> }) => (
-  <svg ref={logoRef} width="108" height="20" viewBox="0 0 108 20" role="img" aria-label="Vel currículo" style={{ display: 'block', overflow: 'visible', ...style }}>
-    <text x="0" y="16.1" textLength={108} lengthAdjust="spacingAndGlyphs" fill="#0075e3" fontFamily="Poppins, system-ui, sans-serif" fontSize="19.5">
-      <tspan fontWeight="700" letterSpacing="-0.9">Vel</tspan>
-      <tspan dx="3.4" fontWeight="400">currículo</tspan>
-    </text>
-  </svg>
-);
 
 export default function VelIntro({ leaving, onBegin, rootRef, headerLogoRef, desktop = false, price }: { leaving: boolean; onBegin: (idx: number) => void; rootRef: React.RefObject<HTMLDivElement>; headerLogoRef: React.RefObject<SVGSVGElement>; desktop?: boolean; price: number }) {
   const [inn, setInn] = useState(false);
@@ -171,6 +165,7 @@ export default function VelIntro({ leaving, onBegin, rootRef, headerLogoRef, des
           <button onClick={() => { if (!viewer) onBegin(idx); }} className="vel-hover-primary vel-press" style={{ height: 54, minWidth: 220, border: 'none', borderRadius: 999, background: '#0056d6', color: '#fff', fontSize: 16, fontWeight: 500, padding: '0 36px', cursor: 'pointer', transition: 'background .2s' }}>Começar</button>
           <span style={{ fontSize: 12.5, lineHeight: 1.4, color: '#5f6b7f', textAlign: 'center' }}>Baixe por <strong style={{ color: '#0056d6', fontWeight: 600 }}>{formatBRL(price)}</strong> · pagamento único</span>
         </div>
+        <PublicInformationLinks className="vel-intro-information" />
       </div>
 
       {viewer && (

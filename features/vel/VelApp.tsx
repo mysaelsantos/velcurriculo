@@ -20,6 +20,7 @@ import { afterPanelLayout, panelScrollBehavior } from './velPanelMotion';
 import { panelOnReopen } from './velPanelReopen';
 import VelAccountScreen from './VelAccountScreen';
 import { velAccountRoute } from './velRoutes';
+import { PublicInformationLinks } from '../public/PublicInformationLinks';
 import {COMMERCIAL_RESUME_NOTICE,COMMERCIAL_RESUME_LEGAL_NOTICE,COMMERCIAL_RESUME_LEGAL_SOURCES,COMMERCIAL_RESUME_CONTROLLER} from '../../shared/commercialResume';
 const VelWorkspaceCard=React.lazy(()=>import('./VelWorkspaceCard'));
 
@@ -123,7 +124,8 @@ function Drawer({ v, open, onClose }: { v: VelFlow; open: boolean; onClose: () =
             </button>
           ))}
         </div>
-        <button onClick={() => { onClose(); window.location.hash = '/perfil'; }} className="vel-hover-gray" style={{ marginTop: 'auto', display: 'flex', alignItems: 'center', gap: 10, padding: 10, borderTop: '1px solid #f0f2f5', border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', borderRadius: 12 }}>
+        <PublicInformationLinks className="vel-drawer-information" onNavigate={onClose} />
+        <button onClick={() => { onClose(); window.location.hash = '/perfil'; }} className="vel-hover-gray" style={{ marginTop: 'auto', display: 'flex', alignItems: 'center', gap: 10, padding: 10, border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', borderRadius: 12 }}>
           <span style={{ width: 34, height: 34, borderRadius: '50%', background: '#dbeafe', color: BLUE, fontWeight: 600, fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{(name || 'V')[0].toUpperCase()}</span>
           <span style={{ display: 'flex', flexDirection: 'column' }}>
             <span style={{ fontSize: 14, fontWeight: 500, color: '#0f1729' }}>{name || 'Visitante'}</span>
@@ -135,20 +137,11 @@ function Drawer({ v, open, onClose }: { v: VelFlow; open: boolean; onClose: () =
   );
 }
 
-/**
- * Boas-vindas de quem veio do WhatsApp ("continuar pelo site"). O curriculo dele ja esta na tela,
- * ATRAS do card (sem desfoque), para ele ver o que montou antes de escolher o que fazer.
- */
-function WhatsappWelcome({ v }: { v: VelFlow }) {
-  const [information,setInformation]=useState(false);
-  const dialog=useRef<HTMLDivElement>(null),wasInformation=useRef(false);
-  useLayoutEffect(()=>{
-    const frame=dialog.current;
-    const target=!information&&wasInformation.current?frame?.querySelector<HTMLElement>('[data-commercial-information]'):frame;
-    target?.focus({preventScroll:true});wasInformation.current=information;
-  },[information]);
-  const d = v.resumeOffer;
-  if (!d) return null;
+/** Boas-vindas no mesmo painel arrastável das etapas. */
+function SharedWelcomeBody({v}:{v:VelFlow}) {
+  const offer=v.welcomeOffer;
+  if(!offer)return null;
+  const d={...offer,resume:v.resume,flow:v.flow};
   const order = FORM_STEPS.filter(k => !(d.flow.bin === 'no' && (k === 'exp' || k === 'period')));
   const doneN = order.filter(k => d.flow.done.includes(k)).length;
   const pct = order.length ? Math.round(doneN / order.length * 100) : 0;
@@ -160,31 +153,7 @@ function WhatsappWelcome({ v }: { v: VelFlow }) {
   const commercial=!!d.commercial;
   const pago = !commercial&&d.whatsappPagamento === 'pago';
   const pixAberto = !commercial&&d.whatsappPagamento === 'pix_aberto';
-  return (
-    <div style={{ position: 'absolute', inset: 0, zIndex: 40, display: 'flex', alignItems: 'flex-end', justifyContent: 'center', padding: '24px 16px calc(16px + env(safe-area-inset-bottom))', boxSizing: 'border-box', background: 'linear-gradient(180deg, rgba(15,23,41,0) 0%, rgba(15,23,41,.06) 40%, rgba(15,23,41,.32) 100%)', animation: 'vin .3s ease both' }}>
-      <div ref={dialog} key={information?'information':'welcome'} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={information?'vel-commercial-info':'vel-wa-t'} onKeyDown={event=>{
-        if(event.key==='Escape'&&information){event.preventDefault();event.stopPropagation();setInformation(false);return;}
-        if(event.key!=='Tab')return;
-        const frame=event.currentTarget,items=Array.from(frame.querySelectorAll<HTMLElement>('button:not([disabled]),summary,a[href]')).filter(item=>item.getClientRects().length>0),first=items[0],last=items[items.length-1];
-        if(!first){event.preventDefault();return;}
-        if(event.shiftKey&&(document.activeElement===first||document.activeElement===frame)){event.preventDefault();last.focus();}
-        else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
-      }} style={{ width: '100%', maxWidth: 400, maxHeight:'100%',overflowY:'auto',minHeight:0,outline:'none', background: '#fff', borderRadius: 28, boxShadow: '0 -4px 40px rgba(15,23,41,.18), 0 0 0 1px rgba(15,23,41,.04)', padding: '24px 22px 12px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, textAlign: 'center', animation: 'vpop .5s cubic-bezier(.34,1.56,.64,1) both' }}>
-        {information&&commercial?<>
-          <span id="vel-commercial-info" style={{flexShrink:0,fontSize:20,fontWeight:500,color:'#0f1729'}}>Sobre este currículo</span>
-          <div data-commercial-info-body style={{width:'100%',minHeight:0,overflowY:'auto',overscrollBehavior:'contain',display:'flex',flexDirection:'column',gap:14}}>
-          <div style={{display:'flex',flexDirection:'column',gap:16,textAlign:'left',fontSize:13,lineHeight:1.6,color:'#5f6b7f'}}>{COMMERCIAL_RESUME_NOTICE.map(section=><div key={section.title}><strong style={{display:'block',fontWeight:500,color:'#0f1729',marginBottom:4}}>{section.title}</strong><p style={{margin:0}}>{section.text}</p></div>)}</div>
-          <details style={{width:'100%',boxSizing:'border-box',borderRadius:16,padding:'12px 14px',background:'#f7f8fa',textAlign:'left',fontSize:13,lineHeight:1.6,color:'#5f6b7f'}}>
-            <summary style={{cursor:'pointer',fontWeight:500,color:BLUE}}>LGPD e seus direitos</summary>
-            <div style={{display:'flex',flexDirection:'column',gap:14,marginTop:14}}>
-              {COMMERCIAL_RESUME_LEGAL_NOTICE.map(section=><div key={section.title}><strong style={{display:'block',fontWeight:500,color:'#0f1729',marginBottom:4}}>{section.title}</strong><p style={{margin:0}}>{section.text}</p></div>)}
-              <div style={{display:'flex',flexWrap:'wrap',gap:14}}>{COMMERCIAL_RESUME_LEGAL_SOURCES.map(source=><a key={source.url} href={source.url} target="_blank" rel="noopener noreferrer" style={{color:BLUE,textDecoration:'underline',textUnderlineOffset:3}}>{source.label}</a>)}</div>
-            </div>
-          </details>
-          <div style={{width:'100%',textAlign:'left',fontSize:12,lineHeight:1.6,color:'#5f6b7f'}}><strong style={{display:'block',fontWeight:500,color:'#0f1729'}}>Responsável e contato</strong><p style={{margin:0}}>{COMMERCIAL_RESUME_CONTROLLER.name} · {COMMERCIAL_RESUME_CONTROLLER.brand}</p><p style={{margin:'4px 0 0'}}>{COMMERCIAL_RESUME_CONTROLLER.contact}</p></div>
-          </div>
-          <button onClick={()=>setInformation(false)} className="vel-hover-primary vel-press-sm" style={{flexShrink:0,width:'100%',height:50,border:0,borderRadius:999,background:BLUE,color:'#fff',fontSize:15,fontWeight:500,cursor:'pointer'}}>Voltar ao currículo</button>
-        </>:<>
+  return <div style={{display:'flex',flexDirection:'column',alignItems:'center',gap:14,textAlign:'center'}}>
         <div style={{ position: 'relative' }}>
           {photo
             ? <img src={photo} alt="" style={{ width: 68, height: 68, borderRadius: '50%', objectFit: 'cover', boxShadow: '0 0 0 3px #fff, 0 0 0 4px #e3e7ed' }} />
@@ -193,8 +162,11 @@ function WhatsappWelcome({ v }: { v: VelFlow }) {
             {commercial?<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" aria-hidden="true"><path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z"/></svg>:<svg width="14" height="14" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.3 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7-2.8-1.1-4.6-4-4.7-4.2-.1-.2-1.1-1.5-1.1-2.9s.7-2.1 1-2.4c.3-.3.6-.3.8-.3h.6c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .5l-.3.5-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.3 2.4 1.5.3.1.5.1.6-.1l.9-1c.2-.3.4-.2.6-.1l2 1c.3.1.4.2.5.3.1.2.1.7-.1 1.3z" /></svg>}
           </span>
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div className="vel-sticky-title" style={{position:'sticky',top:20,zIndex:3,width:'100%',display:'flex',flexDirection:'column',gap:6}}>
+          <div className="vel-title-scroll-blur" aria-hidden="true"><GradualBlur target="parent" position="top" height="100%" strength={2} divCount={5} curve="bezier" exponential={true} /></div>
           <span id="vel-wa-t" style={{ fontSize: 21, fontWeight: 600, letterSpacing: '-.01em', color: '#0f1729' }}>{firstName ? `Oi, ${firstName}! 👋` : 'Oi! 👋'}</span>
+        </div>
+        <div>
           <span style={{ fontSize: 14, lineHeight: 1.55, color: '#5f6b7f' }}>
             {commercial?'Nossa equipe comercial preparou este currículo para você com a IA da Vel, a partir de informações profissionais públicas. Revise e ajuste o que quiser.':<>Que bom te ver por aqui. Este é o currículo que você montou no WhatsApp. {pago ? '' : falta > 0 ? 'Continue de onde parou, com a prévia ao vivo.' : 'Está tudo preenchido: confira e ajuste o que quiser.'}</>}
           </span>
@@ -215,10 +187,18 @@ function WhatsappWelcome({ v }: { v: VelFlow }) {
             <div style={{ height: '100%', width: `${pct}%`, background: BLUE, borderRadius: 3, transition: 'width .6s ease' }} />
           </div>
         </div>
-        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 2, marginTop: 2 }}>
+  </div>;
+}
+
+function SharedWelcomeActions({v,onInformation}:{v:VelFlow;onInformation:()=>void}) {
+  const d=v.welcomeOffer;
+  if(!d)return null;
+  const commercial=!!d.commercial,pago=!commercial&&d.whatsappPagamento==='pago';
+  const falta=v.pending().length;
+  return <div style={{display:'flex',flexDirection:'column',gap:2}}>
           {commercial?<>
             <button onClick={v.viewDraft} className="vel-hover-primary vel-press-sm" style={{height:52,border:'none',borderRadius:999,background:BLUE,color:'#fff',fontSize:15.5,fontWeight:500,cursor:'pointer'}}>Revisar e editar</button>
-            <button data-commercial-information onClick={()=>setInformation(true)} className="vel-hover-gray" style={{minHeight:46,border:'none',borderRadius:999,background:'transparent',color:BLUE,fontSize:13.5,fontWeight:500,cursor:'pointer'}}>Informações sobre este currículo</button>
+            <button data-commercial-information onClick={()=>onInformation()} className="vel-hover-gray" style={{minHeight:46,border:'none',borderRadius:999,background:'transparent',color:BLUE,fontSize:13.5,fontWeight:500,cursor:'pointer'}}>Informações sobre este currículo</button>
           </>:pago ? (
             <>
               <button onClick={v.viewDraft} className="vel-hover-primary vel-press-sm" style={{ height: 52, border: 'none', borderRadius: 999, background: BLUE, color: '#fff', fontSize: 15.5, fontWeight: 500, cursor: 'pointer' }}>Ver o currículo</button>
@@ -230,17 +210,51 @@ function WhatsappWelcome({ v }: { v: VelFlow }) {
               <button onClick={v.viewDraft} className="vel-hover-gray" style={{ height: 46, border: 'none', borderRadius: 999, background: 'transparent', color: BLUE, fontSize: 14.5, fontWeight: 500, cursor: 'pointer' }}>Só quero ver o currículo</button>
             </>
           )}
-        </div>
-        </>}
-      </div>
+  </div>;
+}
+
+function CommercialResumeInformation({onClose}:{onClose:()=>void}) {
+  const dialog=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{dialog.current?.focus({preventScroll:true});},[]);
+  return <div style={{position:'absolute',inset:0,zIndex:40,display:'flex',alignItems:'flex-end',justifyContent:'center',padding:'24px 16px calc(16px + env(safe-area-inset-bottom))',boxSizing:'border-box',background:'rgba(15,23,41,.28)',backdropFilter:'blur(8px) saturate(140%)',WebkitBackdropFilter:'blur(8px) saturate(140%)',animation:'vin .3s ease both'}}>
+    <div ref={dialog} className="vel-commercial-info-dialog" tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="vel-commercial-info" onKeyDown={event=>{
+      if(event.key==='Escape'){event.preventDefault();event.stopPropagation();onClose();return;}
+      if(event.key!=='Tab')return;
+      const frame=event.currentTarget,items=Array.from(frame.querySelectorAll<HTMLElement>('button:not([disabled]),summary,a[href]')).filter(item=>item.getClientRects().length>0),first=items[0],last=items[items.length-1];
+      if(!first){event.preventDefault();return;}
+      if(event.shiftKey&&(document.activeElement===first||document.activeElement===frame)){event.preventDefault();last.focus();}
+      else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
+    }} style={{position:'relative',width:'100%',maxWidth:400,maxHeight:'100%',overflow:'hidden',minHeight:0,outline:'none',background:'#fff',borderRadius:28,boxShadow:'0 -4px 40px rgba(15,23,41,.18),0 0 0 1px rgba(15,23,41,.04)',boxSizing:'border-box',display:'flex',flexDirection:'column',alignItems:'center',textAlign:'center',animation:'vpop .5s cubic-bezier(.34,1.56,.64,1) both'}}>
+          <div data-commercial-info-body style={{width:'100%',minHeight:0,flex:'1 1 auto',overflowY:'auto',overscrollBehavior:'contain'}}>
+          <div style={{display:'flex',flexDirection:'column',gap:14,padding:'24px 22px 98px',boxSizing:'border-box'}}>
+          <div className="vel-sticky-title vel-commercial-info-title" style={{position:'sticky',top:24,zIndex:3,flexShrink:0}}>
+            <div className="vel-title-scroll-blur" aria-hidden="true"><GradualBlur target="parent" position="top" height="100%" strength={2} divCount={5} curve="bezier" exponential={true} /></div>
+            <span id="vel-commercial-info" style={{fontSize:20,fontWeight:500,color:'#0f1729'}}>Sobre este currículo</span>
+          </div>
+          <div style={{display:'flex',flexDirection:'column',gap:16,textAlign:'left',fontSize:13,lineHeight:1.6,color:'#5f6b7f'}}>{COMMERCIAL_RESUME_NOTICE.map(section=><div key={section.title}><strong style={{display:'block',fontWeight:500,color:'#0f1729',marginBottom:4}}>{section.title}</strong><p style={{margin:0}}>{section.text}</p></div>)}</div>
+          <details style={{width:'100%',boxSizing:'border-box',borderRadius:16,padding:'12px 14px',background:'#f7f8fa',textAlign:'left',fontSize:13,lineHeight:1.6,color:'#5f6b7f'}}>
+            <summary style={{cursor:'pointer',fontWeight:500,color:BLUE}}>LGPD e seus direitos</summary>
+            <div style={{display:'flex',flexDirection:'column',gap:14,marginTop:14}}>
+              {COMMERCIAL_RESUME_LEGAL_NOTICE.map(section=><div key={section.title}><strong style={{display:'block',fontWeight:500,color:'#0f1729',marginBottom:4}}>{section.title}</strong><p style={{margin:0}}>{section.text}</p></div>)}
+              <div style={{display:'flex',flexWrap:'wrap',gap:14}}>{COMMERCIAL_RESUME_LEGAL_SOURCES.map(source=><a key={source.url} href={source.url} target="_blank" rel="noopener noreferrer" style={{color:BLUE,textDecoration:'underline',textUnderlineOffset:3}}>{source.label}</a>)}</div>
+            </div>
+          </details>
+          <div style={{width:'100%',textAlign:'left',fontSize:12,lineHeight:1.6,color:'#5f6b7f'}}><strong style={{display:'block',fontWeight:500,color:'#0f1729'}}>Responsável e contato</strong><p style={{margin:0}}>{COMMERCIAL_RESUME_CONTROLLER.name} · {COMMERCIAL_RESUME_CONTROLLER.brand}</p><p style={{margin:'4px 0 0'}}>{COMMERCIAL_RESUME_CONTROLLER.contact}</p></div>
+          </div>
+          </div>
+          <div className="vel-commercial-info-footer">
+            <div className="vel-commercial-info-footer-blur" aria-hidden="true">
+              <GradualBlur target="parent" position="bottom" height="100%" strength={2} divCount={5} curve="bezier" exponential={true} />
+            </div>
+            <button onClick={()=>onClose()} className="vel-hover-primary vel-press-sm" style={{width:'100%',height:50,border:0,borderRadius:999,background:BLUE,color:'#fff',fontSize:15,fontWeight:500,cursor:'pointer'}}>Voltar ao currículo</button>
+          </div>
     </div>
-  );
+  </div>;
 }
 
 function ResumeDialog({ v }: { v: VelFlow }) {
   const d = v.resumeOffer;
   if (!d) return null;
-  if (d.fromWhatsapp||d.commercial) return <WhatsappWelcome v={v} />;
   const order = FORM_STEPS.filter(k => !(d.flow.bin === 'no' && (k === 'exp' || k === 'period')));
   const doneN = order.filter(k => d.flow.done.includes(k)).length;
   const ago = Math.max(0, Date.now() - d.t);
@@ -379,6 +393,9 @@ function VelScreen({ active }: { active: boolean }) {
   };
   // The internal card uses the same panel without changing the saved editing step.
   const flow = v.workspace ? { ...v.flow, open: true, list: false } : v.flow;
+  const welcomeActive=!!v.welcomeOffer&&!v.workspace&&!flow.list&&!flow.edit&&flow.step===v.welcomeOffer.flow.step;
+  const [information,setInformation]=useState(false);
+  const wasInformation=useRef(false);
   const stepMeta = useStepMeta(v);
   const meta: StepMeta = v.workspace ? {sub:'',subColor:'#8a94a6',ok:true,label:'Pronto',go:()=>v.setWorkspace(null)} : stepMeta;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -416,7 +433,15 @@ function VelScreen({ active }: { active: boolean }) {
   }, [input]);
   const barGesture = useRef<{ x: number; y: number; id: number } | null>(null);
   const mode = flow.list || meta.auto ? 'hidden' : meta.ok ? 'ready' : meta.sec ? 'sec' : 'hidden';
-  const ctaVisible = mode !== 'hidden';
+  const ctaVisible = welcomeActive || mode !== 'hidden';
+  const footerSpace=welcomeActive?126:CTA_SPACE;
+  useLayoutEffect(()=>{
+    if(!welcomeActive||!flow.open)return;
+    const frame=panelRef.current;
+    if(!information)(wasInformation.current?frame?.querySelector<HTMLElement>('[data-commercial-information]'):frame)?.focus({preventScroll:true});
+    wasInformation.current=information;
+  },[welcomeActive,flow.open,information]);
+  useEffect(()=>{if(!welcomeActive)setInformation(false);},[welcomeActive]);
 
   useEffect(() => { void trackVisitor(); }, []);
 
@@ -442,7 +467,7 @@ function VelScreen({ active }: { active: boolean }) {
           const box = body.getBoundingClientRect();
           const field = el.getBoundingClientRect();
           const top = box.top + 8;
-          const bottom = box.bottom - (ctaVisible ? CTA_SPACE : 18);
+          const bottom = box.bottom - (ctaVisible ? footerSpace : 18);
           const delta = field.height > bottom - top || field.top < top
             ? field.top - top : field.bottom > bottom ? field.bottom - bottom : 0;
           if (Math.abs(delta) > 2) body.scrollTo({ top: body.scrollTop + delta, behavior: panelScrollBehavior() });
@@ -487,7 +512,8 @@ function VelScreen({ active }: { active: boolean }) {
       // Mede o conteúdo + reserva FINAL do botão. O padding animado não deve
       // realimentar a transição de altura a cada frame.
       const content = modal.firstElementChild as HTMLElement | null;
-      if (content) setModalH(content.offsetHeight + 2 + (ctaVisible ? CTA_SPACE : 18));
+      // Os 20px da alça estão no padding do scroll e são somados à altura em `full`.
+      if (content) setModalH(content.offsetHeight + 2 + (ctaVisible ? footerSpace : 18));
       // Recuo do topo (entalhe, barra de status) já em px: o painel não pode subir por baixo dele.
       const header = headerRef.current;
       if (header) setSafeTop(parseFloat(getComputedStyle(header).paddingTop) || 0);
@@ -499,10 +525,10 @@ function VelScreen({ active }: { active: boolean }) {
     // content-box ignora a animação do padding, mas acompanha expansões e conteúdo assíncrono.
     ro.observe(modal);
     return () => ro.disconnect();
-  }, [ctaVisible, flow.step, flow.list, v.workspace, v.terms, v.cardNonce]);
+  }, [ctaVisible, footerSpace, welcomeActive, flow.step, flow.list, v.workspace, v.terms, v.cardNonce]);
 
   // Volta ao topo da folha a cada troca de etapa.
-  useLayoutEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0; }, [flow.step, flow.list, flow.open, v.workspace, v.terms, v.cardNonce]);
+  useLayoutEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0; }, [welcomeActive, flow.step, flow.list, flow.open, v.workspace, v.terms, v.cardNonce]);
 
   // O foco vindo de um toque na prévia (item a expandir, QR) é lido na montagem do card; depois
   // disso não pode sobrar, ou reabriria o mesmo item em navegações que não vieram da prévia.
@@ -550,16 +576,21 @@ function VelScreen({ active }: { active: boolean }) {
   const h = drag.on ? Math.max(coll, Math.min(full, base - drag.dy)) : base;
   const p = full > coll ? (h - coll) / (full - coll) : 0;
   const ease = 'cubic-bezier(.32,.72,0,1)';
-  const padT = (p2 ? 140 : 90) + (desktop ? 16 : 0);
+  const padT = (p2 ? 140 : 90) + (desktop ? 16 : safeTop);
   // O blur do painel sobe (6rem - BLUR_UNDER) acima do topo: a última mensagem para acima dele, com folga.
   const padB = h + (96 - BLUR_UNDER) + 20 + (desktop ? 14 : 0);
   /** Altura do blur do cabeçalho: até logo abaixo do seletor (fase 2) ou do logo. */
-  const headerBlurH = (p2 ? (desktop ? 64 : 100) : 64) + (desktop ? safeTop : 0);
+  const headerBlurH = (p2 ? (desktop ? 64 : 100) : 64) + safeTop;
   // No desktop, a folha fica entre o seletor (54 - 48 + 42px) e a barra,
   // com a mesma folga de 24px nos dois lados. A sombra pode ocupar essa folga.
   const previewTop = safeTop + (p2 ? (desktop ? 72 : 118) : 76);
-  const previewBottom = keyboardOpen
-    ? coll + KB_PAD + (desktop ? 24 : 12)
+  // Preserva a folha já nos primeiros quadros da abertura do teclado, antes dos 120px.
+  const previewScrollable = !desktop && (keyboardOpen || (
+    viewport.height < window.innerHeight - 1 && Boolean(document.activeElement?.matches('input, textarea, [contenteditable="true"]'))
+  ));
+  const previewScrollPadding = previewScrollable ? 24 : 0;
+  const previewBottom = keyboardOpen || previewScrollable
+    ? coll + KB_PAD + (desktop ? 24 : 12) - previewScrollPadding
     : `calc(${coll + (desktop ? 48 : 22)}px + env(safe-area-inset-bottom))`;
   const rgb = v.intro ? '255,255,255' : '238,240,244';
   const doneN = v.order.filter(k => flow.done.includes(k)).length;
@@ -585,7 +616,7 @@ function VelScreen({ active }: { active: boolean }) {
   };
 
   // Escolhe o conteúdo antes de subir o painel, sem substituí-lo ao terminar a animação.
-  const preparePanelOpen = () => v.setFlow(f => panelOnReopen(f, v.pending(f.done, f.bin).length > 0, v.isPaid));
+  const preparePanelOpen = () => {if(!welcomeActive)v.setFlow(f => panelOnReopen(f, v.pending(f.done, f.bin).length > 0, v.isPaid));};
 
   const onDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
     dragRef.current = { y0: e.clientY, moved: false };
@@ -663,10 +694,10 @@ function VelScreen({ active }: { active: boolean }) {
   return (
     <div className="vel-root" ref={rootRef} style={{ position: 'fixed', left: 0, right: 0, top: viewport.top, height: viewport.height, display: 'flex', flexDirection: 'column', background: v.intro ? '#fff' : '#eef0f4', overflow: 'clip', transition: 'background .5s ease' }}>
 
-      {/* Cabeçalho */}
-      <div ref={headerRef} style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 8, pointerEvents: 'none', paddingTop: desktop ? 'calc(16px + env(safe-area-inset-top))' : 'env(safe-area-inset-top)' }}>
+      {/* Os botões de 44px já ganham 5px na linha de 54px; mais 5px igualam os 10px laterais. */}
+      <div ref={headerRef} style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 8, pointerEvents: 'none', paddingTop: desktop ? 'calc(16px + env(safe-area-inset-top))' : 'calc(5px + env(safe-area-inset-top))' }}>
         <div style={{ height: 54, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: desktop ? '0 24px' : '0 10px' }}>
-          <button aria-label="Menu" onClick={() => setDrawer(true)} className="vel-hover-gray" style={{ pointerEvents: 'auto', width: 44, height: 44, border: 'none', background: '#fff', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
+          <button aria-label="Menu" data-public-return-focus onClick={() => setDrawer(true)} className="vel-hover-gray" style={{ pointerEvents: 'auto', width: 44, height: 44, border: 'none', background: '#fff', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
             <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#0f1729" strokeWidth="1.8" strokeLinecap="round"><path d="M3.5 7h13M3.5 13h8" /></svg>
           </button>
           <VelLogo logoRef={headerLogoRef} style={{ visibility: v.intro ? 'hidden' : 'visible', ...(desktop ? { position: 'absolute', left: 84 } : {}) }} />
@@ -695,6 +726,7 @@ function VelScreen({ active }: { active: boolean }) {
 
       {v.intro && <VelIntro leaving={v.intro === 'leaving'} onBegin={v.beginIntro} rootRef={rootRef} headerLogoRef={headerLogoRef} desktop={desktop} price={v.price} />}
       <ResumeDialog v={v} />
+      {information&&welcomeActive&&<CommercialResumeInformation onClose={()=>setInformation(false)}/>}
       <Drawer v={v} open={drawer} onClose={() => setDrawer(false)} />
 
       {sideSteps && (
@@ -744,8 +776,8 @@ function VelScreen({ active }: { active: boolean }) {
             O recorte fica na vel-root, na borda da tela: as margens do preview só enquadram
             a folha e não devem cortar sua sombra nem o deslocamento durante o swipe. */}
         {(p2 || flow.view === 'cv') && (
-          <div className="vel-preview-viewport vel-view-layer" data-active={flow.view === 'cv'} aria-hidden={flow.view !== 'cv'} {...(flow.view !== 'cv' ? { inert: '' } : {})} style={{ position: 'absolute', top: previewTop, left: desktop ? 64 : 16, right: desktop ? 64 : 16, bottom: previewBottom, overflow: 'visible' }}>
-            <VelResumePreview resume={v.resume} isPaid={v.isPaid} showFillHints={v.pending().length > 0} onEditTarget={editFromPreview} editEnabled={flow.view === 'cv' && v.canEditFromPreview} />
+          <div className="vel-preview-viewport vel-view-layer" data-active={flow.view === 'cv'} data-scrollable={previewScrollable} aria-hidden={flow.view !== 'cv'} {...(flow.view !== 'cv' ? { inert: '' } : {})} style={{ position: 'absolute', top: previewTop - previewScrollPadding, left: desktop ? 64 : 0, right: desktop ? 64 : 0, bottom: previewBottom, padding: desktop ? 0 : `${previewScrollPadding}px 16px`, boxSizing: 'border-box' }}>
+            <VelResumePreview resume={v.resume} isPaid={v.isPaid} showFillHints={v.pending().length > 0} keyboardOpen={previewScrollable} onEditTarget={editFromPreview} editEnabled={flow.view === 'cv' && v.canEditFromPreview} />
           </div>
         )}
 
@@ -796,8 +828,9 @@ function VelScreen({ active }: { active: boolean }) {
             <div aria-hidden="true" style={{ position: 'absolute', left: -12, right: -12, top: BLUR_UNDER - BLUR_BLEND, bottom: -60, zIndex: 0, pointerEvents: 'none', opacity: v.intro ? 0 : p, transition: drag.on ? 'none' : `opacity .5s ${ease}`, backdropFilter: 'blur(2rem)', WebkitBackdropFilter: 'blur(2rem)', WebkitMaskImage: `linear-gradient(to bottom, transparent 0, #000 ${BLUR_BLEND}px)`, maskImage: `linear-gradient(to bottom, transparent 0, #000 ${BLUR_BLEND}px)` }} />
             <VelVoiceBackdrop levelRef={voiceLevelRef} active={voiceListening && !callActive && !v.intro && !flow.open && !drag.on} />
             {active && <VelVoiceCall value={input} onSend={send} onUtterance={v.handleText} busy={v.typing || v.processingText} dictationActive={voiceActive} enabled={!v.intro && !v.workspace} contextKey={v.voiceContext} expanded={flow.open} levelRef={callLevelRef} onActiveChange={setCallActive} />}
-            <div ref={panelRef} className="vel-composer-glass" data-collapsed={!flow.open} data-call-active={callActive} aria-hidden={callActive && !flow.open || undefined} {...(callActive && !flow.open ? { inert: '' } : {})} style={{ position: 'relative', zIndex: 1, borderRadius: 28, boxShadow: '0 0 0 1px #e6e9ee,0 10px 30px rgba(15,23,41,.10)', overflow: 'hidden', height: h, transition: drag.on ? 'none' : `height .5s ${ease}, background .3s ease, transform .42s ${ease}, opacity .28s ease` }}>
-              <div onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragCancel} style={{ height: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', touchAction: 'none', userSelect: 'none', cursor: 'grab' }}>
+            <div ref={panelRef} role={welcomeActive&&flow.open?'dialog':undefined} aria-labelledby={welcomeActive&&flow.open?'vel-wa-t':undefined} tabIndex={welcomeActive?-1:undefined} className="vel-composer-glass" data-collapsed={!flow.open} data-call-active={callActive} aria-hidden={information || callActive && !flow.open || undefined} {...(information || callActive && !flow.open ? { inert: '' } : {})} style={{ position: 'relative', zIndex: 1, outline: 'none', borderRadius: 28, boxShadow: '0 0 0 1px #e6e9ee,0 10px 30px rgba(15,23,41,.10)', overflow: 'hidden', height: h, transition: drag.on ? 'none' : `height .5s ${ease}, background .3s ease, transform .42s ${ease}, opacity .28s ease` }}>
+              {/* A alça sobrepõe a área de rolagem: o conteúdo passa por baixo dela e do blur. */}
+              <div className="vel-panel-handle" onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragCancel} style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 4, height: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', touchAction: 'none', userSelect: 'none', cursor: 'grab' }}>
                 <div style={{ width: 36, height: 4, borderRadius: 2, background: drag.on ? '#aab3c2' : '#d5dae2', transition: 'background .2s' }} />
               </div>
               <div style={{ position: 'relative' }}>
@@ -806,29 +839,29 @@ function VelScreen({ active }: { active: boolean }) {
                   ao rodapé do painel: antes ele era `sticky` dentro da área que rola e, no fim da
                   rolagem (e no "quique" do iOS), andava junto com o conteúdo.
                 */}
-                <div ref={bodyRef} className="vel-step-scroll" data-scrollable={flow.open && !drag.on && modalH > cap} style={{ height: Math.max(0, h - 20), overflowY: flow.open && !drag.on && modalH > cap ? 'auto' : 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch' } as React.CSSProperties}>
-                  <div ref={modalRef} style={{ padding: `2px 18px ${ctaVisible ? CTA_SPACE : 18}px`, display: 'flex', flexDirection: 'column', gap: 14, opacity: Math.min(1, p * 1.4), pointerEvents: flow.open ? 'auto' : 'none', transition: drag.on ? 'none' : `opacity .35s ease, padding-bottom .45s ${ease}` }}>
-                    <div key={`${!!v.workspace}-${flow.list}-${flow.step}-${v.terms}-${v.cardNonce}`} onPointerDown={onTitlePointerDown} onPointerMove={onDragMove} onPointerUp={onTitlePointerUp} onPointerCancel={onDragCancel} style={{ display: 'flex', flexDirection: 'column', gap: 4, minHeight: flow.list ? 0 : 120, opacity: !v.workspace && v.typing && !p2 ? 0.45 : 1, transition: 'opacity .25s', animation: `${flow.dir > 0 ? 'vR' : 'vL'} .45s cubic-bezier(.2,.8,.2,1) both` }}>
+                <div ref={bodyRef} className="vel-step-scroll" data-scrollable={flow.open && !drag.on && modalH > cap} style={{ height: Math.max(0, h), overflowY: flow.open && !drag.on && modalH > cap ? 'auto' : 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch' } as React.CSSProperties}>
+                  <div ref={modalRef} aria-hidden={!flow.open||undefined} {...(!flow.open?{inert:''}:{})} style={{ padding: `22px 18px ${ctaVisible ? footerSpace : 18}px`, display: 'flex', flexDirection: 'column', gap: 14, opacity: Math.min(1, p * 1.4), pointerEvents: flow.open ? 'auto' : 'none', transition: drag.on ? 'none' : `opacity .35s ease, padding-bottom .45s ${ease}` }}>
+                    <div key={`${welcomeActive}-${!!v.workspace}-${flow.list}-${flow.step}-${v.terms}-${v.cardNonce}`} onPointerDown={onTitlePointerDown} onPointerMove={onDragMove} onPointerUp={onTitlePointerUp} onPointerCancel={onDragCancel} style={{ display: 'flex', flexDirection: 'column', gap: 4, minHeight: flow.list ? 0 : 120, opacity: !v.workspace && v.typing && !p2 ? 0.45 : 1, transition: 'opacity .25s', animation: `${flow.dir > 0 ? 'vR' : 'vL'} .45s cubic-bezier(.2,.8,.2,1) both` }}>
                       <VoiceConversationActive.Provider value={callActive}>
-                        {v.workspace ? <React.Suspense fallback={<div style={{height:120}}/>}><VelWorkspaceCard access={v.workspace} resume={v.resume} onClose={()=>v.setWorkspace(null)}/></React.Suspense> : flow.list ? <StepList v={v} /> : <StepBody v={v} meta={meta} />}
+                        {v.workspace ? <React.Suspense fallback={<div style={{height:120}}/>}><VelWorkspaceCard access={v.workspace} resume={v.resume} onClose={()=>v.setWorkspace(null)}/></React.Suspense> : welcomeActive ? <SharedWelcomeBody v={v}/> : flow.list ? <StepList v={v} /> : <StepBody v={v} meta={meta} />}
                       </VoiceConversationActive.Provider>
                     </div>
                   </div>
                 </div>
 
-                <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: '0 18px 18px', zIndex: 3, opacity: ctaVisible ? Math.min(1, p * 1.4) : 0, transform: ctaVisible ? 'none' : 'translateY(14px)', pointerEvents: ctaVisible && flow.open ? 'auto' : 'none', transition: drag.on ? 'none' : `opacity .3s ease, transform .45s ${ease}` }}>
+                <div aria-hidden={!flow.open||!ctaVisible||undefined} {...(!flow.open||!ctaVisible?{inert:''}:{})} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: '0 18px 18px', zIndex: 3, opacity: ctaVisible ? Math.min(1, p * 1.4) : 0, transform: ctaVisible ? 'none' : 'translateY(14px)', pointerEvents: ctaVisible && flow.open ? 'auto' : 'none', transition: drag.on ? 'none' : `opacity .3s ease, transform .45s ${ease}` }}>
                   <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, top: -28, bottom: 0, zIndex: -1, pointerEvents: 'none', ...scrim('255,255,255', 'bottom') }} />
-                  <button onClick={ctaGo} disabled={meta.disabled} className="vel-press-sm" style={{ position: 'relative', width: '100%', height: 50, border: 'none', borderRadius: 999, background: ctaBg, cursor: meta.disabled ? 'default' : 'pointer', overflow: 'hidden', transition: 'background .4s ease' }}>
+                  {welcomeActive?<SharedWelcomeActions v={v} onInformation={()=>setInformation(true)}/>:<button onClick={ctaGo} disabled={meta.disabled} className="vel-press-sm" style={{ position: 'relative', width: '100%', height: 50, border: 'none', borderRadius: 999, background: ctaBg, cursor: meta.disabled ? 'default' : 'pointer', overflow: 'hidden', transition: 'background .4s ease' }}>
                     <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14.5, fontWeight: 500, color: '#0f1729', opacity: mode === 'ready' ? 0 : 1, transform: mode === 'ready' ? 'translateY(-16px)' : 'none', transition: `opacity .3s, transform .45s ${ease}` }}>{meta.sec || ''}</span>
                     <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontSize: 15, fontWeight: 500, color: '#fff', opacity: mode === 'ready' ? 1 : 0, transform: mode === 'ready' ? 'none' : 'translateY(16px)', transition: `opacity .3s, transform .45s ${ease}` }}>
                       {ctaLabel}
                       <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7h8M7.5 3.5L11 7l-3.5 3.5" /></svg>
                     </span>
-                  </button>
+                  </button>}
                 </div>
 
                 {/* Barra recolhida: etapas + mensagem */}
-                <div className="vel-text-composer" aria-hidden={flow.open || callActive || undefined} {...(flow.open || callActive ? { inert: '' } : {})} onPointerDown={onBarPointerDown} onPointerMove={onBarPointerMove} onPointerUp={onBarPointerUp} onPointerCancel={onDragCancel} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: barH, boxSizing: 'border-box', display: 'flex', alignItems: 'flex-end', gap: 6, padding: '0 6px 8px', touchAction: 'none', opacity: Math.max(0, 1 - p * 2.5), pointerEvents: flow.open || callActive ? 'none' : 'auto', transition: drag.on ? 'none' : 'opacity .35s ease' }}>
+                <div className="vel-text-composer" aria-hidden={flow.open || callActive || undefined} {...(flow.open || callActive ? { inert: '' } : {})} onPointerDown={onBarPointerDown} onPointerMove={onBarPointerMove} onPointerUp={onBarPointerUp} onPointerCancel={onDragCancel} style={{ position: 'absolute', top: 20, left: 0, right: 0, height: barH, boxSizing: 'border-box', display: 'flex', alignItems: 'flex-end', gap: 6, padding: '0 6px 8px', touchAction: 'none', opacity: Math.max(0, 1 - p * 2.5), pointerEvents: flow.open || callActive ? 'none' : 'auto', transition: drag.on ? 'none' : 'opacity .35s ease' }}>
                   <button aria-label={sideSteps ? 'Anexos' : 'Etapas'} onClick={() => sideSteps ? v.openStep('attachments') : v.setFlow(f => ({ ...f, open: true, list: true }))} className="vel-hover-gray" style={{ position: 'relative', width: 40, height: 40, flex: 'none', border: 'none', background: 'transparent', borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     {sideSteps ? <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0f1729" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 16V3M7 8l5-5 5 5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" /></svg> : <><svg width="36" height="36" viewBox="0 0 36 36" style={{ position: 'absolute', inset: 2, transform: 'rotate(-90deg)' }}>
                       <circle cx="18" cy="18" r="16" fill="none" stroke="#e6e9ee" strokeWidth="2.5" />

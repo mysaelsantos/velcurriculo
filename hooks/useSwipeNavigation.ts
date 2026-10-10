@@ -12,11 +12,14 @@ import { useState, useRef, useCallback, TouchEvent, MouseEvent } from 'react';
 const useSwipeNavigation = (
     totalPages: number,
     currentPage: number,
-    setCurrentPage: (page: number) => void
+    setCurrentPage: (page: number) => void,
+    allowVerticalScroll = false
 ) => {
     const [swipeOffset, setSwipeOffset] = useState(0);
     const [isDragging, setIsDragging] = useState(false);
     const startX = useRef(0);
+    const startY = useRef(0);
+    const touchAxis = useRef<'horizontal' | 'vertical' | null>(null);
     const containerWidth = useRef(0);
 
     // Threshold mínimo (px) para considerar como swipe válido
@@ -66,17 +69,40 @@ const useSwipeNavigation = (
         setSwipeOffset(0);
     }, [isDragging, swipeOffset, currentPage, totalPages, setCurrentPage]);
 
+    const onTouchCancel = useCallback(() => {
+        setIsDragging(false);
+        setSwipeOffset(0);
+        touchAxis.current = null;
+    }, []);
+
     // Event handlers para Touch (mobile)
     const onTouchStart = useCallback((e: TouchEvent<HTMLDivElement>) => {
         const touch = e.touches[0];
+        if (e.touches.length !== 1 || !touch) { onTouchCancel(); return; }
+        startY.current = touch.clientY;
+        touchAxis.current = null;
         const rect = e.currentTarget.getBoundingClientRect();
         handleStart(touch.clientX, rect.width);
-    }, [handleStart]);
+    }, [handleStart, onTouchCancel]);
 
     const onTouchMove = useCallback((e: TouchEvent<HTMLDivElement>) => {
         const touch = e.touches[0];
+        if (e.touches.length !== 1 || !touch) { onTouchCancel(); return; }
+        if (allowVerticalScroll) {
+            const dx = Math.abs(touch.clientX - startX.current);
+            const dy = Math.abs(touch.clientY - startY.current);
+            if (!touchAxis.current) {
+                if (Math.max(dx, dy) < 10) return;
+                touchAxis.current = dy > dx ? 'vertical' : 'horizontal';
+            }
+            if (touchAxis.current === 'vertical') {
+                setIsDragging(false);
+                setSwipeOffset(0);
+                return;
+            }
+        }
         handleMove(touch.clientX);
-    }, [handleMove]);
+    }, [handleMove, allowVerticalScroll, onTouchCancel]);
 
     const onTouchEnd = useCallback(() => {
         handleEnd();
@@ -111,6 +137,7 @@ const useSwipeNavigation = (
             onTouchStart,
             onTouchMove,
             onTouchEnd,
+            onTouchCancel,
             onMouseDown,
             onMouseMove,
             onMouseUp,

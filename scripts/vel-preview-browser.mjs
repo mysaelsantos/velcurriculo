@@ -83,6 +83,80 @@ try {
     assert(visibleInMargin, 'margem lateral recortou a folha durante o swipe');
     assert.equal(await page.getByRole('button', { name: direction < 0 ? 'Página 2' : 'Página 1', exact: true }).getAttribute('aria-current'), 'page');
   }
+  // Simula o teclado reduzindo só visualViewport, como Chrome Android e Safari.
+  const viewportBox = page.locator('.vel-preview-viewport');
+  const sheetBox = page.locator('.vel-page-frame > div > .flex > div');
+  const fullSheet = await sheetBox.boundingBox();
+  await page.getByRole('textbox', { name: 'Mensagem para a Vel' }).focus();
+  await page.evaluate(() => {
+    window.keyboardTestHeight = window.innerHeight;
+    Object.defineProperty(window.visualViewport, 'height', { configurable: true, get: () => window.keyboardTestHeight });
+    window.resizeKeyboard = height => {
+      window.keyboardTestHeight = height;
+      window.visualViewport.dispatchEvent(new Event('resize'));
+    };
+  });
+  // Inclui os primeiros quadros da animação, antes do limiar de teclado aberto.
+  for (const height of [800, 760, 520, 480]) {
+    await page.evaluate(height => window.resizeKeyboard(height), height);
+    await page.waitForTimeout(80);
+    assert(Math.abs((await sheetBox.boundingBox()).width - fullSheet.width) < 1, 'animação do teclado alterou a escala');
+  }
+  const keyboardSheet = await sheetBox.boundingBox();
+  assert(Math.abs(keyboardSheet.width - fullSheet.width) < 1, 'teclado diminuiu a largura da folha');
+  assert(Math.abs(keyboardSheet.height - fullSheet.height) < 1, 'teclado diminuiu a altura da folha');
+  assert.equal(await viewportBox.getAttribute('data-scrollable'), 'true');
+  await page.screenshot({ path: fileURLToPath(new URL('keyboard-top.png', output)) });
+  const scrollArea = await viewportBox.boundingBox();
+  // O gesto começa na folha e tem desvio horizontal: deve rolar sem paginar nem abrir edição.
+  const startY = scrollArea.y + scrollArea.height - 35;
+  await mobileTouch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 220, y: startY }] });
+  for (let i = 1; i <= 5; i++) {
+    await mobileTouch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 220 - i * 18, y: startY - i * 26 }] });
+    await page.waitForTimeout(30);
+  }
+  await mobileTouch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(400);
+  assert(await viewportBox.evaluate(el => el.scrollTop > 30), 'gesto vertical sobre a folha não rolou');
+  assert.equal(await page.getByRole('button', { name: 'Página 1', exact: true }).getAttribute('aria-current'), 'page', 'rolagem vertical trocou de página');
+  assert.equal(await page.getByPlaceholder('Ex.: maria da silva').count(), 0, 'rolagem abriu edição');
+  assert.equal(await page.locator('.vel-page-frame').evaluate(el => getComputedStyle(el).transform), 'matrix(1, 0, 0, 1, 0, 0)', 'cancelamento deixou arraste ativo');
+  await viewportBox.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await page.screenshot({ path: fileURLToPath(new URL('keyboard-bottom.png', output)) });
+  const scrolledSheet = await sheetBox.boundingBox();
+  const scrolledArea = await viewportBox.boundingBox();
+  assert(scrolledSheet.y + scrolledSheet.height <= scrolledArea.y + scrolledArea.height - 20, 'fim da folha inacessível acima do teclado');
+  // Swipe horizontal continua funcionando sobre a folha rolada, nos dois sentidos.
+  for (const direction of [-1, 1]) {
+    const y = scrolledArea.y + scrolledArea.height / 2;
+    await mobileTouch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 195, y }] });
+    await page.waitForTimeout(30);
+    await mobileTouch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 195 + direction * 160, y }] });
+    await page.waitForTimeout(30);
+    await mobileTouch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(350);
+    assert.equal(await page.getByRole('button', { name: direction < 0 ? 'Página 2' : 'Página 1', exact: true }).getAttribute('aria-current'), 'page', 'swipe com teclado aberto não paginou');
+  }
+  // Fechar devolve o enquadramento e remove o scroll; repetir não pode acumular encolhimento.
+  for (let cycle = 0; cycle < 2; cycle++) {
+    await page.evaluate(() => window.resizeKeyboard(window.innerHeight));
+    await page.waitForTimeout(250);
+    const restoredSheet = await sheetBox.boundingBox();
+    assert(Math.abs(restoredSheet.width - fullSheet.width) < 1);
+    assert(Math.abs(restoredSheet.y - fullSheet.y) < 1);
+    assert.equal(await viewportBox.evaluate(el => el.scrollTop), 0);
+    if (cycle === 0) {
+      await page.evaluate(() => window.resizeKeyboard(500));
+      await page.waitForTimeout(250);
+      assert(Math.abs((await sheetBox.boundingBox()).width - fullSheet.width) < 1);
+    }
+  }
+  await page.evaluate(() => {
+    delete window.visualViewport.height;
+    document.activeElement.blur();
+    window.visualViewport.dispatchEvent(new Event('resize'));
+  });
+  await page.waitForTimeout(150);
   // Toque no nome ainda abre o card correspondente após o novo enquadramento.
   const paper = await page.locator('.vel-page-frame > div > .flex > div').boundingBox();
   await page.mouse.click(paper.x + paper.width * .2, paper.y + paper.width * .055);
@@ -155,5 +229,5 @@ try {
   assert.equal(await fixture.locator('.vel-preview-pagination').evaluate(el => el.getBoundingClientRect().height), 0);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(await fixture.locator('.vel-preview-pagination').evaluate(el => getComputedStyle(el).transitionDuration), '1e-05s');
-  console.log('PASS: canvas e página preservados ao alternar; enquadramento, edição por toque, swipe e paginação animada.');
+  console.log('PASS: canvas, escala e página preservados; teclado animado, scroll por toque, swipe, edição e paginação.');
 } finally { await browser.close(); }

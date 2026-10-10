@@ -41,8 +41,8 @@ try{
   assert.match(await info.innerText(),/informações profissionais que você disponibilizou publicamente/);
   assert.match(await info.innerText(),/não significa contratar o serviço/);
   assert.equal(await info.locator('input[type=checkbox]').count(),0,'Reading information is not forced purchase consent');
-  const box=await info.boundingBox();assert(box.x>=0&&box.y>=0&&box.x+box.width<=viewport.width+1&&box.y+box.height<=viewport.height+1,'Information card fits viewport');
   await settled(info);
+  const box=await info.boundingBox();assert(box.x>=0&&box.y>=0&&box.x+box.width<=viewport.width+1&&box.y+box.height<=viewport.height+1,'Information card fits viewport');
   await page.screenshot({path:'../artifacts/workspace-tests/commercial-info-'+viewport.width+'.png'});
   const legal=info.locator('details');assert.equal(await legal.getAttribute('open'),null,'Legal details do not overwhelm the initial card');
   await legal.locator('summary').click();

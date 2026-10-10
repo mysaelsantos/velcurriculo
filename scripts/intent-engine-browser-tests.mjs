@@ -145,10 +145,17 @@ try {
   await send('Editar contato');await page.getByPlaceholder('E-mail',{exact:true}).waitFor();
   delay=true;await send('Melhore meu resumo');
   for(let i=0;i<50&&!release;i++)await new Promise(resolve=>setTimeout(resolve,100));assert(release);
+  // A collapsed card is inert; perform the competing edit through the open UI.
+  assert(await page.getByPlaceholder('E-mail',{exact:true}).evaluate(node=>!!node.closest('[inert]')));
+  await page.locator('.vel-composer-glass > div').first().click();
+  await page.waitForFunction(()=>document.querySelector('.vel-composer-glass')?.getAttribute('data-collapsed')==='false');
+  assert.equal(await page.getByPlaceholder('E-mail',{exact:true}).evaluate(node=>!!node.closest('[inert]')),false);
   await page.getByPlaceholder('E-mail',{exact:true}).fill('manual@example.com');release();delay=false;
   await waitMessage(page,'Você editou o currículo enquanto eu respondia. Não apliquei o pedido para preservar suas alterações. Pode enviar novamente.');
   current=await read(page);assert.equal(current.resume.personalInfo.email,'manual@example.com');assert.equal(current.resume.summary,snapshot().summary);assert.equal(current.resume.personalInfo.age,'23');assert(!Object.hasOwn(current.resume,'qrLinks'));
   await send('Coloque a idade como 25 anos');await waitAge('25');
+  await page.locator('.vel-composer-glass > div').first().click();
+  await page.waitForFunction(()=>document.querySelector('.vel-composer-glass')?.getAttribute('data-collapsed')==='false');
   await page.getByPlaceholder('E-mail',{exact:true}).fill('manual-posterior@example.com');
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.email==='manual-posterior@example.com');
   await send('Desfazer');await waitAge('23');assert.equal((await read(page)).resume.personalInfo.email,'manual-posterior@example.com');

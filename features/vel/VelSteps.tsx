@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ClipboardCheck, UserRoundPlus } from 'lucide-react';
 import QRCode from 'qrcode';
+import { PublicInformationLink } from '../public/PublicInformationLinks';
 import VoiceInput from './VoiceInput';
 import GradualBlur from './GradualBlur';
 import type { Education, Experience } from '../../types';
@@ -163,7 +164,7 @@ const pill = (primary: boolean): React.CSSProperties => ({
 
 export function StepTitle({ title, meta }: { title: string; meta: Pick<StepMeta, 'sub' | 'subColor'> }) {
   return (
-    <div className="vel-sticky-title" style={{ position: 'sticky', top: 0, zIndex: 3, display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'center', textAlign: 'center', paddingBottom: 4 }}>
+    <div className="vel-sticky-title" style={{ position: 'sticky', top: 20, zIndex: 3, display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'center', textAlign: 'center', paddingBottom: 4 }}>
       <div className="vel-title-scroll-blur" aria-hidden="true"><GradualBlur target="parent" position="top" height="100%" strength={2} divCount={5} curve="bezier" exponential={true} /></div>
       <span style={{ fontSize: 17, fontWeight: 400 }}>{title}</span>
       {meta.sub && <span style={{ fontSize: 13, color: meta.subColor }}>{meta.sub}</span>}
@@ -1770,21 +1771,18 @@ function StepPay({ v, meta }: { v: VelFlow; meta: StepMeta }) {
         {v.couponMsg && <span style={{ fontSize: 12, color: v.couponMsg.ok ? '#067647' : ERR, paddingLeft: 18 }}>{v.couponMsg.text}</span>}
       </div>
       <div
-        role="checkbox"
-        tabIndex={0}
-        aria-checked={v.agree}
-        onClick={() => v.setAgree(!v.agree)}
-        onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); v.setAgree(!v.agree); } }}
+        onClick={e => { if (e.target === e.currentTarget) v.setAgree(!v.agree); }}
         style={{ display: 'flex', alignItems: 'center', gap: 12, boxSizing: 'border-box', background: '#f7f8fa', borderRadius: 20, padding: '11px 16px', cursor: 'pointer', boxShadow: v.nudge && !v.agree ? '0 0 0 2px #f1a9a0' : 'none', transition: 'box-shadow .25s' }}
       >
-        <span style={{ width: 20, height: 20, flex: 'none', borderRadius: 5, boxSizing: 'border-box', background: v.agree ? '#4f46e5' : '#fff', border: `1.5px solid ${v.agree ? '#4f46e5' : '#9aa3b5'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'background .2s, border-color .2s' }}>
+        <button type="button" role="checkbox" aria-label="Li e concordo com os Termos e Condições de Uso" aria-checked={v.agree} onClick={() => v.setAgree(!v.agree)} style={{ width: 20, height: 20, padding: 0, flex: 'none', borderRadius: 5, boxSizing: 'border-box', background: v.agree ? BLUE : '#fff', border: `1.5px solid ${v.agree ? BLUE : '#9aa3b5'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', transition: 'background .2s, border-color .2s' }}>
           <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: v.agree ? 1 : 0, transform: `scale(${v.agree ? 1 : 0.5})`, transition: 'opacity .15s, transform .25s cubic-bezier(.34,1.56,.64,1)' }}><path d="M2.5 7.5l3 3 6-7" /></svg>
-        </span>
+        </button>
         <span style={{ ...col(0), fontSize: 14, lineHeight: 1.4, color: '#3b4558' }}>
-          <span>Li e concordo com os</span>
-          <span role="link" onClick={e => { e.stopPropagation(); v.setTerms(true); }} style={{ fontWeight: 600, color: '#4f46e5', cursor: 'pointer', alignSelf: 'flex-start' }}>Termos e Condições de Uso.</span>
+          <span onClick={() => v.setAgree(!v.agree)}>Li e concordo com os</span>
+          <PublicInformationLink page="terms" onClick={e => e.stopPropagation()} style={{ fontWeight: 600, color: BLUE, cursor: 'pointer', alignSelf: 'flex-start' }}>Termos e Condições de Uso.</PublicInformationLink>
         </span>
       </div>
+      <PublicInformationLink page="privacy" style={{ fontSize: 11.5, color: BLUE, textAlign: 'center' }}>Como usamos seus dados</PublicInformationLink>
       <span style={{ fontSize: 11.5, color: MUTED, textAlign: 'center' }}>Aprovação na hora pelo Pix</span>
     </div>
   );

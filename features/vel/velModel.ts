@@ -1,3 +1,4 @@
+import { PUBLIC_DOCUMENTS } from '../../shared/publicInformation';
 import type { Experience, Language, ResumeData, Style } from '../../types';
 
 /**
@@ -107,15 +108,9 @@ export const SUMMARY_EXAMPLES = [
   { label: 'Autônomo', r: -6, color: '#8b5cf6', text: 'Atuo como autônomo há 4 anos, cuidando de vendas, atendimento e finanças do meu próprio negócio.' },
 ];
 
-export const TERMS = [
-  { t: '1. Aceitação dos Termos', ps: ['Ao utilizar a plataforma VelCurrículo, você concorda integralmente com os presentes termos e condições. Caso não concorde com qualquer disposição, recomendamos que não prossiga com a utilização do serviço.'] },
-  { t: '2. Coleta de Dados Pessoais', ps: ['Para a finalidade de criação e gestão do seu currículo, coletamos as informações inseridas voluntariamente por você, que podem incluir, mas não se limitam a: nome completo, dados de contato (telefone, e-mail), endereço, histórico profissional, formação acadêmica e foto de perfil.'] },
-  { t: '3. Finalidade e Tratamento dos Dados', lis: ['Formatação e geração do documento do currículo em PDF.', 'Armazenamento local no seu dispositivo para futuras edições.', 'Análise e melhoria do conteúdo através de ferramentas de inteligência artificial integradas à plataforma.'] },
-  { t: '4. Compartilhamento com Empresas (Importante)', ps: ['Ao aceitar estes termos, você autoriza expressamente que o seu currículo e os dados nele contidos sejam disponibilizados, acessados e visualizados por empresas locais e recrutadores parceiros da plataforma VelCurrículo.', 'Esta autorização tem como objetivo exclusivo aumentar as suas chances de recolocação profissional, permitindo que estas empresas entrem em contato diretamente com você para agendamento de entrevistas.'] },
-  { t: '5. Responsabilidade sobre as Informações', ps: ['O usuário declara que todas as informações fornecidas são verdadeiras e assume total responsabilidade pela veracidade dos dados inseridos no currículo. A plataforma não se responsabiliza por dados incorretos ou falsos que possam prejudicar processos seletivos.'] },
-  { t: '6. Armazenamento e Segurança', ps: ['A plataforma adota medidas de segurança para proteger seus dados. Grande parte das informações permanece salva localmente no seu navegador/dispositivo. Ao utilizar funcionalidades de envio ou compartilhamento, os dados trafegam de forma segura.'] },
-  { t: '7. Direitos do Usuário', ps: ['Você tem o direito de, a qualquer momento, editar, baixar ou excluir os seus currículos salvos na plataforma, revogando assim a disponibilidade dos seus dados para futuras consultas.'] },
-];
+export const TERMS = PUBLIC_DOCUMENTS.terms.sections.map(section => ({
+  t: section.title, ps: section.paragraphs, lis: section.bullets ?? [],
+}));
 
 export const createId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
