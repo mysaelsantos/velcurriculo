@@ -143,6 +143,9 @@
 .vel-voice-icon { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; opacity: 0; transform: scale(.75); transition: opacity .22s ease, transform .28s cubic-bezier(.2,.8,.2,1); }
 .vel-voice-icon[data-active="true"] { opacity: 1; transform: scale(1); }
 .vel-voice-call { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+/* Keep the entire light stacking context behind the open card. Controls remain
+   above its edge in their existing position, so there is no layout movement. */
+.vel-voice-call[data-expanded="true"] { z-index: 0; }
 .vel-call-launch { position: absolute; right: 6px; bottom: 8px; pointer-events: auto; opacity: 1; transform: translateY(0); transition: opacity .18s ease, transform .3s cubic-bezier(.32,.72,0,1); }
 .vel-voice-call[data-active="true"] .vel-call-launch, .vel-voice-call[data-expanded="true"] .vel-call-launch { opacity: 0; transform: translateY(16px); pointer-events: none; }
 .vel-call-action, .vel-call-control { border: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #0f1729; background: #fff; }

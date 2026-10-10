@@ -7,6 +7,7 @@ import { resumeFileSlug } from '../../shared/resumeFileName';
 import { sanitizeVelOpen, type VelEdit, type VelOpen } from '../../shared/velChatEdits';
 import {runWithAiSession} from '../../services/velAiSession';
 import {activeIntentTrial,markIntentProvider} from '../../services/velIntentTelemetry';
+import { BASE_PRICE } from '../../shared/paymentPricing';
 
 /**
  * Chamadas de negócio da interface Vel. São as mesmas rotas e o mesmo motor que o `App.tsx`
@@ -35,7 +36,7 @@ export const versionId = (resume: ResumeData) => {
 };
 
 /** Preço exibido antes de o servidor responder. O valor cobrado é sempre o que o servidor devolve. */
-export const BASE_PRICE = 5;
+export { BASE_PRICE } from '../../shared/paymentPricing';
 
 export type CouponResult = { ok: true; code: string; discount: number } | { ok: false; message: string };
 

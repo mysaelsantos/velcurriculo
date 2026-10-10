@@ -26,7 +26,7 @@ try {
    if(url.pathname==='/api/enhance-text'){
     const body=route.request().postDataJSON();requests.push(body);
     if(delay)await new Promise(resolve=>{release=resolve;});
-    return route.fulfill({contentType:'application/json',body:JSON.stringify({reply:body.mode==='generate'?'Melhorei seu resumo.':'O preço aparece na tela de pagamento.',edits:[{op:'set',field:'age',value:'77'},{op:'set',field:'summary',value:'Profissional com experiência em atendimento e vendas.'}],suggestions:[],open:null})});
+    return route.fulfill({contentType:'application/json',body:JSON.stringify({reply:body.mode==='generate'?'Melhorei seu resumo.':'Prepare exemplos das suas experiências para a entrevista.',edits:[{op:'set',field:'age',value:'77'},{op:'set',field:'summary',value:'Profissional com experiência em atendimento e vendas.'}],suggestions:[],open:null})});
    }
    if(url.pathname.startsWith('/api/'))return route.fulfill({contentType:'application/json',body:'{}'});
    return route.continue();
@@ -114,6 +114,16 @@ try {
    await page.screenshot({path:`artifacts/intent-engine/browser/template-${viewport.width}.png`});
    console.log('PASS template regression',viewport.width,'classic/minimalist/modern; skills preserved; undo; no provider or model download');await page.close();continue;
   }
+  const beforeReported=structuredClone((await read(page)).resume);
+  await send('Adicione Photoshop nas habilidades');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.skills.includes('Photoshop'));
+  await send('Emovabilidade Photoshop.');await waitMessage(page,'Você quer remover Photoshop das habilidades?');assert((await read(page)).resume.skills.includes('Photoshop'));
+  assert.equal(await page.getByRole('button',{name:'Preencher idade',exact:true}).count(),0);
+  await send('Eu quis dizer para remover a habilidade Photoshop.');await page.waitForFunction(()=>!JSON.parse(localStorage.getItem('vel:draft:v1')).resume.skills.includes('Photoshop'));
+  assert.deepEqual((await read(page)).resume,beforeReported);assert.equal(requests.length,0);
+  await send('Troque o status de solteira para casada.');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.maritalStatus==='Casado(a)');
+  assert.deepEqual((await read(page)).resume,{...beforeReported,personalInfo:{...beforeReported.personalInfo,maritalStatus:'Casado(a)'}});
+  await send('Desfazer');await page.waitForFunction(expected=>JSON.stringify(JSON.parse(localStorage.getItem('vel:draft:v1')).resume)===JSON.stringify(expected),beforeReported);
+  assert.equal(requests.length,0);
   await send('Coloque a idade como 23 anos.');await waitAge('23');assert.equal(requests.length,0);
   assert((await read(page)).flow.done.includes('age'));
   await send('Desfazer');await waitAge('30');
@@ -124,7 +134,9 @@ try {
   await send('Desfazer');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.experiences.length===2);assert.equal((await read(page)).flow.expIdx,1);
   const prior=JSON.stringify((await read(page)).resume);
   await send('Não altere minha idade');await waitMessage(page,'Nenhuma alteração foi feita.');assert.equal(JSON.stringify((await read(page)).resume),prior);assert.equal(requests.length,0);
-  await send('Quanto custa baixar em Word?');await waitMessage(page,'O preço aparece na tela de pagamento.');
+  await send('Quanto custa baixar em Word?');await waitMessage(page,'Custa R$ 5,00, em um pagamento único por Pix. Você pode baixar essa versão do currículo em PDF, Word e PNG quantas vezes quiser.');
+  assert.equal(requests.length,0);assert.equal(JSON.stringify((await read(page)).resume),prior);
+  await send('Como me preparo para a entrevista?');await waitMessage(page,'Prepare exemplos das suas experiências para a entrevista.');
   assert.equal(requests.at(-1).mode,'conversation');assert.equal(JSON.stringify((await read(page)).resume),prior);
   const beforeRevision=structuredClone((await read(page)).resume),beforeRevisionCalls=requests.length;
   const revisionMessage='Revise o meu resumo profissional e corrija erros';

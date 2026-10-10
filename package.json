@@ -26,6 +26,7 @@
     "test:ai": "tsx scripts/ai-contract-tests.ts",
     "test:vel:chat": "tsx scripts/vel-chat-tests.ts",
     "test:intent-engine": "tsx scripts/intent-engine-tests.ts",
+    "test:intent-reported": "tsx scripts/intent-reported-commands-tests.ts",
     "test:intent-audit": "tsx scripts/intent-audit-tests.ts",
     "test:intent-audit:browser": "node scripts/intent-audit-browser.mjs",
     "test:intent-qr": "tsx scripts/intent-qr-command-tests.ts",

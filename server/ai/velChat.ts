@@ -6,6 +6,8 @@ import { getSafeErrorMessage } from './validation.js';
 import { sanitizeVelEdits, sanitizeVelOpen, type VelEdit, type VelOpen } from '../../shared/velChatEdits.js';
 import { noDashes } from '../../shared/velText.js';
 import { QR_PLATFORMS } from '../../shared/qrPlatforms.js';
+import { BASE_PRICE_LABEL } from '../../shared/paymentPricing.js';
+import { resolveVelServiceReply } from '../../shared/velServiceInfo.js';
 
 /**
  * Assistente de conversa da Vel (DeepSeek).
@@ -50,9 +52,9 @@ Regras de edição (muito importante):
 
 Sobre o serviço (use só se perguntarem):
 - 3 modelos: Clássico, Moderno e Minimalista; cor personalizável.
-- Pagamento único por Pix; depois baixa em PDF, Word (.docx) e imagem PNG, quantas vezes quiser no mesmo aparelho.
+- O download custa ${BASE_PRICE_LABEL}, em pagamento único por Pix por versão do currículo. Depois baixa essa versão em PDF, Word (.docx) e imagem PNG quantas vezes quiser. Alterações posteriores exigem outro pagamento.
 - Dá para importar um currículo antigo (PDF, Word ou foto) ou o PDF da Carteira de Trabalho Digital.
-- Não fale valores: o preço aparece na tela de pagamento.
+- Quando perguntarem o preço, informe ${BASE_PRICE_LABEL} diretamente. Esse é o preço base do download, sem produtos adicionais. Não invente promoções ou descontos; cupons e o valor final são confirmados na tela de pagamento.
 
 Responda SEMPRE com um JSON neste formato, e nada além dele:
 {
@@ -148,20 +150,20 @@ export function parseVelChatReply(raw: string): VelChatResult {
 const OPEN_BY_TOPIC: Array<[RegExp, Record<string, unknown>]> = [
   [/nome completo|seu nome/i, { step: 'name', label: 'Preencher nome' }],
   [/cargo desejado|qual cargo|seu cargo/i, { step: 'role', label: 'Escolher cargo' }],
-  [/cor\b|cores|modelo|visual/i, { step: 'style', label: 'Mudar visual' }],
+  [/\b(?:cor|cores|modelos?|visual)\b/i, { step: 'style', label: 'Mudar visual' }],
   [/qr|redes sociais/i, { step: 'qr', label: 'Redes e QR Codes' }],
   [/per[ií]odo|datas|quando.*trabalh/i, { step: 'period', label: 'Preencher período' }],
-  [/endere[cç]o|bairro|cidade/i, { step: 'address', label: 'Preencher endereço' }],
-  [/idade|quantos anos/i, { step: 'age', label: 'Preencher idade' }],
+  [/\b(?:endere[cç]os?|bairros?|cidades?)\b/i, { step: 'address', label: 'Preencher endereço' }],
+  [/\bidade\b|quantos anos/i, { step: 'age', label: 'Preencher idade' }],
   [/estado civil/i, { step: 'marital', label: 'Estado civil' }],
   [/cnh|habilita[cç][aã]o/i, { step: 'cnh', label: 'Preencher CNH' }],
   [/baixar|pagamento|pagar/i, { step: 'pay', label: 'Finalizar e baixar' }],
   [/trabalh|experi[eê]ncia|emprego|empresa/i, { step: 'exp', new: true, label: 'Adicionar experiência' }],
-  [/estud|forma[cç][aã]o|escola|faculdade/i, { step: 'edu', label: 'Formação' }],
-  [/curso/i, { step: 'courses', label: 'Adicionar curso' }],
+  [/\bestud|\b(?:forma[cç][aã]o|escolas?|faculdades?)\b/i, { step: 'edu', label: 'Formação' }],
+  [/\bcursos?\b/i, { step: 'courses', label: 'Adicionar curso' }],
   [/telefone|whats|e-?mail|contato|linkedin/i, { step: 'contact', label: 'Colocar contato' }],
   [/resumo|sobre voc[eê]/i, { step: 'summary', label: 'Escrever resumo' }],
-  [/habilidade/i, { step: 'skills', label: 'Escolher habilidades' }],
+  [/\b(?:habilidades?|compet[eê]ncias?|aptid[aã]o)\b/i, { step: 'skills', label: 'Escolher habilidades' }],
   [/idioma|ingl[eê]s|espanhol/i, { step: 'langs', label: 'Adicionar idioma' }],
   [/foto/i, { step: 'photo', label: 'Colocar foto' }],
 ];
@@ -189,6 +191,9 @@ export async function handleVelChat(req: VercelRequest, res: VercelResponse) {
 
   const message = cleanPrompt(req.body?.message, MAX_MESSAGE);
   if (!message) return res.status(400).json({ message: 'Mensagem vazia.' });
+
+  const serviceReply = req.body?.mode !== 'generate' ? resolveVelServiceReply(message) : null;
+  if (serviceReply) return res.status(200).json({ reply: serviceReply, edits: [], suggestions: [], open: null });
 
   const messages = buildVelChatMessages(message, toHistory(req.body?.history), req.body?.resume, cleanPrompt(req.body?.step, 40),cleanPrompt(req.body?.conversationProfile?.preferredName,70));
   const mode = req.body?.mode;

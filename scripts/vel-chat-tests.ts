@@ -1,7 +1,9 @@
 import enhanceHandler from '../api/enhance-text.js';
 import { applyVelEdits, resumeForAssistant, sanitizeVelEdits, sanitizeVelOpen, VEL_OPEN_STEPS } from '../shared/velChatEdits.js';
 import { normalizeVelSuggestions, resolveVelChatIntent, velReplyAfterExecution } from '../shared/velChatIntents.js';
-import { inferVelOpen, parseVelChatReply } from '../server/ai/velChat.js';
+import { buildVelChatMessages, inferVelOpen, parseVelChatReply } from '../server/ai/velChat.js';
+import { BASE_PRICE, BASE_PRICE_LABEL } from '../shared/paymentPricing.js';
+import { resolveVelServiceReply, VEL_PRICE_REPLY } from '../shared/velServiceInfo.js';
 import { looksLikeRole, nameFromAnswer, noDashes } from '../shared/velText.js';
 import type { ResumeData } from '../types.js';
 
@@ -123,6 +125,27 @@ const makeRes = () => {
   res.setHeader = () => res;
   return res;
 };
+
+test('preço: perguntas comuns usam o valor do pagamento; outros assuntos e pedidos mistos seguem a interpretação', () => {
+  ok(BASE_PRICE===5 && BASE_PRICE_LABEL==='R$ 5,00', 'preço diferente do pagamento');
+  for(const message of ['Qual o preço?','Qual é o valor?','Quanto custa baixar em Word?','Quanto custa o currículo?','Oi, qual o preço, por favor?','Por favor, quanto preciso pagar?','Qual o preço do PDF?'])ok(resolveVelServiceReply(message)===VEL_PRICE_REPLY,`pergunta de preço não reconhecida: ${message}`);
+  for(const message of ['Quanto custa o curso de Excel?','Quanto custa o site?','Qual o preço do Photoshop?','Qual o preço? E mude minha idade para 24','Qual o preço e revise meu resumo','Meu nome é Qual o Preço','Não fale o preço','Quanto custa com cupom?'])ok(resolveVelServiceReply(message)===null,`pergunta foi capturada indevidamente: ${message}`);
+  const prompt=buildVelChatMessages('Qual o preço?',[],{},'start')[0].content;
+  ok(prompt.includes(BASE_PRICE_LABEL)&&!prompt.includes('Não fale valores'),'instrução antiga de preço ainda está ativa');
+  ok(VEL_PRICE_REPLY.includes('essa versão'),'resposta promete liberar versões não pagas');
+});
+
+test('endpoint preço: resposta exata, sem provedor nem edições, usando preço do servidor', async () => {
+  const original=globalThis.fetch;let calls=0;
+  globalThis.fetch=(async()=>{calls++;throw new Error('O preço não precisa de IA');}) as typeof fetch;
+  try {
+    for(const mode of [undefined,'conversation']){
+      const res=makeRes();await enhanceHandler({method:'POST',headers:{},body:{task:'vel_chat',message:'Qual o preço?',mode,price:999,resume:resumeForAssistant(base()),step:'start'}} as any,res);
+      ok(res.statusCode===200 && res.body.reply===VEL_PRICE_REPLY && res.body.edits.length===0 && res.body.open===null,'preço alterou dados ou perdeu a resposta');
+    }
+    ok(calls===0,'preço chamou o provedor');
+  } finally {globalThis.fetch=original;}
+});
 
 test('endpoint vel_chat: devolve resposta e só edições válidas (IA simulada)', async () => {
   const original = globalThis.fetch;

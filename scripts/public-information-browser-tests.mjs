@@ -121,9 +121,12 @@ try {
   await page.getByRole('link', { name: 'Termos e Condições de Uso.', exact: true }).waitFor();
   assert.equal(await page.getByRole('checkbox').getAttribute('aria-checked'), 'false');
   const draftBefore = await page.evaluate(() => JSON.parse(localStorage.getItem('vel:draft:v1')).resume);
+  const checkoutUrl=page.url();
   await page.getByRole('link', { name: 'Termos e Condições de Uso.', exact: true }).click();
-  await page.getByRole('heading', { name: 'Termos e condições', exact: true }).waitFor();
-  await page.getByRole('link', { name: 'Voltar à Vel Currículos', exact: true }).click();
+  await page.getByText('Termos e Condições de Uso', { exact: true }).waitFor();
+  assert.equal(page.url(),checkoutUrl,'Checkout terms stay in the card');
+  assert.equal(await page.locator('.vel-public-page').count(),0);
+  await page.getByRole('button', { name: 'Voltar', exact: true }).click();
   assert.equal(await page.getByRole('checkbox').getAttribute('aria-checked'), 'false');
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('vel:draft:v1')).resume), draftBefore);
   await page.getByRole('checkbox').click();

@@ -1779,7 +1779,7 @@ function StepPay({ v, meta }: { v: VelFlow; meta: StepMeta }) {
         </button>
         <span style={{ ...col(0), fontSize: 14, lineHeight: 1.4, color: '#3b4558' }}>
           <span onClick={() => v.setAgree(!v.agree)}>Li e concordo com os</span>
-          <PublicInformationLink page="terms" onClick={e => e.stopPropagation()} style={{ fontWeight: 600, color: BLUE, cursor: 'pointer', alignSelf: 'flex-start' }}>Termos e Condições de Uso.</PublicInformationLink>
+          <PublicInformationLink page="terms" onClick={e => { e.stopPropagation(); if(e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault();v.setTerms(true);} }} style={{ fontWeight: 600, color: BLUE, cursor: 'pointer', alignSelf: 'flex-start' }}>Termos e Condições de Uso.</PublicInformationLink>
         </span>
       </div>
       <PublicInformationLink page="privacy" style={{ fontSize: 11.5, color: BLUE, textAlign: 'center' }}>Como usamos seus dados</PublicInformationLink>

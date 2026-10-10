@@ -51,8 +51,11 @@ export function fieldCandidates(text:string, descriptors:Descriptor[]):string[] 
 }
 export function trimIntentRequest(message:string):string {
   let text=message.trim();
+  // Correction discourse is not a value. Strip only reviewed introductions;
+  // the command gate still handles negation, conditions and unknown actions.
+  const correctionIntro=/^(?:eu )?(?:quis dizer|quero dizer|queria dizer|na verdade)(?:,)?\s+(?:para\s+)?/iu;
   const prefix=/^(?:(?:por favor|por gentileza|gentileza|favor)[,:\s]+|(?:eu )?(?:quero|queria|preciso|gostaria de)\s+|(?:(?:você|voce) )?(?:pode|poderia)\s+|(?:eu )?gostaria que (?:(?:você|voce) )?)/iu;
-  for(let i=0;i<3;i++){const next=text.replace(prefix,'');if(next===text)break;text=next;}
+  for(let i=0;i<4;i++){const next=text.replace(prefix,'').replace(correctionIntro,'');if(next===text)break;text=next;}
   return text.replace(/[.!?…]+$/u,'').replace(/[, ]+por favor$/iu,'').trim();
 }
 const correctionPattern=/^(?<prefix>(?:meu nome|minha idade|meu cargo|meu endereço|meu telefone|meu estado civil))\s+n[aã]o\s+[eé]\s+.+?,\s*(?:mas\s+)?[eé]\s+(?<value>.+)$/iu;

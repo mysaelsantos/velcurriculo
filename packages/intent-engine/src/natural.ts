@@ -63,6 +63,25 @@ function implicitCollection(text:string,resume:ResumeData,options:NaturalOptions
 }
 /** Explicit collection/subfield rules. They never infer metadata for a new item. */
 export function interpretNatural(text:string,resume:ResumeData,options:NaturalOptions={}):Segment<VelEdit>|undefined {
+  const maritalValues='(?:solteir[oa]|casad[oa]|divorciad[oa]|vi[uú]v[oa])';
+  const marital=text.match(new RegExp(`^(?:troque|trocar|troca|mude|mudar|muda|altere|alterar|atualize|atualizar)\\s+(?:(?:(?:o |meu |o meu )?(?:estado civil|status(?: civil)?))\\s+)?(?:de\\s+(${maritalValues})\\s+)?(?:para|pra|por)\\s+(${maritalValues})$`,'iu'));
+  if(marital){const values:Record<string,string>={solteiro:'Solteiro(a)',solteira:'Solteiro(a)',casado:'Casado(a)',casada:'Casado(a)',divorciado:'Divorciado(a)',divorciada:'Divorciado(a)',viuvo:'Viúvo(a)',viuva:'Viúvo(a)'};return result(text,'maritalStatus',[{op:'set',field:'maritalStatus',value:values[normalize(marital[2])]}]);}
+  const removeSkill='(?:remova|remover|retire|retirar|tire|tirar|apague|apagar|exclua|excluir)';
+  const skillLabel='(?:habilidades?|compet[eê]ncias?|aptid(?:ão|ao|ões|oes))(?: e compet[eê]ncias?)?';
+  const skillRemoval=text.match(new RegExp(`^${removeSkill}\\s+(?:(?:a |minha |a minha )?${skillLabel})\\s+(.+)$`,'iu'))
+    ||text.match(new RegExp(`^${removeSkill}\\s+(.+?)\\s+(?:das?|nas?|do campo|da se[cç][aã]o)\\s+(?:minhas?\\s+)?${skillLabel}$`,'iu'));
+  if(skillRemoval){
+    const raw=skillRemoval[1].trim().replace(/^[“"]|[”"]$/g,'');
+    const refs=resume.skills.some(s=>normalize(s)===normalize(raw))?[raw]:raw.split(/[,;]/).map(s=>s.trim()).filter(Boolean);
+    const removed:string[]=[];
+    for(const ref of refs){const found=resume.skills.filter(s=>normalize(s)===normalize(ref));if(found.length!==1)return pending(text,'skills','Não encontrei uma única habilidade com esse nome. Confira qual deseja remover.');removed.push(found[0]);}
+    return removed.length?result(text,'skills',[{op:'skills',remove:removed,add:[]}]):pending(text,'skills','Qual habilidade deseja remover?');
+  }
+  // A merged transcription has insufficient evidence for automatic removal.
+  if(/^(?:emovabilidade|removabilidade)\s+\S/iu.test(text)){
+    const value=text.replace(/^\S+\s+/u,'').trim(),s=pending(text,'skills',`Você quer remover ${value} das habilidades?`);
+    s.choices=[{id:'remove',label:'Remover habilidade',message:`Remova a habilidade ${value}`},{id:'cancel',label:'Manter como está',message:'Esquece'}];return s;
+  }
   const n=normalize(text);
   const implicitSection=implicitCollection(text,resume,options);if(implicitSection)return implicitSection;
   const narrativeOperations=(fields:Partial<Record<'company'|'jobTitle'|'startDate'|'endDate',string>>):VelEdit[]=>{

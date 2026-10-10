@@ -19,7 +19,7 @@ try {
    if(url.pathname==='/api/enhance-text'){
     const body=route.request().postDataJSON();requests.push(body.mode||body.task);
     if(delayed)await new Promise(resolve=>{release=resolve;});
-    return route.fulfill({contentType:'application/json',body:JSON.stringify({reply:body.mode==='generate'?'Melhorei seu resumo.':'O preço aparece na tela de pagamento.',edits:[{op:'set',field:'age',value:'77'},{op:'set',field:'summary',value:'Profissional com experiência em atendimento e vendas.'}],suggestions:[],open:null})}).catch(()=>{});
+    return route.fulfill({contentType:'application/json',body:JSON.stringify({reply:body.mode==='generate'?'Melhorei seu resumo.':'Prepare exemplos das suas experiências para a entrevista.',edits:[{op:'set',field:'age',value:'77'},{op:'set',field:'summary',value:'Profissional com experiência em atendimento e vendas.'}],suggestions:[],open:null})}).catch(()=>{});
    }
    if(url.pathname.startsWith('/api/'))return route.fulfill({contentType:'application/json',body:'{}'});
    return route.continue();
@@ -51,6 +51,7 @@ try {
   assert.equal(await panel.locator('[data-processing-diagnostics]').getAttribute('open'),null);
   assert.equal(await toggle.getAttribute('aria-checked'),'true');
   await toggle.click();assert.equal(await toggle.getAttribute('aria-checked'),'false');
+  await send('Qual o preço?');await waitReply('Custa R$ 5,00, em um pagamento único por Pix. Você pode baixar essa versão do currículo em PDF, Word e PNG quantas vezes quiser.');assert.equal(requests.length,0);
   await send('Coloque a idade como 23 anos.');
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.age==='23');
   await page.waitForFunction(()=>window.__intentMeasurements?.trials.at(-1)?.visibleMs!==undefined);
@@ -78,7 +79,7 @@ try {
   assert(bounds.y+bounds.height<=viewport.height,'Panel stays vertically inside the viewport');assert(composer,'Chat input becomes accessible when returning to the conversation');
   // Actual provider participation is counted; untrusted conversation edits stay ignored.
   await toggle.click();
-  await send('Quanto custa baixar em Word?');await waitReply('O preço aparece na tela de pagamento.');
+  await send('Como me preparo para a entrevista?');await waitReply('Prepare exemplos das suas experiências para a entrevista.');
   assert.equal(requests.length,1);assert.equal(await value('summary'),originalSummary);
   assert.equal((await value('personalInfo')).age,'23');
   await openIntentPanel(page);assert(Number(await panel.getByRole('progressbar',{name:'Uso de IA',exact:true}).getAttribute('value'))>0);

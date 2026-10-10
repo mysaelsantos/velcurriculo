@@ -1,6 +1,8 @@
 import type { Coupon } from '../../types.js';
 import { verifyPin } from '../security/pins.js';
 import { getSupabaseServerClient, hasSupabaseServerConfig } from './serverClient.js';
+import { BASE_PRICE } from '../../shared/paymentPricing.js';
+export { BASE_PRICE } from '../../shared/paymentPricing.js';
 
 export interface CouponValidationResult {
   valid: boolean;
@@ -9,8 +11,6 @@ export interface CouponValidationResult {
   discount?: number;
   amount?: number;
 }
-
-export const BASE_PRICE = 5;
 
 function mapCoupon(row: any): Coupon {
   return {

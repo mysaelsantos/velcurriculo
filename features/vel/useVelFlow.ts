@@ -19,7 +19,7 @@ import {
 import { moveItem } from './VelSortable';
 import type { EditTarget } from './velEditTarget';
 import { resumeForAssistant, type VelEdit } from '../../shared/velChatEdits';
-import { executeVelGroups,executionReply,validateResumeRestoration } from '../../packages/intent-engine/src/execution';
+import { executeVelGroups,executionReply,validateResumeImport,resumeImportDateWarnings } from '../../packages/intent-engine/src/execution';
 import { ResumeJournal } from '../../packages/intent-engine/src/journal';
 import type { DialogueContext } from '../../packages/intent-engine/src/index';
 import {activeIntentTrial,beginIntentTrial,finishIntentTrial,markIntentResponseVisible,updateIntentTrial,recordIntentProviderResult} from '../../services/velIntentTelemetry';
@@ -32,6 +32,7 @@ import { looksLikeRole, nameFromAnswer, noDashes } from '../../shared/velText';
 import { buildQrLinkUrl, MAX_QR_TOTAL } from '../../shared/qrPlatforms';
 import { buildWhatsappQrUrl, getResumeQrEntries } from '../../shared/qrContract';
 import { normalizeVelSuggestions, resolveVelChatIntent, velReplyAfterExecution } from '../../shared/velChatIntents';
+import { resolveVelServiceReply } from '../../shared/velServiceInfo';
 import type {Bin,Flow} from './velFlowTypes';
 export type {Bin,Flow} from './velFlowTypes';
 
@@ -759,7 +760,7 @@ export function useVelFlow() {
         personalInfo: { ...resumeRef.current.personalInfo, ...(result.resume.personalInfo || {}) },
         style: resumeRef.current.style,
       };
-      const importError=validateResumeRestoration(merged);
+      const importError=validateResumeImport(merged);
       if(importError)throw new Error(`Não apliquei a importação: ${importError}`);
       setResume(merged,'import',[
         ...Object.keys(merged.personalInfo).map(key=>['personalInfo',key]),['summary'],
@@ -776,10 +777,10 @@ export function useVelFlow() {
       user(`Enviei ${shortName}`);
       const firstName = merged.personalInfo.name.split(' ')[0];
       const filled = covered.map(k => STEP_LABEL[k].toLowerCase()).filter(l => l !== 'já trabalhou?');
-      const caveats = montarRessalvasDaImportacao(
+      const caveats = [...montarRessalvasDaImportacao(
         { droppedExperiences: result.droppedExperiences, strippedDescriptions: result.strippedDescriptions, droppedClicheSkills: result.droppedClicheSkills, warnings: result.warnings },
         MAX_PROFESSIONAL_EXPERIENCES,
-      );
+      ), ...resumeImportDateWarnings(merged)];
       const text = filled.length
         ? `Li o seu ${kind === 'ai' ? 'currículo' : 'documento'}${firstName ? `, ${firstName},` : ''} e já preenchi ${filled.join(', ')}. Confira e complete o que faltar.${caveats.length ? ` ${caveats.join(' ')}` : ''}`
         : 'Não consegui extrair dados úteis desse arquivo. Vamos preencher juntos, é rapidinho.';
@@ -833,6 +834,12 @@ export function useVelFlow() {
    * oferece um card sem fingir sucesso nem inferir alterações a partir de palavras soltas.
    */
   const askAssistant = useCallback(async (message: string, history: Array<{ role: 'user' | 'assistant'; text: string }>, fallback: () => void | Promise<void>, generation?: { target: 'summary' | 'description'; id?: string }, extendUndo = false) => {
+    const serviceReply = !generation ? resolveVelServiceReply(message) : null;
+    if (serviceReply) {
+      recordIntentProviderResult(activeIntentTrial(), 'conversation');
+      asst(serviceReply, { delay: 120 });
+      return;
+    }
     const epoch = chatEpoch.current;
     const attempt = workspaceAttempt.current;
     const requestedResume = resumeRef.current;
@@ -925,6 +932,13 @@ export function useVelFlow() {
     // Conversa até aqui (sem a mensagem nova), para a IA ter contexto.
     const history = f.msgs.slice(-12).map(m => ({ role: m.role === 'user' ? 'user' as const : 'assistant' as const, text: m.text }));
     user(t);
+
+    const serviceReply = resolveVelServiceReply(t);
+    if (serviceReply) {
+      updateIntentTrial(activeIntentTrial(), { source: 'rule', kinds: ['conversation'], targets: [], taskStatus: 'conversation', interpretationMs: performance.now() - resolutionStart });
+      asst(serviceReply, { delay: 120 });
+      return;
+    }
 
     const epoch = chatEpoch.current;
     const measuredTrial=activeIntentTrial();

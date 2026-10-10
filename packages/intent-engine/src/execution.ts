@@ -47,7 +47,7 @@ export function validateEditGroup(resume: ResumeData, operations: VelEdit[]): st
       const list = e.op === 'experience_update' ? projected.experiences : e.op === 'education_update' ? projected.education : projected.courses;
       const item = list.find(x => x.id === e.id);
       if (!item) return 'O item indicado não foi encontrado.';
-      if (!validDates({ ...item, ...e.changes })) return 'As datas informadas são inválidas ou estão invertidas.';
+      if (Object.keys(e.changes).some(field=>['startDate','endDate','completionDate'].includes(field)) && !validDates({ ...item, ...e.changes })) return 'As datas informadas são inválidas ou estão invertidas.';
     }
     if (e.op === 'experience_add' && (!e.fields.jobTitle?.trim() || !e.fields.company?.trim() || projected.experiences.length >= MAX_PROFESSIONAL_EXPERIENCES)) return 'Informe cargo e empresa; confira o limite de experiências.';
     if ('fields' in e && !validDates(e.fields)) return 'As datas informadas são inválidas ou estão invertidas.';
@@ -118,13 +118,32 @@ export function executionReply(result:ReturnType<typeof executeVelGroups>):strin
 }
 /** Used before undo/import; does not rewrite old snapshots or normalize optional keys. */
 function qrCount(resume:ResumeData):number {return getResumeQrEntries({...resume,qrLinks:[]}).length+(resume.qrLinks?.length||0);}
-export function validateResumeRestoration(resume:ResumeData):string|null {
+function validateResumeStructure(resume:ResumeData):string|null {
   if(resume.experiences.length>MAX_PROFESSIONAL_EXPERIENCES)return 'Não há espaço para restaurar a experiência sem ultrapassar o limite de 10.';
   if(resume.skills.length>30)return 'A restauração ultrapassaria o limite de habilidades.';
   if(qrCount(resume)>MAX_QR_TOTAL)return 'A restauração ultrapassaria o limite de QR Codes.';
   if(resume.qrLinks?.some(link=>!getQrPlatform(link.platform)||!normalizeQrUrl(link.url).url))return 'A restauração contém um QR inválido.';
   if(resume.personalInfo.age&&parseVelAge(resume.personalInfo.age)===null)return 'A restauração contém uma idade inválida.';
   for(const key of ['experiences','education','courses','languages','qrLinks'] as const){const list=resume[key]||[];if(new Set(list.map(x=>x.id)).size!==list.length||list.some(x=>!x.id))return 'Há IDs repetidos ou ausentes na restauração.';}
-  for(const item of [...resume.experiences,...resume.education,...resume.courses])if(!validDates(item as unknown as Record<string,unknown>))return 'A restauração produziria datas inválidas ou invertidas.';
+  return null;
+}
+
+/** Extraction preserves the document's dates; they are values to review, not edit commands. */
+export function validateResumeImport(resume:ResumeData):string|null {return validateResumeStructure(resume);}
+export function resumeImportDateWarnings(resume:ResumeData):string[] {
+  return [...resume.experiences,...resume.education,...resume.courses].some(item=>!validDates(item as unknown as Record<string,unknown>))
+    ? ['Mantive as datas como foram lidas do arquivo. Há datas incompletas, não reconhecidas ou fora de ordem; confira os períodos no currículo.'] : [];
+}
+export function validateResumeRestoration(resume:ResumeData,baseline?:ResumeData):string|null {
+  const structureError=validateResumeStructure(resume);if(structureError)return structureError;
+  for(const key of ['experiences','education','courses'] as const)for(const item of resume[key]){
+    if(validDates(item as unknown as Record<string,unknown>))continue;
+    const previous=baseline?.[key].find(old=>old.id===item.id);
+    const dates=['startDate','endDate','completionDate'] as const;
+    // Unrelated undo must preserve dates already imported, never introduce or
+    // restore invalid dates. New/reverted date values still fail validation.
+    if(previous&&dates.every(field=>(previous as any)[field]===(item as any)[field]))continue;
+    return 'A restauração produziria datas inválidas ou invertidas.';
+  }
   return null;
 }

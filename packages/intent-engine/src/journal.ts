@@ -99,7 +99,7 @@ export class ResumeJournal<F=unknown> {
           list.splice(insertion,0,item);
         }
       }
-      const error=validateResumeRestoration(projected);if(error){conflicts.push(error);continue;}
+      const error=validateResumeRestoration(projected,resume);if(error){conflicts.push(error);continue;}
       resume=projected;changed.push(...group.labels);restored.push(group);
     }
     if(restored.length){for(const group of restored)for(const p of group.patches){const k=key(p.path);if(p.owner)this.owners.set(k,p.owner);else this.owners.delete(k);if(p.descendantOwners)for(const [descendant,owner]of p.descendantOwners)this.owners.set(descendant,owner);}this.revision++;entry.groups=entry.groups.filter(g=>!restored.includes(g));entry.undone=!entry.groups.length;}

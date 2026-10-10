@@ -115,6 +115,9 @@ try {
     await page.waitForTimeout(650); // Aguarda a transição do painel para conferir posição final.
     const micBounds = await stop.boundingBox(), panelBounds = await composer.boundingBox();
     assert.ok(micBounds.y + micBounds.height <= panelBounds.y, 'controle de encerrar ficou coberto pelo card');
+    assert(await page.evaluate(()=>Number(getComputedStyle(document.querySelector('.vel-voice-call')).zIndex)<Number(getComputedStyle(document.querySelector('.vel-composer-glass')).zIndex)),'The glow stacking context must be behind the open card');
+    assert.equal(await composer.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)','The open card must cover the light');
+    await page.evaluate(()=>window.voiceCallbacks.onLevel(0.4));
     await page.screenshot({ path: new URL(`conversation-card-${viewport.width}.png`, output).pathname.replace(/^\/(\w:)/, '$1') });
     await stop.click();
     await page.getByRole('button', { name: 'Ditar o resumo' }).waitFor();
