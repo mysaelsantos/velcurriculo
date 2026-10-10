@@ -1,4 +1,5 @@
 import { rememberDownloadProof } from '../../services/paidDownloads';
+import { PAYMENT_CONFIRMATION_DURATION_MS } from '../../shared/paymentPresentation';
 import {tryWorkspaceEntry,type WorkspaceEntry} from '../../services/workspaceTools';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Education, Experience, QrLink, ResumeData } from '../../types';
@@ -181,7 +182,8 @@ export function useVelFlow(suspendPayments = false) {
   const [couponBusy, setCouponBusy] = useState(false);
   const [couponFromLink, setCouponFromLink] = useState(false);
   const [pix, setPix] = useState<PixSession | null>(null);
-  const [pixState, setPixState] = useState<'idle' | 'creating' | 'waiting' | 'checking' | 'expired' | 'error'>('idle');
+  const [pixState, setPixState] = useState<'idle' | 'creating' | 'waiting' | 'checking' | 'confirmed' | 'expired' | 'error'>('idle');
+  const confirmedPayments = useRef(new Set<string>());
   const [pixNote, setPixNote] = useState<string | null>(null);
   const [paidVersion, setPaidVersion] = useState(0);
 
@@ -260,7 +262,7 @@ export function useVelFlow(suspendPayments = false) {
    */
   const canEditFromPreview = flow.phase === 2 && !intro && !resumeOffer && flow.step !== 'pix' && !cropping && importState !== 'busy';
   const downloadAvailable = flow.phase === 2 && !intro && !resumeOffer;
-  const canOpenDownload = downloadAvailable && !workspace && !cropping && importState !== 'busy' && pixState !== 'creating';
+  const canOpenDownload = downloadAvailable && !workspace && !cropping && importState !== 'busy' && pixState !== 'creating' && pixState !== 'confirmed';
   const first = dialogue.current.preferredName || (resume.personalInfo.name || '').split(' ')[0];
 
   /* ---------------- rascunho ---------------- */
@@ -1115,6 +1117,8 @@ export function useVelFlow(suspendPayments = false) {
    * ela é avisada de que as edições novas pedem outro pagamento.
    */
   const confirmPaid = useCallback((session: PixSession) => {
+    if (confirmedPayments.current.has(session.paymentId)) return;
+    confirmedPayments.current.add(session.paymentId);
     const paidResume = session.resume || resumeRef.current;
     rememberDownloadProof(paidResume, session);
     rememberPaidSnapshot(session.snapshotKey);
@@ -1122,13 +1126,17 @@ export function useVelFlow(suspendPayments = false) {
     setHistory(saveResumeToHistory(paidResume));
     clearPixSession();
     setPix(null);
-    setPixState('idle');
+    setPixState('confirmed');
     setPixNote(null);
-    setFlow(f => ({ ...f, step: 'download', dir: 1, open: true, list: false }));
+    setFlow(f => ({ ...f, step: 'pix', dir: 1, open: true, list: false, edit: false }));
     if (session.snapshotKey !== versionId(resumeRef.current)) {
       asst('Pagamento confirmado para a versão do currículo enviada no Pix. As edições feitas depois dele pedem um novo pagamento.', { delay: 300 });
     }
-    later(() => { void runDownload('pdf', paidResume); }, 600);
+    later(() => {
+      setPixState('idle');
+      setFlow(f => ({ ...f, step: 'download', dir: 1, open: true, list: false }));
+      later(() => { void runDownload('pdf', paidResume); }, 600);
+    }, PAYMENT_CONFIRMATION_DURATION_MS);
   }, [asst, later, runDownload]);
 
   /**
@@ -1137,6 +1145,7 @@ export function useVelFlow(suspendPayments = false) {
    */
   const checkPix = useCallback(async (manual = false, session: PixSession | null = pix) => {
     if (!session || paymentsSuspended.current) return;
+    const epoch = chatEpoch.current;
     const age = Date.now() - session.createdAt;
     if (age > PIX_RESTORE_WINDOW_MS) {
       clearPixSession();
@@ -1145,6 +1154,7 @@ export function useVelFlow(suspendPayments = false) {
     }
     if (manual) setPixState('checking');
     const paid = await isPixPaid(session);
+    if (epoch !== chatEpoch.current || confirmedPayments.current.has(session.paymentId)) return;
     if (paymentsSuspended.current) {
       if (manual) setPixState('waiting');
       return;
@@ -1229,7 +1239,7 @@ export function useVelFlow(suspendPayments = false) {
     const next = pending(d.flow.done, d.flow.bin)[0];
     setResume(d.resume);
     resumeRef.current = d.resume;
-    setFlow({ ...d.flow, expIdx: d.flow.expIdx || 0, eduIdx: d.flow.eduIdx || 0, view: d.flow.phase === 2 ? 'cv' : 'chat', step: d.whatsappPagamento === 'pago' && readPaidSnapshots().includes(versionId(d.resume)) ? 'download' : d.flow.phase === 1 ? d.flow.step : next || 'pay', open: true, list: false, edit: d.flow.phase === 1 && d.flow.edit });
+    setFlow({ ...d.flow, expIdx: d.flow.expIdx || 0, eduIdx: d.flow.eduIdx || 0, view: d.flow.phase === 2 ? 'cv' : 'chat', step: d.flow.phase === 2 && readPaidSnapshots().includes(versionId(d.resume)) ? 'download' : d.flow.phase === 1 ? d.flow.step : next || 'pay', open: true, list: false, edit: d.flow.phase === 1 && d.flow.edit });
     setResumeOffer(null);
     setWelcomeOffer(null);
 
@@ -1276,6 +1286,7 @@ export function useVelFlow(suspendPayments = false) {
     });
     setIntro(null);
     setDl({});
+    setPixState(state => state === 'confirmed' ? 'idle' : state);
   }, []);
 
   const beginIntro = useCallback((templateIndex: number) => {

@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import QRCode from 'qrcode';
+import PaymentConfirmation from './PaymentConfirmation';
+import { PAYMENT_CONFIRMATION_DURATION_MS, PAYMENT_CONFIRMATION_COLOR } from '../shared/paymentPresentation';
 import { StableModalOverlay } from './StableModalOverlay';
 import { useModalScrollLock } from '../hooks/useModalScrollLock';
 
@@ -49,6 +51,8 @@ const PixModal: React.FC<PixModalProps> = ({ isOpen, onClose, paymentData, onPay
 
     const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
     const hasCheckedOnMount = useRef(false); // Evita verificação dupla desnecessária
+    const paymentSuccessCallback = useRef(onPaymentSuccess);
+    paymentSuccessCallback.current = onPaymentSuccess;
 
     // --- FUNÇÕES DE ARMAZENAMENTO (Sobrervivem ao Refresh) ---
 
@@ -243,11 +247,12 @@ const PixModal: React.FC<PixModalProps> = ({ isOpen, onClose, paymentData, onPay
         if (status === 'success') {
             if (intervalRef.current) clearInterval(intervalRef.current);
             clearSession(); // Pode limpar a sessão agora
-            setTimeout(() => {
-                onPaymentSuccess(renderToken, profileSetupToken);
-            }, 3000); // Reduzi para 3s para ser mais ágil
+            const timer = setTimeout(() => {
+                paymentSuccessCallback.current(renderToken, profileSetupToken);
+            }, PAYMENT_CONFIRMATION_DURATION_MS);
+            return () => clearTimeout(timer);
         }
-    }, [status, onPaymentSuccess, renderToken, profileSetupToken]);
+    }, [status, renderToken, profileSetupToken]);
 
     // --- GERAÇÃO DO QR CODE LOCAL ---
     useEffect(() => {
@@ -298,18 +303,7 @@ const PixModal: React.FC<PixModalProps> = ({ isOpen, onClose, paymentData, onPay
     const renderContent = () => {
         switch (status) {
             case 'success':
-                return (
-                    <div className="text-center flex flex-col items-center justify-center h-full min-h-[480px]">
-                        <div className="flex items-center justify-center bg-green-100 rounded-full w-24 h-24">
-                            <svg className="w-16 h-16 text-green-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
-                            </svg>
-                        </div>
-                        <h3 className="text-2xl font-bold text-gray-800 mt-6">Pagamento confirmado!</h3>
-                        <p className="text-gray-600 mt-2">Seu download iniciará automaticamente em breve.</p>
-                        <button onClick={handleDiscardAndClose} className="mt-6 w-full bg-gray-200 text-gray-800 font-semibold py-3 px-4 rounded-xl hover:bg-gray-300 transition-colors">Fechar</button>
-                    </div>
-                );
+                return <PaymentConfirmation />;
             case 'expired':
                 return (
                     <div className="text-center flex flex-col items-center justify-center h-full min-h-[480px]">
@@ -387,7 +381,7 @@ const PixModal: React.FC<PixModalProps> = ({ isOpen, onClose, paymentData, onPay
             className="z-[9999] pix-modal-root"
         >
             <div className="nav-experiment-modal-backdrop pix-modal-backdrop" />
-            <div className="bg-white rounded-2xl shadow-2xl p-6 w-full max-w-sm relative m-auto nav-experiment-modal-panel" data-modal-scroll-allowed>
+            <div className="bg-white rounded-2xl shadow-2xl p-6 w-full max-w-sm relative m-auto nav-experiment-modal-panel" style={{ background: status === 'success' ? PAYMENT_CONFIRMATION_COLOR : undefined, transition: 'background .5s ease' }} data-modal-scroll-allowed>
                 {renderContent()}
             </div>
         </StableModalOverlay>

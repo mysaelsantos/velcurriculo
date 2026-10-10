@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ClipboardCheck, UserRoundPlus } from 'lucide-react';
 import QRCode from 'qrcode';
+import PaymentConfirmation from '../../components/PaymentConfirmation';
 import { PublicInformationLink } from '../public/PublicInformationLinks';
 import { PUBLIC_DOCUMENTS } from '../../shared/publicInformation';
 import VoiceInput from './VoiceInput';
@@ -128,6 +129,7 @@ export function useStepMeta(v: VelFlow): StepMeta {
       if (v.terms) return { ok: true, label: 'Li e concordo', ...sub('Leia atentamente as condições de tratamento dos seus dados'), go: () => { v.setAgree(true); v.setTerms(false); } };
       return { ok: v.agree && emailValid, sec: 'Continuar', ...sub('Pague uma vez e baixe em todos os formatos'), go: () => { void v.startPix(); } };
     case 'pix': {
+      if (v.pixState === 'confirmed') return { auto: true, sub: '', subColor: '#fff' };
       const ready = v.pixState === 'waiting' || v.pixState === 'checking';
       if (v.pixState === 'expired' || v.pixState === 'error') {
         return { ok: true, label: 'Gerar novo Pix', ...sub(v.pixState === 'expired' ? 'O código expirou' : 'Não foi possível gerar o Pix', ERR), go: () => { void v.startPix(); } };
@@ -1854,6 +1856,7 @@ function StepPix({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   };
 
   const failed = v.pixState === 'error' || v.pixState === 'expired';
+  if (v.pixState === 'confirmed') return <PaymentConfirmation />;
   return (
     <div style={col(10)}>
       <StepTitle title="Pague com Pix" meta={meta} />

@@ -1,0 +1,19 @@
+.payment-confirmation { display: flex; min-height: 310px; align-items: center; justify-content: center; padding: 12px 4px; color: #fff; text-align: center; box-sizing: border-box; }
+.payment-confirmation-content { display: flex; flex-direction: column; align-items: center; gap: 12px; animation: payment-confirmation-exit 280ms ease-in calc(var(--payment-confirmation-duration) - 280ms) both; }
+.payment-confirmation-icon { position: relative; width: 72px; height: 72px; margin-bottom: 8px; animation: payment-confirmation-pop 600ms cubic-bezier(.2,.8,.2,1) both; }
+.payment-confirmation-icon svg { width: 100%; height: 100%; overflow: visible; }
+.payment-confirmation-ring { opacity: .75; }
+.payment-confirmation-check { stroke-dasharray: 1; stroke-dashoffset: 1; animation: payment-confirmation-draw 500ms 160ms ease-out forwards; }
+.payment-confirmation-label { font-size: 12px; font-weight: 500; color: #e2ffef; animation: payment-confirmation-text 400ms 180ms ease-out both; }
+.payment-confirmation h3 { margin: 0; max-width: 340px; font-size: clamp(21px, 5.7vw, 26px); font-weight: 600; line-height: 1.3; letter-spacing: -.025em; animation: payment-confirmation-text 400ms 280ms ease-out both; }
+.payment-confirmation p { margin: 0; font-size: 13px; line-height: 1.65; color: #e2ffef; animation: payment-confirmation-text 400ms 380ms ease-out both; }
+.vel-composer-glass[data-payment-confirmed="true"] .vel-panel-handle > div { background: #ffffff60 !important; }
+@keyframes payment-confirmation-pop { from { opacity: 0; transform: scale(.65); } 65% { opacity: 1; transform: scale(1.07); } to { opacity: 1; transform: scale(1); } }
+@keyframes payment-confirmation-draw { to { stroke-dashoffset: 0; } }
+@keyframes payment-confirmation-text { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes payment-confirmation-exit { to { opacity: 0; transform: translateY(-10px); } }
+@media (prefers-reduced-motion: reduce) {
+  .vel-composer-glass[data-payment-confirmed="true"], .nav-experiment-modal-panel:has(.payment-confirmation) { transition: none !important; }
+  .payment-confirmation-content, .payment-confirmation-icon, .payment-confirmation-label, .payment-confirmation h3, .payment-confirmation p { animation: none; }
+  .payment-confirmation-check { animation: none; stroke-dashoffset: 0; }
+}

@@ -83,6 +83,10 @@ try {
       await controls.getByRole('button', { name: 'Simular pagamento', exact: true }).waitFor();
     }
     await controls.getByRole('button', { name: 'Simular pagamento', exact: true }).click();
+    await page.locator('.payment-confirmation').waitFor();
+    assert.equal(await panel.getByText('Baixar currículo', { exact: true }).count(), 0, 'Show confirmation before download');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.vel-composer-glass')).backgroundColor === 'rgb(7, 131, 76)' && getComputedStyle(document.querySelector('.payment-confirmation p')).opacity === '1');
+    await page.screenshot({ path: `${output}/confirmed-${viewport.width}.png` });
     await panel.getByText('Baixar currículo', { exact: true }).waitFor();
     await panel.getByRole('button', { name: /^PDF / }).getByText('✓ Baixado', { exact: true }).waitFor();
     await screenshot(page, `download-${viewport.width}`);

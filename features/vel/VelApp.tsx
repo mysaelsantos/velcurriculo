@@ -3,6 +3,7 @@ import './vel.css';
 import { useVelFlow, type VelFlow } from './useVelFlow';
 import { useVelPixMock } from './useVelPixMock';
 import VelPixMockControls from './VelPixMockControls';
+import { PAYMENT_CONFIRMATION_COLOR } from '../../shared/paymentPresentation';
 import { StepBody, StepList, useStepMeta, type StepMeta } from './VelSteps';
 import VelIntro, { VelLogo } from './VelIntro';
 import VelResumePreview from './VelResumePreview';
@@ -396,6 +397,7 @@ function VelScreen({ active }: { active: boolean }) {
   };
   // The internal card uses the same panel without changing the saved editing step.
   const flow = v.workspace ? { ...v.flow, open: true, list: false } : v.flow;
+  const paymentConfirmed = !v.workspace && flow.step === 'pix' && v.pixState === 'confirmed';
   const welcomeActive=!!v.welcomeOffer&&!v.workspace&&!flow.list&&!flow.edit&&flow.step===v.welcomeOffer.flow.step;
   const [information,setInformation]=useState(false);
   const wasInformation=useRef(false);
@@ -627,6 +629,7 @@ function VelScreen({ active }: { active: boolean }) {
   const preparePanelOpen = () => {if(!welcomeActive)v.setFlow(f => panelOnReopen(f, v.pending(f.done, f.bin).length > 0, v.isPaid));};
 
   const onDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (paymentConfirmed) return;
     dragRef.current = { y0: e.clientY, moved: false };
     // Um toque muito rápido pode já ter soltado: a captura falha, mas o gesto continua valendo.
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
@@ -841,7 +844,7 @@ function VelScreen({ active }: { active: boolean }) {
             <div aria-hidden="true" style={{ position: 'absolute', left: -12, right: -12, top: BLUR_UNDER - BLUR_BLEND, bottom: -60, zIndex: 0, pointerEvents: 'none', opacity: v.intro ? 0 : p, transition: drag.on ? 'none' : `opacity .5s ${ease}`, backdropFilter: 'blur(2rem)', WebkitBackdropFilter: 'blur(2rem)', WebkitMaskImage: `linear-gradient(to bottom, transparent 0, #000 ${BLUR_BLEND}px)`, maskImage: `linear-gradient(to bottom, transparent 0, #000 ${BLUR_BLEND}px)` }} />
             <VelVoiceBackdrop levelRef={voiceLevelRef} active={voiceListening && !callActive && !v.intro && !flow.open && !drag.on} />
             {active && <VelVoiceCall value={input} onSend={send} onUtterance={v.handleText} busy={v.typing || v.processingText} dictationActive={voiceActive} enabled={!v.intro && !v.workspace} contextKey={v.voiceContext} expanded={flow.open} levelRef={callLevelRef} onActiveChange={setCallActive} />}
-            <div ref={panelRef} role={welcomeActive&&flow.open?'dialog':undefined} aria-labelledby={welcomeActive&&flow.open?'vel-wa-t':undefined} tabIndex={welcomeActive?-1:undefined} className="vel-composer-glass" data-collapsed={!flow.open} data-call-active={callActive} aria-hidden={information || callActive && !flow.open || undefined} {...(information || callActive && !flow.open ? { inert: '' } : {})} style={{ position: 'relative', zIndex: 1, outline: 'none', borderRadius: 28, boxShadow: '0 0 0 1px #e6e9ee,0 10px 30px rgba(15,23,41,.10)', overflow: 'hidden', height: h, transition: drag.on ? 'none' : `height .5s ${ease}, background .3s ease, transform .42s ${ease}, opacity .28s ease` }}>
+            <div ref={panelRef} role={welcomeActive&&flow.open?'dialog':undefined} aria-labelledby={welcomeActive&&flow.open?'vel-wa-t':undefined} tabIndex={welcomeActive?-1:undefined} className="vel-composer-glass" data-collapsed={!flow.open} data-call-active={callActive} data-payment-confirmed={paymentConfirmed} aria-hidden={information || callActive && !flow.open || undefined} {...(information || callActive && !flow.open ? { inert: '' } : {})} style={{ position: 'relative', zIndex: 1, outline: 'none', borderRadius: 28, background: paymentConfirmed ? PAYMENT_CONFIRMATION_COLOR : undefined, boxShadow: paymentConfirmed ? '0 0 0 1px #07834c,0 10px 30px #07834c33' : '0 0 0 1px #e6e9ee,0 10px 30px rgba(15,23,41,.10)', overflow: 'hidden', height: h, transition: drag.on ? 'none' : `height .5s ${ease}, background .5s ease, box-shadow .5s ease, transform .42s ${ease}, opacity .28s ease` }}>
               {/* A alça sobrepõe a área de rolagem: o conteúdo passa por baixo dela e do blur. */}
               <div className="vel-panel-handle" onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragCancel} style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 4, height: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', touchAction: 'none', userSelect: 'none', cursor: 'grab' }}>
                 <div style={{ width: 36, height: 4, borderRadius: 2, background: drag.on ? '#aab3c2' : '#d5dae2', transition: 'background .2s' }} />
@@ -857,7 +860,7 @@ function VelScreen({ active }: { active: boolean }) {
                     <div key={`${welcomeActive}-${!!v.workspace}-${flow.list}-${flow.step}-${v.checkoutDocument}-${v.cardNonce}`} onPointerDown={onTitlePointerDown} onPointerMove={onDragMove} onPointerUp={onTitlePointerUp} onPointerCancel={onDragCancel} style={{ display: 'flex', flexDirection: 'column', gap: 4, minHeight: flow.list ? 0 : 120, opacity: !v.workspace && v.typing && !p2 ? 0.45 : 1, transition: 'opacity .25s', animation: `${flow.dir > 0 ? 'vR' : 'vL'} .45s cubic-bezier(.2,.8,.2,1) both` }}>
                       <VoiceConversationActive.Provider value={callActive}>
                         {v.workspace ? <React.Suspense fallback={<div style={{height:120}}/>}><VelWorkspaceCard access={v.workspace} resume={v.resume} onClose={()=>v.setWorkspace(null)} onStartPixMock={v.startPixMock}/></React.Suspense> : welcomeActive ? <SharedWelcomeBody v={v}/> : flow.list ? <StepList v={v} /> : <StepBody v={v} meta={meta} />}
-                        {v.pixMockActive && !v.workspace && <VelPixMockControls v={v}/>}
+                        {v.pixMockActive && !v.workspace && !paymentConfirmed && <VelPixMockControls v={v}/>}
                       </VoiceConversationActive.Provider>
                     </div>
                   </div>

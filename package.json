@@ -90,6 +90,7 @@
     "test:payment-reconciliation": "node --no-wasm-tier-up --import tsx scripts/payment-reconciliation-tests.ts",
     "test:pix-retry": "tsx scripts/pix-retry-tests.ts",
     "test:pix-mock:browser": "node --import tsx scripts/pix-mock-browser-tests.mjs",
+    "test:payment-confirmation:browser": "node --import tsx scripts/payment-confirmation-browser-tests.mjs",
     "test:profile-capabilities": "tsx scripts/profile-capability-tests.ts",
     "test:download-proofs": "tsx scripts/download-proof-tests.ts",
     "test:profile-setup-retry": "tsx scripts/profile-setup-retry-tests.ts",

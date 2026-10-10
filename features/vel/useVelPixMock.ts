@@ -4,6 +4,7 @@ import type { ResumeData } from '../../types';
 import type { Flow, VelFlow } from './useVelFlow';
 import { versionId, type DownloadFormat, type PixSession } from './velServices';
 import { createId } from './velModel';
+import { PAYMENT_CONFIRMATION_DURATION_MS } from '../../shared/paymentPresentation';
 
 export const PIX_MOCK_TTL_MS = 30_000;
 type Mock = {
@@ -55,7 +56,7 @@ export function useVelPixMock(base: VelFlow, onActiveChange: (active: boolean) =
 
   const startPix = async () => {
     const active = current.current;
-    if (!active || active.expiresAt <= Date.now() || active.pixState === 'creating' || active.pixState === 'checking') return;
+    if (!active || active.expiresAt <= Date.now() || ['creating', 'checking', 'confirmed'].includes(active.pixState)) return;
     cancel();
     setMock(s => s && ({ ...s, pix: null, pixState: 'creating', pixNote: null, isPaid: false, dl: {}, flow: { ...s.flow, step: 'pix', open: true, list: false, dir: 1, rateShown: false } }));
     later(() => {
@@ -99,8 +100,11 @@ export function useVelPixMock(base: VelFlow, onActiveChange: (active: boolean) =
     cancel();
     setMock(s => s && ({ ...s, pixState: 'checking', pixNote: 'Confirmando pagamento simulado…' }));
     later(() => {
-      setMock(s => s && ({ ...s, isPaid: true, pixState: 'idle', pixNote: 'Pagamento simulado confirmado. Preparando o PDF automático…', flow: { ...s.flow, step: 'download', open: true, dir: 1 }, dl: { pdf: 'busy' } }));
-      later(() => setMock(s => s && ({ ...s, dl: { ...s.dl, pdf: 'done' }, pixNote: 'PDF automático simulado. Escolha um formato para testar o download e a avaliação.' })), 900);
+      setMock(s => s && ({ ...s, isPaid: true, pixState: 'confirmed', pixNote: null }));
+      later(() => {
+        setMock(s => s && ({ ...s, pixState: 'idle', pixNote: 'Pagamento simulado confirmado. Preparando o PDF automático…', flow: { ...s.flow, step: 'download', open: true, dir: 1 }, dl: { pdf: 'busy' } }));
+        later(() => setMock(s => s && ({ ...s, dl: { ...s.dl, pdf: 'done' }, pixNote: 'PDF automático simulado. Escolha um formato para testar o download e a avaliação.' })), 900);
+      }, PAYMENT_CONFIRMATION_DURATION_MS);
     }, 650);
   };
   const checkPix = async () => {
@@ -131,7 +135,7 @@ export function useVelPixMock(base: VelFlow, onActiveChange: (active: boolean) =
     intro: null, resumeOffer: null, welcomeOffer: null, typing: false, toast: null,
     picker: false, cropping: false, checkoutDocument: null, terms: false,
     agree: true, coupon: '', appliedCoupon: null, couponMsg: null, couponBusy: false,
-    canEditFromPreview: false, downloadAvailable: true, canOpenDownload: true,
+    canEditFromPreview: false, downloadAvailable: true, canOpenDownload: mock.pixState !== 'confirmed',
     startPix, checkPix, download,
     openDownload: () => setFlow(f => ({ ...f, step: mock.isPaid ? 'download' : mock.pixState === 'waiting' ? 'pix' : 'pay', open: true })),
     openStep: (...args: Parameters<VelFlow['openStep']>) => { stopPixMock(); original.current.setWorkspace(null); original.current.openStep(...args); },
