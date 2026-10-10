@@ -75,6 +75,7 @@
     "test:public-information:browser": "node scripts/public-information-browser-tests.mjs",
     "test:vel:download-entry": "node --import tsx scripts/vel-download-entry-browser.mjs",
     "test:canva:server": "tsx scripts/canva-server-tests.ts",
+    "test:canva:alignment": "node --import tsx scripts/canva-export-alignment-browser.mjs",
     "test:canva:routes": "tsx scripts/canva-routes-tests.ts",
     "test:server-imports": "tsx scripts/server-imports-check.ts",
     "test:server-native-imports": "tsx scripts/server-native-imports-check.ts",

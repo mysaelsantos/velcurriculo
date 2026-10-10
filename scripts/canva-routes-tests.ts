@@ -10,6 +10,8 @@
  */
 export {};
 
+import { createHash } from 'node:crypto';
+
 process.env.SUPABASE_URL = 'https://fake.supabase.co';
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'fake-service-role';
 process.env.SERVICE_TOKEN = 'servico-do-bot';
@@ -133,6 +135,14 @@ conferir(tokenDisponivel, 'token continua disponivel depois do pedido ruim');
 
 chamadas = [];
 const firstStart = performance.now();
+// A purchased draft may already have files from the previous, misaligned renderer.
+// Keep those cache rows: a fresh renderer must use its own namespace, not delete the
+// purchase or accidentally serve the old PNG/PDF again.
+const oldKeys = ['pdf', 'png', 'docx'].map(format => {
+  const key = createHash('sha256').update(`canva-2026-10-security-v1:hash-1:${format}`).digest('hex');
+  cache.set(`eq.${key}`, { page_count: 1, files: [{ format, fileName: `old.${format}`, storagePath: `old/${format}` }] });
+  return key;
+});
 const pago = await chamar(renderHandler, { body: { renderToken: 'a'.repeat(64), formats: ['pdf', 'png', 'docx'] } });
 conferir(pago.statusCode === 200, `render Canva pago: 200 (veio ${pago.statusCode} ${JSON.stringify(pago.body).slice(0, 120)})`);
 const firstDownloadMs = Math.round(performance.now() - firstStart);
@@ -140,6 +150,9 @@ const formatos = (pago.body?.files || []).map((f: any) => f.format).sort().join(
 conferir(formatos === 'docx,pdf,png', `os 3 formatos foram gerados (${formatos})`);
 const uploads = chamadas.filter(c => c.method === 'POST' && c.url.includes('/storage/v1/object/') && !c.url.includes('/object/sign/'));
 conferir(uploads.length === 3, `3 arquivos enviados ao bucket (${uploads.length})`);
+conferir(chamadas.filter(c => c.url.endsWith('/rpc/claim_paid_file_cache')).every(c => !oldKeys.includes(c.body.cache_key_value)), 'nova exportacao nao reutiliza o cache desalinhado');
+conferir(oldKeys.every(key => cache.has(`eq.${key}`)), 'cache antigo preservado sem alterar a compra');
+conferir((pago.body?.files || []).every((file: any) => !file.storagePath.startsWith('old/')), 'download recebe arquivos novos para o mesmo hash pago');
 conferir(chamadas.filter(c => c.url.includes('/render_tokens') && c.body?.claim_id).length === 1, 'um unico resgate do token para os 3 formatos');
 conferir(chamadas.some(c => c.url.includes('/render_tokens') && c.body?.used_at), 'token marcado como usado no fim');
 conferir(chamadas.some(c => c.url.includes('/pdf_renders') && c.body?.source === 'canva'), 'PDF registrado no admin com source canva');

@@ -84,7 +84,12 @@ const lineX = (node: CanvasTextNode, x: number) => {
 const textSvg = (node: CanvasTextNode, x: number, y: number) => {
   const lines = node.layout?.lines?.length ? node.layout.lines : String(node.text || '').split('\n');
   const lineHeight = node.fontSize * node.lineHeight;
-  const firstBaseline = y + lineHeight * 0.5 + node.fontSize * baselineOffset(node.fontFamily);
+  // Konva aligns the whole line block inside the box, including empty lines. Skill
+  // pills keep a taller box for padding; ignoring this offset pins their text to the top.
+  const remainingHeight = node.height - lines.length * lineHeight;
+  const alignY = node.verticalAlign === 'middle' ? remainingHeight / 2
+    : node.verticalAlign === 'bottom' ? remainingHeight : 0;
+  const firstBaseline = y + alignY + lineHeight * 0.5 + node.fontSize * baselineOffset(node.fontFamily);
   const spacing = node.letterSpacing ? ` letter-spacing="${node.letterSpacing}"` : '';
   return lines.map((line, index) => {
     if (!line) return '';
