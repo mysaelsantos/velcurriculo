@@ -22,6 +22,28 @@ export interface MessageAnalysis {
 }
 const assignWords = ['coloque','colocar','altere','alterar','mude','muda','mudar','troque','troca','trocar','atualize','atualiza','atualizar','defina','definir','preencha','preencher','ajuste','ajustar','registre','registrar','adicione','adicionar','inclua','incluir','corrija','corrigir','bote','bota','ponha','use','usar','deixe','deixar','salve','insira'];
 const known = new Map([['coloka','coloque'],['idadde','idade'],['templete','template']]);
+// Reviewed spoken forms, never an approximate correction of a literal value.
+const spokenActions: Record<string,string> = {
+  muda:'mude',mudasse:'mude',troca:'troque',trocasse:'troque',altera:'altere',alterasse:'altere',
+  coloca:'coloque',colocasse:'coloque',atualiza:'atualize',atualizasse:'atualize',
+  define:'defina',definisse:'defina',preenche:'preencha',preenchesse:'preencha',
+  ajusta:'ajuste',ajustasse:'ajuste',registra:'registre',registrasse:'registre',
+  adiciona:'adicione',adicionasse:'adicione',inclui:'inclua',incluisse:'inclua',
+  corrige:'corrija',corrigisse:'corrija',remove:'remova',removesse:'remova',
+  retira:'retire',retirasse:'retire',tira:'tire',tirasse:'tire',apaga:'apague',apagasse:'apague',
+  exclui:'exclua',excluisse:'exclua',limpa:'limpe',limpasse:'limpe',
+  substitui:'substitua',substituisse:'substitua',copia:'copie',copiasse:'copie',
+  mantem:'mantenha',mantivesse:'mantenha',deixa:'deixe',deixasse:'deixe',
+  usa:'use',usasse:'use',salva:'salve',salvasse:'salve',insere:'insira',inserisse:'insira',
+  ativa:'ative',ativasse:'ative',desativa:'desative',desativasse:'desative',
+  liga:'ligue',ligasse:'ligue',desliga:'desligue',desligasse:'desligue',
+  mostra:'mostre',mostrasse:'mostre',oculta:'oculte',ocultasse:'oculte',
+  escreve:'escreva',escrevesse:'escreva',reescreve:'reescreva',reescrevesse:'reescreva',
+  gera:'gere',gerasse:'gere',melhora:'melhore',melhorasse:'melhore',
+  revisa:'revise',revisasse:'revise',adapta:'adapte',adaptasse:'adapte',
+};
+export const spokenActionPattern = Object.keys(spokenActions).concat(['mantém','incluísse','excluísse','substituísse']).join('|');
+export const requestPrefixPattern = '(?:(?:por favor|por gentileza|gentileza|favor)[,:\\s]+|(?:eu )?(?:quero|queria|preciso|gostaria)(?: de)? que (?:(?:você|voce|vc) )?|(?:eu )?(?:quero|queria|preciso|gostaria de)\\s+|(?:(?:você|voce|vc) )?(?:pode|poderia|consegue|conseguiria)\\s+)';
 /** Only command/field text may be approximated. Literal values are never passed here. */
 export function damerauLevenshtein(a: string, b: string): number {
   const rows = Array.from({length:a.length+1},()=>Array<number>(b.length+1).fill(0));
@@ -54,9 +76,13 @@ export function trimIntentRequest(message:string):string {
   // Correction discourse is not a value. Strip only reviewed introductions;
   // the command gate still handles negation, conditions and unknown actions.
   const correctionIntro=/^(?:eu )?(?:quis dizer|quero dizer|queria dizer|na verdade)(?:,)?\s+(?:para\s+)?/iu;
-  const prefix=/^(?:(?:por favor|por gentileza|gentileza|favor)[,:\s]+|(?:eu )?(?:quero|queria|preciso|gostaria de)\s+|(?:(?:você|voce) )?(?:pode|poderia)\s+|(?:eu )?gostaria que (?:(?:você|voce) )?)/iu;
+  const prefix=new RegExp(`^${requestPrefixPattern}`,'iu');
   for(let i=0;i<4;i++){const next=text.replace(prefix,'').replace(correctionIntro,'');if(next===text)break;text=next;}
-  return text.replace(/[.!?…]+$/u,'').replace(/[, ]+por favor$/iu,'').trim();
+  // A trailing politeness/question tag is discourse, only outside quoted values.
+  const tail=outsideQuotes(text).match(/,\s*(?:por favor|por gentileza|pode ser|t[aá] bom|tudo bem)[.!?…]*$/iu);
+  if(tail)text=text.slice(0,tail.index);
+  text=text.replace(/[.!?…]+$/u,'').replace(/[, ]+por favor$/iu,'').trim();
+  return text;
 }
 const correctionPattern=/^(?<prefix>(?:meu nome|minha idade|meu cargo|meu endereço|meu telefone|meu estado civil))\s+n[aã]o\s+[eé]\s+.+?,\s*(?:mas\s+)?[eé]\s+(?<value>.+)$/iu;
 function outsideQuotes(text:string):string {
@@ -69,8 +95,7 @@ function outsideQuotes(text:string):string {
 /** Structural interpretation precedes extraction. Offsets refer to the original text. */
 export function analyzeMessage(message:string, descriptors:Descriptor[]=[]):MessageAnalysis {
   let text=trimIntentRequest(message);
-  // Reviewed verb forms are normalized only at the action position.
-  text=text.replace(/^(mudasse|trocasse|alterasse|ajusta|corrige|preenche)\b/iu,verb=>({mudasse:'mude',trocasse:'troque',alterasse:'altere',ajusta:'ajuste',corrige:'corrija',preenche:'preencha'}[normalize(verb)]!));
+  text=text.replace(/^((?:n[aã]o|nunca)\s+)?([\p{L}]+)\b/iu,(_all,negation:string|undefined,verb:string)=>(negation||'')+(spokenActions[normalize(verb)]||verb));
   const result:MessageAnalysis={original:message,text,literalText:text,negated:false,correction:false,condition:false,explicit:false,candidates:[]};
   const n=normalize(outsideQuotes(text));
   result.condition=/\b(?:se (?:voce|achar|for|ficar|puder)|caso|talvez|se necessario|dependendo)\b/.test(n);

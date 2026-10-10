@@ -7,7 +7,7 @@ import { nameFromAnswer, looksLikeRole } from '../../../shared/velText.js';
 import { validateOperationValues, validateEditGroup } from './execution.js';
 import { readAssignment, semanticQuery, blockedSemanticMessage, pendingField } from './semantic.js';
 import { clearCollectionTargets } from './collections.js';
-import { analyzeMessage, isFreeIntakeAnswer, trimIntentRequest } from './analysis.js';
+import { analyzeMessage, isFreeIntakeAnswer, trimIntentRequest, requestPrefixPattern, spokenActionPattern } from './analysis.js';
 import { interpretNatural, referencedId, itemChoiceLabel, type NaturalOptions } from './natural.js';
 import { normalize, rank, type Descriptor, type Embed, type InterpretRequest, type InterpretResult, type Segment, type SemanticBank, type DialogueContext, type PendingIntent } from './index.js';
 
@@ -467,7 +467,7 @@ function continuePending(message:string,resume:ResumeData,dialogue:DialogueConte
 
 /** Split only at a new action; never on the conjunction inside a name/address/value. */
 export function splitVelMessage(message: string) {
-  const boundaries=new RegExp(`(?:;\\s*|\\n+|\\s+(?:e(?: depois)?|mas)\\s+|,\\s*(?:(?:e|mas)\\s+)?)(?=(?:(?:por favor[, ]*|quero |pode )?(?:nao |não )?(?:${qrAction} (?:(?:o|meu|o meu) )?(?:qr|codigo qr)|${action}|${remove}|coloka|substitua|copie|mantenha|escreva|gere|melhore|reescreva|revise|quanto|qual|como|meu (?:nome|cargo|telefone|email|endereço|estado civil)|minha idade|(?:o |a )?(?:estado civil|idade|cnh)(?=\\s+\\S)|(?:o |a )?(?:e-mail|email|telefone) (?:é|e|como|para)|tenho|moro))(?![\\p{L}\\p{N}_]))`,'giu');
+  const boundaries=new RegExp(`(?:;\\s*|\\n+|\\s+(?:e(?: depois)?|mas)\\s+|,\\s*(?:(?:e|mas)\\s+)?)(?=(?:${requestPrefixPattern}{0,4}(?:nao |não )?(?:${qrAction} (?:(?:o|meu|o meu) )?(?:qr|codigo qr)|${action}|${remove}|${spokenActionPattern}|coloka|substitua|copie|mantenha|escreva|gere|melhore|reescreva|revise|quanto|qual|como|meu (?:nome|cargo|telefone|email|endereço|estado civil)|minha idade|(?:o |a )?(?:estado civil|idade|cnh)(?=\\s+\\S)|(?:o |a )?(?:e-mail|email|telefone) (?:é|e|como|para)|tenho|moro))(?![\\p{L}\\p{N}_]))`,'giu');
   const parts:string[]=[];let start=0,cursor=0,quote='';
   const matches=[...message.matchAll(boundaries)];
   for(const [index,match] of matches.entries()) {
@@ -479,7 +479,11 @@ export function splitVelMessage(message: string) {
     }
     cursor=at+match[0].length;
     if(quote) continue;
-    if(/^por favor$/iu.test(message.slice(start,at).trim()))continue;
+    if(/^(?:por favor|por gentileza|gentileza|favor)$/iu.test(message.slice(start,at).trim()))continue;
+    const following=message.slice(cursor,matches[index+1]?.index??message.length);
+    // A newly recognized spoken verb inside a value is not another request
+    // without a field, e.g. "Rua Muda e Altera" or "Melhora contínua".
+    if(new RegExp(`^${requestPrefixPattern}{0,4}(?:nao |não )?(?:${spokenActionPattern})(?![\\p{L}\\p{N}_])`,'iu').test(following)&&!fieldFromText(following))continue;
     const preceding=message.slice(start,at).trim(),assignment=readAssignment(preceding),field=assignment?fieldFromText(assignment.field)?.id:compactAssignment(preceding)?.target||fieldFromText(preceding)?.id;
     // Text revision details inherit the explicitly requested text field. Other
     // field commands remain separate and keep their own authorization.

@@ -11,17 +11,22 @@ try {
   for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
     const page = await browser.newPage({ viewport });
     const errors = [];
+    const aiRequests = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', route => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
+      if (url.pathname === '/api/enhance-text') {
+        aiRequests.push(route.request().postDataJSON());
+        return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ reply: 'Revisei o resumo.', edits: [{op:'set',field:'summary',value:'Profissional com experiência em atendimento ao público.'}], suggestions: [], open: null }) });
+      }
       if (url.pathname.startsWith('/api/')) return route.fulfill({ contentType: 'application/json', body: '{}' });
       return route.continue();
     });
     await page.addInitScript(() => {
       localStorage.setItem('vel:draft:v1', JSON.stringify({ t: Date.now(), resume: {
         personalInfo: { name: 'Ana Silva', jobTitle: 'Recepcionista', email: '', phone: '', address: '', age: '30', maritalStatus: '', cnh: '', linkedin: '', profilePicture: '' },
-        summary: 'Atendimento ao público.', experiences: [], education: [], courses: [], languages: [], skills: [], style: { template: 'template-modern', color: '#0078e8', showQRCode: false },
+        summary: 'Atendimento ao público.', experiences: [], education: [], courses: [], languages: [], skills: ['Photoshop','Excel'], style: { template: 'template-modern', color: '#0078e8', showQRCode: false },
       }, flow: { phase: 2, view: 'chat', step: 'contact', open: true, list: false, edit: false, dir: 1, done: ['name', 'role', 'bin', 'age'], msgs: [], bin: 'no', period: { start: { m: 1, y: 2022 }, end: { m: 10, y: 2026 }, current: true }, expIdx: 0, eduIdx: 0, rateShown: false } }));
     });
     await page.goto(origin + '/?ui=vel', { waitUntil: 'networkidle' });
@@ -108,6 +113,35 @@ try {
     });
     assert.equal(await page.locator('.vel-message-input').inputValue(), '', 'voz escreveu na barra recolhida');
     assert.equal(await page.evaluate(() => window.voiceStarts), 1, 'reiniciou a captura entre falas');
+    // Spoken requests are commands, not approval proposals. Each utterance must
+    // update the real resume before any "sim", preserving the same capture.
+    for (const [message, fieldName, expected] of [
+      ['Coloca minha idade como 23 anos.', 'age', '23'],
+      ['Eu quero que você mude meu nome para Marcos Santos, pode ser?', 'name', 'Marcos Santos'],
+      ['Queria que você trocasse o estado civil para casada.', 'maritalStatus', 'Casado(a)'],
+      ['Eu gostaria que você removesse a habilidade Photoshop.', 'skills', ['Excel']],
+    ]) {
+      const messagesBefore = await page.evaluate(() => JSON.parse(localStorage.getItem('vel:draft:v1')).flow.msgs.length);
+      await page.evaluate(text => window.voiceCallbacks.onUtterance(text), message);
+      await page.waitForFunction(({fieldName, expected, messagesBefore}) => {
+        const draft = JSON.parse(localStorage.getItem('vel:draft:v1'));
+        const value = fieldName === 'skills' ? draft.resume.skills : draft.resume.personalInfo[fieldName];
+        return JSON.stringify(value) === JSON.stringify(expected) && draft.flow.msgs.length >= messagesBefore + 2 && draft.flow.msgs.at(-1).role === 'asst';
+      }, {fieldName, expected, messagesBefore});
+      const response = await page.evaluate(() => JSON.parse(localStorage.getItem('vel:draft:v1')).flow.msgs.at(-1));
+      assert(!/posso|confirme|quer que|deseja|você quis dizer/i.test(response.text), `${message}: ${response.text}`);
+      assert.equal(response.choices?.length ?? 0, 0, 'Pediu escolha antes de uma edição clara');
+      assert.equal(response.action?.label, 'Desfazer', 'The edit needs undo, not an approval button');
+    }
+    assert.equal(aiRequests.length, 0, 'Edições comuns da chamada foram enviadas à IA');
+    // Mixed use goes directly to scoped generation; the mock verifies routing,
+    // not the quality of a live provider's generated text.
+    await page.evaluate(() => window.voiceCallbacks.onUtterance('Eu quero que você revise meu resumo profissional.'));
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('vel:draft:v1')).resume.summary === 'Profissional com experiência em atendimento ao público.');
+    assert.equal(aiRequests.length, 1);
+    assert.equal(aiRequests[0].mode, 'generate');
+    assert.equal(aiRequests[0].generation.target, 'summary');
+    assert.equal(await page.evaluate(() => window.voiceStarts), 1, 'Direct edits restarted the microphone');
     // Uma ação abre um card; o controle continua visível fora da barra recolhida.
     await page.evaluate(() => window.voiceCallbacks.onUtterance('Editar resumo'));
     await page.waitForFunction(() => document.querySelector('.vel-composer-glass')?.getAttribute('data-collapsed') === 'false');
@@ -123,7 +157,7 @@ try {
     await page.getByRole('button', { name: 'Ditar o resumo' }).waitFor();
     await page.evaluate(() => window.voiceCallbacks.onUtterance('Meu nome é Não executar'));
     await page.waitForTimeout(500);
-    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.name), 'Carla Oliveira');
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.name), 'Marcos Santos');
     assert.equal(await page.evaluate(() => window.voiceStops), 1);
     await composer.locator(':scope > div').first().click();
     await field.waitFor();
