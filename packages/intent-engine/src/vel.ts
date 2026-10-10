@@ -25,6 +25,13 @@ const qrAction = '(?:ative|ativa|ativar|ligue|liga|ligar|mostre|mostra|mostrar|e
 export const velColors: Record<string,string> = { azul:'#0078e8','azul escuro':'#002e9e',verde:'#065f46','verde claro':'#22c55e',roxo:'#7c3aed',rosa:'#db2777',cinza:'#374151',vermelho:'#dc2626',laranja:'#f97316',preto:'#0f1729' };
 const trimRequest = (s: string) => s.trim().replace(/^(?:por favor[, ]*|(?:eu )?(?:quero|queria|preciso|gostaria de) |(?:(?:voce|você) )?pode )/i, '').replace(/(?:[, ]+por favor)?[.!?…]*$/u, '').trim();
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function generationTarget(text: string): 'summary' | 'experiences' | undefined {
+  const match = normalize(trimRequest(text)).match(/^(?:escreva|escrever|gere|gerar|melhore|melhorar|reescreva|reescrever|revise|revisar|adapte|adaptar) (?:(?:o meu|a minha|meu|minha|o|a) )?(resumo|descricao)\b/);
+  return match ? match[1] === 'resumo' ? 'summary' : 'experiences' : undefined;
+}
+function generationContinuation(text: string): boolean {
+  return /^(?:corrija|corrigir) (?:(?:os|todos os|meus) )?(?:erros(?: de (?:portugues|ortografia|gramatica|pontuacao|concordancia|digitacao))?|(?:a )?(?:ortografia|gramatica|pontuacao|concordancia))$/.test(normalize(trimRequest(text)));
+}
 
 /** Normalization is used only for matching; values are sliced from the original message. */
 function folded(raw: string) {
@@ -190,8 +197,8 @@ function interpretLegacySegment(raw: string, resume: ResumeData): Segment<VelEdi
   if (new RegExp(`^(?:nao (?:${action}|${remove})\\b|nunca |se |caso )`).test(t)) return segment(raw, 'ignore', fieldFromText(t)?.id);
   if (/^(?:como|qual|quais|quanto|quando|onde|por que|sera|devo|preciso informar|e obrigatorio|a foto e|\d+ e uma)\b/.test(t)) return segment(raw, 'conversation');
   if (/^(?:meu irmao|minha irma|meu pai|minha mae|meu amigo|minha amiga|a empresa)\b/.test(t)) return segment(raw, 'conversation');
-  const generate = t.match(/^(?:escreva|escrever|gere|gerar|melhore|melhorar|reescreva|reescrever|revise|revisar|adapte|adaptar)(?: o| meu| a| minha)? (resumo|descricao)(?:\b.*)$/);
-  if (generate) return segment(raw, 'generate', generate[1] === 'resumo' ? 'summary' : 'experiences');
+  const generate = generationTarget(source);
+  if (generate) return segment(raw, 'generate', generate);
   if (/^(?:sugira|sugerir) habilidades/.test(t)) return segment(raw, 'conversation');
   const contactQr = t.match(new RegExp(`^(${qrAction}) (?:(?:o|meu|o meu) )?(?:qr(?: ?code)?|codigo qr) (?:(?:do|de|para o|para) )?(whatsapp|whats app|zap|linkedin|linked in)(?: do (?:meu )?curriculo)?$`));
   if (contactQr) {
@@ -419,7 +426,8 @@ function continuePending(message:string,resume:ResumeData,dialogue:DialogueConte
 export function splitVelMessage(message: string) {
   const boundaries=new RegExp(`(?:;\\s*|\\n+|\\s+(?:e(?: depois)?|mas)\\s+|,\\s*(?:(?:e|mas)\\s+)?)(?=(?:(?:por favor[, ]*|quero |pode )?(?:nao |não )?(?:${qrAction} (?:(?:o|meu|o meu) )?(?:qr|codigo qr)|${action}|${remove}|coloka|substitua|copie|mantenha|escreva|gere|melhore|reescreva|revise|quanto|qual|como|meu (?:nome|cargo|telefone|email|endereço|estado civil)|minha idade|(?:o |a )?(?:estado civil|idade|cnh)(?=\\s+\\S)|(?:o |a )?(?:e-mail|email|telefone) (?:é|e|como|para)|tenho|moro))(?![\\p{L}\\p{N}_]))`,'giu');
   const parts:string[]=[];let start=0,cursor=0,quote='';
-  for(const match of message.matchAll(boundaries)) {
+  const matches=[...message.matchAll(boundaries)];
+  for(const [index,match] of matches.entries()) {
     const at=match.index!;
     for(let i=cursor;i<at;i++) {
       const c=message[i];
@@ -430,6 +438,9 @@ export function splitVelMessage(message: string) {
     if(quote) continue;
     if(/^por favor$/iu.test(message.slice(start,at).trim()))continue;
     const preceding=message.slice(start,at).trim(),assignment=readAssignment(preceding),field=assignment?fieldFromText(assignment.field)?.id:compactAssignment(preceding)?.target||fieldFromText(preceding)?.id;
+    // Text revision details inherit the explicitly requested text field. Other
+    // field commands remain separate and keep their own authorization.
+    if(generationTarget(preceding)&&generationContinuation(message.slice(cursor,matches[index+1]?.index??message.length)))continue;
     // A bare scalar after "e" is an assignment only in a scalar command. In free
     // text it may be part of an address/name; require an explicit delimiter/action.
     if(['name','jobTitle','address','summary','experiences.description'].includes(field||'')&&/^(?:o |a )?(?:idade|estado civil|cnh)\s+(?!(?:é|e|eh|como|para|pra|em)\b)/iu.test(message.slice(cursor)))continue;

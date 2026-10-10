@@ -157,6 +157,24 @@ check('declarações brasileiras preservam valores e alcançam as operações do
  assert.equal((interpretVelSegment(cases[0][0],base()).operations[0] as any).value,'Carolina Almeida');
  assert.equal(interpretVelSegment('Minha imagem de perfil precisa ser trocada',base()).target,'photo');
 });
+check('revisão de texto preserva instruções e escopo de geração',()=>{
+ for(const article of ['', 'o ', 'meu ', 'o meu ']) for(const instruction of ['corrija erros','corrija erros de português','corrija a pontuação']) {
+  const message=`Revise ${article}resumo profissional e ${instruction}.`;
+  assert.deepEqual(splitVelMessage(message),[message]);
+  const result=interpretVelSegment(message,base());
+  assert.equal(result.kind,'generate',message);assert.equal(result.target,'summary',message);assert.deepEqual(result.operations,[]);
+ }
+ const mixed='Revise o meu resumo e corrija erros e coloque minha idade como 24 anos';
+ assert.deepEqual(splitVelMessage(mixed),['Revise o meu resumo e corrija erros','coloque minha idade como 24 anos']);
+ assert.deepEqual(splitVelMessage('Revise meu resumo e corrija minha idade para 24 anos'),['Revise meu resumo','corrija minha idade para 24 anos']);
+ assert.deepEqual(splitVelMessage('Revise meu resumo e corrija erros no telefone'),['Revise meu resumo','corrija erros no telefone']);
+ assert.equal(interpretVelSegment('Melhore a minha descrição da primeira experiência',base()).target,'experiences');
+ for(const message of ['Não revise meu resumo','Não melhore o meu resumo','Não reescreva a minha descrição','Não quero que você revise meu resumo'])assert.equal(interpretVelSegment(message,base()).kind,'ignore',message);
+ const literal='Revise o meu resumo e corrija erros';
+ assert.equal((interpretVelSegment(`Meu resumo é "${literal}"`,base()).operations[0] as any).value,literal);
+ assert.notEqual(interpretVelSegment('Revise meu resumo se você achar melhor',base()).kind,'generate');
+ assert.equal((interpretVelSegment('Meu nome é Ana Silva, mas não revise meu resumo',base()).operations[0] as any).value,'Ana Silva');
+});
 const result=await interpret({message:'Coloque a idade como 23 anos e melhore meu resumo',domain:'vel.resume',catalogVersion:VEL_CATALOG_VERSION,context:base()});
 assert.deepEqual(result.segments.map(s=>s.kind),['edit','generate']);checks++;
 const request={message:'Ajuste minha identificação para João da Silva',domain:'vel.resume',catalogVersion:VEL_CATALOG_VERSION,context:base()};

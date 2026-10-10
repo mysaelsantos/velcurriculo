@@ -102,9 +102,20 @@ try {
   await send('Não altere minha idade');await waitMessage(page,'Nenhuma alteração foi feita.');assert.equal(JSON.stringify((await read(page)).resume),prior);assert.equal(requests.length,0);
   await send('Quanto custa baixar em Word?');await waitMessage(page,'O preço aparece na tela de pagamento.');
   assert.equal(requests.at(-1).mode,'conversation');assert.equal(JSON.stringify((await read(page)).resume),prior);
+  const beforeRevision=structuredClone((await read(page)).resume),beforeRevisionCalls=requests.length;
+  const revisionMessage='Revise o meu resumo profissional e corrija erros';
+  await send(revisionMessage);
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.summary.startsWith('Profissional com experiência'));
+  assert.equal(requests.length,beforeRevisionCalls+1,'The complete revision instruction needs exactly one provider call');
+  assert.equal(requests.at(-1).message,revisionMessage);assert.equal(requests.at(-1).mode,'generate');assert.deepEqual(requests.at(-1).generation,{target:'summary'});
+  assert.deepEqual((await read(page)).resume,{...beforeRevision,summary:'Profissional com experiência em atendimento e vendas.'},'Unrequested age returned by the provider is discarded');
+  assert.deepEqual((await page.evaluate(()=>window.__intentResults.at(-1))).segments.map(s=>[s.kind,s.target]),[['generate','summary']]);
+  await send('Desfazer');await page.waitForFunction(expected=>JSON.stringify(JSON.parse(localStorage.getItem('vel:draft:v1')).resume)===JSON.stringify(expected),beforeRevision);
+  await send('Não revise meu resumo');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).flow.msgs.at(-1)?.text==='Nenhuma alteração foi feita.');
+  assert.equal(requests.length,beforeRevisionCalls+1);assert.deepEqual((await read(page)).resume,beforeRevision);
   await send('Coloque a idade como 24 anos e melhore meu resumo');await waitAge('24');
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.summary.startsWith('Profissional com experiência'));
-  assert.equal(requests.at(-1).message,'melhore meu resumo');assert.equal(requests.at(-1).mode,'generate');assert.equal((await read(page)).resume.personalInfo.age,'24');
+  assert.equal(requests.at(-1).message,'melhore meu resumo');assert.equal(requests.at(-1).mode,'generate');assert.equal(requests.at(-1).resume.personalInfo.age,'24','Generation receives the locally updated context');assert.equal((await read(page)).resume.personalInfo.age,'24');
   await send('Desfazer');await waitAge('23');assert.equal((await read(page)).resume.summary,snapshot().summary);
   // Keep a real card open while generation is pending, then change its value manually.
   await send('Editar contato');await page.getByPlaceholder('E-mail',{exact:true}).waitFor();
@@ -117,6 +128,11 @@ try {
   await page.getByPlaceholder('E-mail',{exact:true}).fill('manual-posterior@example.com');
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.email==='manual-posterior@example.com');
   await send('Desfazer');await waitAge('23');assert.equal((await read(page)).resume.personalInfo.email,'manual-posterior@example.com');
+  if(process.env.INTENT_GENERATION_ONLY==='1'){
+   assert.equal(errors.length,0,errors.join('\n'));
+   fs.writeFileSync(`artifacts/intent-engine/browser/generation-${viewport.width}.json`,JSON.stringify({origin,viewport,exactRevisionMessage:revisionMessage,singleProviderCall:true,scope:'summary',negationBlocked:true,mixedContextUpdated:requests.find(r=>r.message==='melhore meu resumo')?.resume.personalInfo.age==='24',unrequestedAgeDiscarded:true,undoPassed:true,manualConcurrentEditProtected:true,errors},null,2));
+   console.log('PASS generation',viewport.width,'exact phrase, one scoped call, negation, mixed data edit, undo, manual concurrency');await page.close();continue;
+  }
   // Pending slots survive independent edits; an older choice cannot answer a newer request.
   const beforeDialogueCalls=requests.length;
   await send('Adicione espanhol');await page.getByRole('button',{name:'Intermediário',exact:true}).waitFor();
@@ -161,7 +177,7 @@ try {
   console.log('PASS browser',viewport.width,'age, undo, multi edits, IDs, negation, generation isolation, manual edits, real experimental WASM semantic edit without DeepSeek');
  }
  // Initial conversation still advances after an explicit name/cargo command.
- if(process.env.INTENT_TEMPLATE_ONLY!=='1'&&process.env.INTENT_COLLECTION_ONLY!=='1'){
+ if(process.env.INTENT_TEMPLATE_ONLY!=='1'&&process.env.INTENT_COLLECTION_ONLY!=='1'&&process.env.INTENT_GENERATION_ONLY!=='1'){
  const page=await browser.newPage();await page.route('**/api/**',route=>route.fulfill({contentType:'application/json',body:'{}'}));
  if(globalThis.intentDeployCookies)await page.context().addCookies(globalThis.intentDeployCookies);
  await mockDeveloperAccess(page);
