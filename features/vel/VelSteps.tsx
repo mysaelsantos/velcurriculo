@@ -15,6 +15,7 @@ import {
   AGE_DEFAULT, AGE_MAX, AGE_MIN, STATES, UFS, ageOf, cleanAge, joinAddress, normCity, normText, splitAddress, stepAge,
 } from './velModel';
 import { BASE_PRICE, PIX_TTL_MS } from './velServices';
+import { PIX_MOCK_TTL_MS } from './useVelPixMock';
 import { RollingNumber } from './VelRollingNumber';
 import { GripIcon, SortableList, moveItem, useConfirm, type DragHandleProps } from './VelSortable';
 import { MAX_PROFESSIONAL_EXPERIENCES } from '../../shared/resumeLimits';
@@ -1838,7 +1839,8 @@ function StepPix({ v, meta }: { v: VelFlow; meta: StepMeta }) {
 
   useEffect(() => {
     if (!v.pix) return;
-    const tick = () => setLeft(Math.max(0, Math.round((v.pix!.createdAt + PIX_TTL_MS - Date.now()) / 1000)));
+    const ttl = 'pixMockActive' in v && v.pixMockActive ? PIX_MOCK_TTL_MS : PIX_TTL_MS;
+    const tick = () => setLeft(Math.max(0, Math.round((v.pix!.createdAt + ttl - Date.now()) / 1000)));
     tick();
     const t = window.setInterval(tick, 1000);
     return () => clearInterval(t);

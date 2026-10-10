@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import './velWorkspace.css';
-import {FileText,FileImage,FileJson,Download,Loader2,Link,Activity} from 'lucide-react';
+import {FileText,FileImage,FileJson,Download,Loader2,Link,Activity,QrCode} from 'lucide-react';
 import {OptionCard,StepTitle} from './VelSteps';
 import type {ResumeData} from '../../types';
 import {exportWorkspace,saveWorkspaceFiles,shareWorkspaceResume,workspaceSessionExpired,type WorkspaceEntry} from '../../services/workspaceTools';
@@ -8,7 +8,7 @@ import VelIntentDiagnostics from './VelIntentDiagnostics';
 import {enableWorkspaceIntentTest} from '../../services/velIntentTelemetry';
 
 const formats=[{key:'pdf',label:'PDF',detail:'Pronto para enviar',Icon:FileText},{key:'docx',label:'Word',detail:'Arquivo editável',Icon:FileText},{key:'png',label:'PNG',detail:'Imagem das páginas',Icon:FileImage},{key:'json',label:'Copiar JSON',detail:'Dados do currículo',Icon:FileJson}] as const;
-export default function VelWorkspaceCard({access,resume,onClose}:{access:WorkspaceEntry;resume:ResumeData;onClose:()=>void}){
+export default function VelWorkspaceCard({access,resume,onClose,onStartPixMock}:{access:WorkspaceEntry;resume:ResumeData;onClose:()=>void;onStartPixMock?:()=>void}){
  const card=useRef<HTMLElement>(null),controller=useRef<AbortController|null>(null),fallback=useRef<HTMLTextAreaElement>(null);
  const [expired,setExpired]=useState(access.expiresAt<=Date.now());
  const [intentOpen,setIntentOpen]=useState(false);
@@ -54,6 +54,7 @@ export default function VelWorkspaceCard({access,resume,onClose}:{access:Workspa
   <div className="vel-workspace-options">{formats.map(({key,label,detail,Icon})=><OptionCard key={key} disabled={!!busy||expired} onClick={()=>void download(key)} icon={busy===key?<Loader2 size={22} color="#0056d6" className="vel-workspace-spinner"/>:<Icon size={22} color="#0056d6"/>} title={label} subtitle={detail} right={key!=='json'?<Download size={16} color="#8a94a6"/>:undefined}/>)}</div>
   <OptionCard disabled={!!busy||expired} title="Copiar link" subtitle="Enviar ao cliente para revisar e editar" icon={busy==='link'?<Loader2 size={22} color="#0056d6" className="vel-workspace-spinner"/>:<Link size={22} color="#0056d6"/>} onClick={()=>void copyLink()}/>
   <OptionCard disabled={!!busy||expired} title="Teste de interpretação" subtitle="Medir download, respostas e acertos" icon={<Activity size={22} color="#0056d6"/>} onClick={()=>{enableWorkspaceIntentTest(access.expiresAt);setIntentOpen(value=>!value);}}/>
+  {onStartPixMock&&<OptionCard disabled={!!busy||expired} title="Simular Pix" subtitle="Gerar, expirar, pagar e testar o download" icon={<QrCode size={22} color="#0056d6"/>} onClick={onStartPixMock}/>}
   </>}
   {intentOpen&&<><button type="button" className="vel-workspace-back" onClick={()=>setIntentOpen(false)}>Voltar às ferramentas</button><VelIntentDiagnostics embedded disabled={expired} onContinue={onClose}/></>}
   {feedback&&<div role={failure?'alert':'status'} className="vel-workspace-feedback" data-error={failure}>{feedback}</div>}

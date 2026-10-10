@@ -1,5 +1,6 @@
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
+import fontkit, { type Font } from '@foliojs-fork/fontkit';
 import { A4_HEIGHT_PX, A4_WIDTH_PX } from '../../shared/a4.js';
 import type { CanvasDocument, CanvasNode, CanvasTextNode } from '../../services/canvaDocument.js';
 import { loadSafeProfileImage } from '../pdf/resumePdf.js';
@@ -79,6 +80,53 @@ const lineX = (node: CanvasTextNode, x: number) => {
   return x;
 };
 
+// Use the same six local fonts as the rasterizer. Fontkit is already used by
+// pdfmake; cache font objects and a bounded set of glyph advances across requests.
+const metricFonts = new Map<string, { font: Font; advances: Map<string, number> }>();
+function textMetrics(node: CanvasTextNode) {
+  const family = String(node.fontFamily).split(',')[0].replace(/['"]/g, '').trim() === 'Lato' ? 'Lato' : 'Poppins';
+  const weight = Number(node.fontWeight);
+  const variant = family === 'Lato' ? (weight >= 600 ? 'Bold' : 'Regular')
+    : ({ 400: 'Regular', 500: 'Medium', 600: 'SemiBold', 700: 'Bold' }[node.fontWeight] || 'Regular');
+  const file = `${family}-${variant}.ttf`;
+  let metrics = metricFonts.get(file);
+  if (!metrics) {
+    metrics = { font: fontkit.create(readFileSync(path.join(FONTES_DIR(), file))), advances: new Map() };
+    metricFonts.set(file, metrics);
+  }
+  const { font, advances } = metrics;
+  return (text: string, glyph = false) => {
+    let advance = glyph ? advances.get(text) : undefined;
+    if (advance === undefined) {
+      // Canvas shapes canonically equivalent Portuguese accents identically.
+      // Fontkit 1.9 counts an unsupported decomposed Poppins mark as .notdef;
+      // normalize only the measurement, preserving the original XML and data.
+      advance = font.layout(text.normalize('NFC')).advanceWidth;
+      if (glyph && advances.size < 2048 && text.length <= 64) advances.set(text, advance);
+    }
+    return advance / font.unitsPerEm * node.fontSize;
+  };
+}
+
+// Match Konva 9.3's stringToArray: a combining accent belongs to the preceding
+// character. Splitting by UTF-16 code units corrupts decomposed Portuguese names.
+function konvaCharacters(text: string): string[] {
+  return [...text].reduce<string[]>((result, char, index, chars) => {
+    if (/\p{Emoji}/u.test(char)) {
+      const next = chars[index + 1];
+      if (next && /\p{Emoji_Modifier}|\u200D/u.test(next)) {
+        result.push(char + next);
+        chars[index + 1] = '';
+      } else result.push(char);
+    } else if (/\p{Regional_Indicator}{2}/u.test(char + (chars[index + 1] || ''))) {
+      result.push(char + chars[index + 1]);
+    } else if (index > 0 && /\p{Mn}|\p{Me}|\p{Mc}/u.test(char)) {
+      result[result.length - 1] += char;
+    } else if (char) result.push(char);
+    return result;
+  }, []);
+}
+
 // Linha justificada NAO e esticada: o Konva so distribui espaco em linha que nao termina
 // paragrafo, e o motor entrega cada linha separada - o export do navegador tambem nao estica.
 const textSvg = (node: CanvasTextNode, x: number, y: number) => {
@@ -90,12 +138,28 @@ const textSvg = (node: CanvasTextNode, x: number, y: number) => {
   const alignY = node.verticalAlign === 'middle' ? remainingHeight / 2
     : node.verticalAlign === 'bottom' ? remainingHeight : 0;
   const firstBaseline = y + alignY + lineHeight * 0.5 + node.fontSize * baselineOffset(node.fontFamily);
-  const spacing = node.letterSpacing ? ` letter-spacing="${node.letterSpacing}"` : '';
+  // Konva draws characters individually for these nodes, without kerning or
+  // ligatures between them. A single SVG text run can shrink the resulting text.
+  const separateCharacters = Boolean(node.letterSpacing) || node.align === 'justify';
+  const measure = separateCharacters ? textMetrics(node) : null;
   return lines.map((line, index) => {
     if (!line) return '';
-    return `<text xml:space="preserve" x="${lineX(node, x).toFixed(2)}" y="${(firstBaseline + index * lineHeight).toFixed(2)}"`
+    let content = escapeXml(line), textX = lineX(node, x);
+    if (measure) {
+      // Konva uses the width of the whole line + spacing * UTF-16 length for
+      // alignment, then advances each character separately (including last gap).
+      const width = measure(line) + (node.letterSpacing || 0) * line.length;
+      textX = x + (node.align === 'right' ? node.width - width : node.align === 'center' ? (node.width - width) / 2 : 0);
+      let glyphX = textX;
+      content = konvaCharacters(line).map(char => {
+        const span = `<tspan x="${glyphX.toFixed(3)}">${escapeXml(char)}</tspan>`;
+        glyphX += measure(char, true) + (node.letterSpacing || 0);
+        return span;
+      }).join('');
+    }
+    return `<text xml:space="preserve" x="${textX.toFixed(2)}" y="${(firstBaseline + index * lineHeight).toFixed(2)}"`
       + ` font-family="${escapeXml(node.fontFamily)}" font-size="${node.fontSize}" font-weight="${node.fontWeight}"`
-      + ` fill="${node.fill}" text-anchor="${anchorFor(node.align)}"${spacing}>${escapeXml(line)}</text>`;
+      + ` fill="${node.fill}" text-anchor="${measure ? 'start' : anchorFor(node.align)}">${content}</text>`;
   }).join('');
 };
 

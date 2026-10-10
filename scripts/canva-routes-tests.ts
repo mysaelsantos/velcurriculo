@@ -138,11 +138,11 @@ const firstStart = performance.now();
 // A purchased draft may already have files from the previous, misaligned renderer.
 // Keep those cache rows: a fresh renderer must use its own namespace, not delete the
 // purchase or accidentally serve the old PNG/PDF again.
-const oldKeys = ['pdf', 'png', 'docx'].map(format => {
-  const key = createHash('sha256').update(`canva-2026-10-security-v1:hash-1:${format}`).digest('hex');
+const oldKeys = ['canva-2026-10-security-v1', 'canva-2026-10-text-alignment-v2'].flatMap(version => ['pdf', 'png', 'docx'].map(format => {
+  const key = createHash('sha256').update(`${version}:hash-1:${format}`).digest('hex');
   cache.set(`eq.${key}`, { page_count: 1, files: [{ format, fileName: `old.${format}`, storagePath: `old/${format}` }] });
   return key;
-});
+}));
 const pago = await chamar(renderHandler, { body: { renderToken: 'a'.repeat(64), formats: ['pdf', 'png', 'docx'] } });
 conferir(pago.statusCode === 200, `render Canva pago: 200 (veio ${pago.statusCode} ${JSON.stringify(pago.body).slice(0, 120)})`);
 const firstDownloadMs = Math.round(performance.now() - firstStart);

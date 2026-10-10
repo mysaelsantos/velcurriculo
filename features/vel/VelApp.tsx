@@ -1,6 +1,8 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import './vel.css';
 import { useVelFlow, type VelFlow } from './useVelFlow';
+import { useVelPixMock } from './useVelPixMock';
+import VelPixMockControls from './VelPixMockControls';
 import { StepBody, StepList, useStepMeta, type StepMeta } from './VelSteps';
 import VelIntro, { VelLogo } from './VelIntro';
 import VelResumePreview from './VelResumePreview';
@@ -370,7 +372,8 @@ function useLockPageScroll() {
 }
 
 function VelScreen({ active }: { active: boolean }) {
-  const v = useVelFlow();
+  const [pixMockActive, setPixMockActive] = useState(false);
+  const v = useVelPixMock(useVelFlow(pixMockActive), setPixMockActive);
   const confirm = useConfirm();
   useEffect(()=>{
     if(active&&import.meta.env.VITE_VEL_INTENT_SEMANTIC==='1')return scheduleIntentPreparation(()=>prepareIntentEngine('automatic'));
@@ -397,7 +400,11 @@ function VelScreen({ active }: { active: boolean }) {
   const [information,setInformation]=useState(false);
   const wasInformation=useRef(false);
   const stepMeta = useStepMeta(v);
-  const meta: StepMeta = v.workspace ? {sub:'',subColor:'#8a94a6',ok:true,label:'Pronto',go:()=>v.setWorkspace(null)} : stepMeta;
+  const meta: StepMeta = v.workspace ? {sub:'',subColor:'#8a94a6',ok:true,label:'Pronto',go:()=>v.setWorkspace(null)} : v.pixMockActive ? {
+    ...stepMeta,
+    sub: flow.step === 'pix' ? 'Simulação sem cobrança · expira em 30 segundos' : flow.step === 'download' ? 'Pagamento simulado · escolha o formato' : flow.step === 'rate' ? 'Avaliação simulada · não será enviada' : 'Modo mock · sem cobrança',
+    subColor: '#0056d6',
+  } : stepMeta;
   const rootRef = useRef<HTMLDivElement>(null);
   const chatRef = useRef<HTMLDivElement>(null);
   const modalRef = useRef<HTMLDivElement>(null);
@@ -849,7 +856,8 @@ function VelScreen({ active }: { active: boolean }) {
                   <div ref={modalRef} aria-hidden={!flow.open||undefined} {...(!flow.open?{inert:''}:{})} style={{ padding: `22px 18px ${ctaVisible ? footerSpace : 18}px`, display: 'flex', flexDirection: 'column', gap: 14, opacity: Math.min(1, p * 1.4), pointerEvents: flow.open ? 'auto' : 'none', transition: drag.on ? 'none' : `opacity .35s ease, padding-bottom .45s ${ease}` }}>
                     <div key={`${welcomeActive}-${!!v.workspace}-${flow.list}-${flow.step}-${v.checkoutDocument}-${v.cardNonce}`} onPointerDown={onTitlePointerDown} onPointerMove={onDragMove} onPointerUp={onTitlePointerUp} onPointerCancel={onDragCancel} style={{ display: 'flex', flexDirection: 'column', gap: 4, minHeight: flow.list ? 0 : 120, opacity: !v.workspace && v.typing && !p2 ? 0.45 : 1, transition: 'opacity .25s', animation: `${flow.dir > 0 ? 'vR' : 'vL'} .45s cubic-bezier(.2,.8,.2,1) both` }}>
                       <VoiceConversationActive.Provider value={callActive}>
-                        {v.workspace ? <React.Suspense fallback={<div style={{height:120}}/>}><VelWorkspaceCard access={v.workspace} resume={v.resume} onClose={()=>v.setWorkspace(null)}/></React.Suspense> : welcomeActive ? <SharedWelcomeBody v={v}/> : flow.list ? <StepList v={v} /> : <StepBody v={v} meta={meta} />}
+                        {v.workspace ? <React.Suspense fallback={<div style={{height:120}}/>}><VelWorkspaceCard access={v.workspace} resume={v.resume} onClose={()=>v.setWorkspace(null)} onStartPixMock={v.startPixMock}/></React.Suspense> : welcomeActive ? <SharedWelcomeBody v={v}/> : flow.list ? <StepList v={v} /> : <StepBody v={v} meta={meta} />}
+                        {v.pixMockActive && !v.workspace && <VelPixMockControls v={v}/>}
                       </VoiceConversationActive.Provider>
                     </div>
                   </div>

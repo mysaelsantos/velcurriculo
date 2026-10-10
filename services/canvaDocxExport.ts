@@ -139,10 +139,17 @@ const textRuns = (node: CanvasTextNode, profile: DocxRenderProfile) => {
 };
 
 const textBoxXml = (node: PositionedTextNode, index: number, includeShapeType: boolean, pageWidth: number, pageHeight: number, pageIndex: number, profile: DocxRenderProfile) => {
+  const lines = node.layout?.lines?.length ? node.layout.lines : node.text.split('\n');
+  const contentHeight = lines.length * node.fontSize * node.lineHeight;
+  const containerHeight = textboxHeightPx(node, profile);
+  // LibreOffice ignores the VML middle anchor used by Word. Position the block
+  // explicitly and use top anchoring in both readers, retaining Word calibration.
+  const alignY = node.verticalAlign === 'middle' ? (containerHeight - contentHeight) / 2
+    : node.verticalAlign === 'bottom' ? containerHeight - contentHeight : 0;
   const x = pxToPtX(node.absoluteX, pageWidth, profile);
-  const y = pxToPtY(node.absoluteY + textboxNodeYOffsetPx(node, profile), pageHeight, profile);
+  const y = pxToPtY(node.absoluteY + textboxNodeYOffsetPx(node, profile) + alignY, pageHeight, profile);
   const width = pxWidthToPt(node.width, pageWidth, profile);
-  const height = pxHeightToPt(textboxHeightPx(node, profile), pageHeight, profile);
+  const height = pxHeightToPt(containerHeight - alignY, pageHeight, profile);
   // `justify` NAO vira `both`. O motor entrega o texto ja quebrado linha a linha, e o
   // textRuns abaixo emite um <w:r> por linha separado por <w:br/> dentro de um unico <w:p>.
   // Com w:jc="both" o Word estica toda linha terminada em quebra manual — ou seja, todas
@@ -151,11 +158,6 @@ const textBoxXml = (node: PositionedTextNode, index: number, includeShapeType: b
   // torna o justify dele um no-op), e o PDF do servidor (pdfmake) nunca pede justificado.
   // Mapear para `left` deixa o DOCX igual ao PDF/PNG que o usuario baixa no mesmo clique.
   const paragraphAlign = node.align === 'justify' ? 'left' : node.align;
-  const verticalAnchor = node.verticalAlign === 'middle'
-    ? 'middle'
-    : node.verticalAlign === 'bottom'
-      ? 'bottom'
-      : 'top';
   const zIndex = 1000 + index;
   const shapeStyle = [
     'position:absolute',
@@ -168,7 +170,7 @@ const textBoxXml = (node: PositionedTextNode, index: number, includeShapeType: b
     'mso-position-horizontal-relative:page',
     'mso-position-vertical:absolute',
     'mso-position-vertical-relative:page',
-    `v-text-anchor:${verticalAnchor}`,
+    'v-text-anchor:top',
   ].join(';');
 
   return `

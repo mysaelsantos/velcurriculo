@@ -3,12 +3,14 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { createServer } from 'node:net';
 import { createCanvaDocxBlob } from '../services/canvaDocxExport';
 import { loadDocxTestFontAssets } from './canva-docx-test-fonts';
 import { PERFIS } from './resume-showcase-profiles';
 import type { CanvasDocument, CanvasNode, CanvasQrGroupNode, CanvasTextNode } from '../services/canvaDocument';
 import type { ResumeData, Style } from '../types';
+import { renderCanvaFiles } from '../server/canva/canvaFiles';
 
 const MIN_RENDERED_PDF_BYTES = 8_000;
 const TARGET_RENDER_DPI = 192;
@@ -499,7 +501,10 @@ try {
 };
 
 const renderDocxWithLibreOffice = (soffice: string, docxPath: string, outDir: string) => {
-  const result = spawnSync(soffice, ['--headless', '--convert-to', 'pdf', '--outdir', outDir, docxPath], {
+  // An already-open user instance can return before conversion completes. Keep
+  // this test's profile separate from interactive documents and other test runs.
+  const profileUrl = pathToFileURL(join(outDir, 'libreoffice-profile')).href;
+  const result = spawnSync(soffice, [`-env:UserInstallation=${profileUrl}`, '--headless', '--convert-to', 'pdf', '--outdir', outDir, docxPath], {
     encoding: 'utf8',
     shell: false,
     timeout: 90_000,
@@ -768,6 +773,7 @@ const compareImages = async (
   label: string,
   janelaQr: Janela | null,
   janelasDeTextoJustificado: Janela[],
+  pillWindows: Array<Janela & { id: string; fontSize: number }>,
 ) => {
   const { default: sharp } = await import('sharp');
   const reference = sharp(referencePath).ensureAlpha();
@@ -788,6 +794,27 @@ const compareImages = async (
   );
   const refRaw = await reference.raw().toBuffer();
   const actualRaw = await actual.raw().toBuffer();
+  const pillInk = (buffer: Buffer, box: Janela) => {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, count = 0;
+    for (let y = box.y; y < box.y + box.height; y++) {
+      for (let x = box.x; x < box.x + box.width; x++) {
+        const i = (y * PAGINA_LARGURA_PX + x) * 4;
+        if (Math.max(buffer[i], buffer[i + 1], buffer[i + 2]) >= 120) continue;
+        count++; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      }
+    }
+    return count ? { x: (x0 + x1) / 2, y: (y0 + y1) / 2, width: x1 - x0 } : null;
+  };
+  for (const box of pillWindows) {
+    const a = pillInk(actualRaw, box), b = pillInk(refRaw, box);
+    assert(a && b, `${label}/${box.id}: missing skill text.`);
+    assert(Math.abs(a!.y - b!.y) <= 2, `${label}/${box.id}: pill text shifted vertically by ${Math.abs(a!.y - b!.y)} px.`);
+    // Word stores sizes in integer half-points: 13px becomes 10pt (13.33px).
+    // Allow only that unavoidable quantization plus rasterizer edge differences.
+    const widthTolerance = Math.abs(Math.round(box.fontSize * 1.5) / (box.fontSize * 1.5) - 1) * b!.width + 3;
+    assert(Math.abs(a!.x - b!.x) <= 3 && Math.abs(a!.width - b!.width) <= widthTolerance,
+      `${label}/${box.id}: pill text shifted or changed width (${JSON.stringify({ actual: a, reference: b, widthTolerance })}).`);
+  }
   let diff = 0;
   for (let index = 0; index < refRaw.length; index += 4) {
     diff += Math.abs(refRaw[index] - actualRaw[index]);
@@ -904,6 +931,7 @@ if (!word) semFerramenta('Microsoft Word nao encontrado.');
 if (!soffice) semFerramenta('LibreOffice nao encontrado.');
 
 const fontAssets = loadDocxTestFontAssets();
+const serverExport = process.argv.includes('--server');
 const cases: Array<{ label: string; resume: ResumeData }> = [
   { label: 'modern-demo', resume: resumeForTemplate('template-modern') },
   { label: 'classic-demo', resume: resumeForTemplate('template-classic') },
@@ -914,6 +942,12 @@ const cases: Array<{ label: string; resume: ResumeData }> = [
   // ela precisa voltar a largura cheia.
   { label: 'modern-qr-multipagina', resume: PERFIS.find(perfil => perfil.slug === '05-bullets-multipagina')!.resume },
 ];
+const reportedSkills = structuredClone(cases[0].resume);
+reportedSkills.skills = ['Pacote Office (Word, Excel, PowerPoint, Outlook)', 'Organização', 'Gestão De Tempo', "Wilcom's Embroiderystudio", 'Corel Drwan', 'Photoshop'];
+cases.push({ label: 'modern-reported-skills', resume: reportedSkills });
+const multilineSkills = structuredClone(reportedSkills);
+multilineSkills.skills = ['Organização, comunicação e atendimento ao cliente com planejamento de atividades e acompanhamento de equipes de trabalho '.repeat(3), ...reportedSkills.skills];
+cases.push({ label: 'modern-multiline-skills', resume: multilineSkills });
 
 let vite: ChildProcess | null = null;
 const rendered: string[] = [];
@@ -922,6 +956,7 @@ const rendered: string[] = [];
 // causa de um predicado de cor que excluia a cor da marca.
 let comparacoesComBordaMedida = 0;
 let comparacoesComQrMedido = 0;
+let pillComparisons = 0;
 
 try {
   console.log(`DOCX visual artifacts: ${outDir}`);
@@ -947,14 +982,15 @@ try {
       assert(browserResult.documentModel.pages.length > 1, `${item.label}: o caso precisa virar de pagina, senao o Word volta a so ver documentos de uma folha.`);
     }
 
-    const docxBlob = createCanvaDocxBlob(
+    const docxBlob = serverExport ? null : createCanvaDocxBlob(
       browserResult.documentModel,
       browserResult.backgroundPages.map(page => page.dataUrl),
       { fontAssets },
     );
     const docxPath = join(outDir, `${item.label}.docx`);
     const referencePaths = browserResult.fullPages.map((_, pageIndex) => join(outDir, `${item.label}-canva-${pageIndex + 1}.png`));
-    writeFileSync(docxPath, new Uint8Array(await docxBlob.arrayBuffer()));
+    const serverDocx = serverExport ? (await renderCanvaFiles(item.resume, { formats: ['docx'] })).files.find(file => file.format === 'docx')! : null;
+    writeFileSync(docxPath, serverDocx ? serverDocx.bytes : new Uint8Array(await docxBlob!.arrayBuffer()));
     browserResult.fullPages.forEach((page, pageIndex) => {
       writeFileSync(referencePaths[pageIndex], dataUrlToBytes(page.dataUrl));
     });
@@ -979,13 +1015,18 @@ try {
       for (const [pageIndex, pngPath] of pngPaths.entries()) {
         console.log(`Comparando ${renderer.name}: ${item.label} pagina ${pageIndex + 1}`);
         const rotulo = `${item.label}/${renderer.name}/p${pageIndex + 1}`;
+        const pillWindows = textosDaPagina(browserResult.documentModel.pages[pageIndex].nodes)
+          .filter(({ node }) => node.id.startsWith('skills-pill-text-'))
+          .map(({ node, x, y }) => ({ id: node.id, fontSize: node.fontSize, x: Math.floor(x * ESCALA_PAGINA), y: Math.floor(y * ESCALA_PAGINA), width: Math.ceil(node.width * ESCALA_PAGINA), height: Math.ceil(node.height * ESCALA_PAGINA) }));
         const comparison = await compareImages(
           referencePaths[pageIndex],
           pngPath,
           rotulo,
           janelaDoQr(browserResult.documentModel, pageIndex),
           janelasJustificadas(browserResult.documentModel, pageIndex),
+          pillWindows,
         );
+        pillComparisons += pillWindows.length;
         rendered.push(
           `${rotulo}: ${pngPath} meanDiff=${comparison.meanDiff.toFixed(2)}`
           + ` corpo=${comparison.bodyRef.toFixed(4)}/${comparison.bodyActual.toFixed(4)}`
@@ -1004,5 +1045,6 @@ try {
 
 assert(comparacoesComBordaMedida >= BORDA_DIREITA_COMPARACOES_MINIMAS, `A metrica de borda direita so mediu ${comparacoesComBordaMedida} comparacao(oes), abaixo do minimo de ${BORDA_DIREITA_COMPARACOES_MINIMAS}; ela parou de guardar a justificacao.`);
 assert(comparacoesComQrMedido > 0, 'Nenhuma comparacao mediu o cartao de QR; a janela do QR nao esta guardando nada.');
+assert(pillComparisons >= 26, 'Skill pill alignment was not exercised in Word and LibreOffice.');
 
-console.log(`Canva DOCX visual smoke ok (borda medida em ${comparacoesComBordaMedida} comparacoes, QR em ${comparacoesComQrMedido}):\n${rendered.join('\n')}`);
+console.log(`Canva DOCX visual smoke ok (${serverExport ? 'server' : 'browser'} export, ${pillComparisons} skill pills; borda medida em ${comparacoesComBordaMedida} comparacoes, QR em ${comparacoesComQrMedido}):\n${rendered.join('\n')}`);

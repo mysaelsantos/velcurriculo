@@ -6,7 +6,7 @@ import { RequestSecurityError } from '../http/requestSecurity.js';
 import { validatePdfResponseSize } from '../http/guards.js';
 // Renderer changes need a new cache namespace so previously paid drafts get fixed files
 // on their next download, without changing their resume hash or payment authorization.
-export const PAID_ENGINE_VERSION = 'canva-2026-10-text-alignment-v2';
+export const PAID_ENGINE_VERSION = 'canva-2026-10-text-metrics-v3';
 type Claim = { format: CanvaFileFormat; key: string; owned: boolean };
 async function discardIncomplete(claims: Claim[], owner: string) {
  await Promise.allSettled(claims.filter(claim => claim.owned).map(claim => getSupabaseServerClient()

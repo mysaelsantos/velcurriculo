@@ -47,13 +47,13 @@ try{
   assert(!await page.evaluate(()=>document.querySelector('.vel-msgs')?.textContent?.includes('123456')));
   await send();
   const dialog=page.getByRole('region',{name:'Modo desenvolvedor'});await dialog.waitFor({state:'visible'});
-  assert.equal(await dialog.getByRole('button').count(),6);
+  assert.equal(await dialog.getByRole('button').count(),7);
   assert.equal(await dialog.locator('form,input').count(),0,'Correct code opens export controls directly without login');
   assert(!await page.evaluate(()=>document.cookie.includes('vel_workspace')),'Grant is not accessible to JavaScript');
   assert((await page.context().cookies()).find(cookie=>cookie.name==='vel_workspace')?.httpOnly);
   assert.equal(await page.evaluate(()=>!!document.querySelector('.vel-workspace-card')?.closest('.vel-composer-glass')),true,'Uses the existing card panel');
   assert.equal(await page.locator('dialog:visible').count(),0,'No modal is introduced');
-  assert.equal(await dialog.locator('.vel-hover-soft.vel-press-sm').count(),6,'Same option component as the start card');
+  assert.equal(await dialog.locator('.vel-hover-soft.vel-press-sm').count(),7,'Same option component as the start card');
   assert(!await page.evaluate(()=>document.querySelector('.vel-msgs')?.textContent?.includes('314159')),'Shortcut is not a chat message');
   assert(!await page.evaluate(()=>Object.values(localStorage).some(value=>value.includes('314159'))),'Shortcut is not stored');
   assert.equal(aiCalls,0,'Shortcut never reaches AI');
@@ -115,7 +115,7 @@ try{
   entryLifetime=1800;await send();await dialog.waitFor({state:'visible'});
   const beforeExpiry=requests.length;
   await dialog.getByRole('alert').getByText('Esse acesso venceu. Feche o card e envie o código novamente.').waitFor();
-  assert.equal(await dialog.locator('button[disabled]').count(),6,'Session expiry disables controls without waiting for an API denial');
+  assert.equal(await dialog.locator('button[disabled]').count(),7,'Session expiry disables controls without waiting for an API denial');
   assert.equal(requests.length,beforeExpiry,'Expiration does not poll or add verification requests');
   await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});entryLifetime=900000;
   entryStatus=503;await send();await page.getByText('Nãofoipossívelacessar.Tentenovamente.',{exact:true}).waitFor();

@@ -125,7 +125,9 @@ const errorText = (error: unknown, fallback: string) => {
   return detail;
 };
 
-export function useVelFlow() {
+export function useVelFlow(suspendPayments = false) {
+  const paymentsSuspended = useRef(suspendPayments);
+  paymentsSuspended.current = suspendPayments;
   const [resume, setResumeState] = useState<ResumeData>(emptyResume);
   const [flow, setFlow] = useState<Flow>(initialFlow);
   const [typing, setTyping] = useState(false);
@@ -1134,7 +1136,7 @@ export function useVelFlow() {
    * marcar como expirado — quem pagou no último segundo não pode ver "expirado".
    */
   const checkPix = useCallback(async (manual = false, session: PixSession | null = pix) => {
-    if (!session) return;
+    if (!session || paymentsSuspended.current) return;
     const age = Date.now() - session.createdAt;
     if (age > PIX_RESTORE_WINDOW_MS) {
       clearPixSession();
@@ -1143,6 +1145,10 @@ export function useVelFlow() {
     }
     if (manual) setPixState('checking');
     const paid = await isPixPaid(session);
+    if (paymentsSuspended.current) {
+      if (manual) setPixState('waiting');
+      return;
+    }
     if (paid) {
       confirmPaid(session);
       return;
@@ -1161,10 +1167,10 @@ export function useVelFlow() {
 
   // Consulta o status a cada 3 s enquanto houver Pix aberto (mesmo ritmo de produção).
   useEffect(() => {
-    if (flow.step !== 'pix' || !pix || pixState !== 'waiting') return;
+    if (suspendPayments || flow.step !== 'pix' || !pix || pixState !== 'waiting') return;
     const interval = window.setInterval(() => { void checkPix(false); }, 3000);
     return () => clearInterval(interval);
-  }, [checkPix, flow.step, pix, pixState]);
+  }, [checkPix, flow.step, pix, pixState, suspendPayments]);
 
   /* ---------------- download e avaliação ---------------- */
 

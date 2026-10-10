@@ -287,10 +287,13 @@ const validateDocxPackage = async (documentModel: CanvasDocument, blob: Blob, la
     const width = parsePt(shape.style.width);
     const height = parsePt(shape.style.height);
     const expectedX = pxToPtX(node.absoluteX, node.pageWidth, profile);
-    const expectedY = pxToPtY(node.absoluteY + textboxNodeYOffsetPx(node, profile), node.pageHeight, profile);
+    const lineCount = (node.layout?.lines?.length ? node.layout.lines : node.text.split('\n')).length;
+    const lineBlockHeight = lineCount * node.fontSize * node.lineHeight;
+    const padding = textboxHeightPx(node, profile) - lineBlockHeight;
+    const alignmentOffset = node.verticalAlign === 'middle' ? padding / 2 : node.verticalAlign === 'bottom' ? padding : 0;
+    const expectedY = pxToPtY(node.absoluteY + textboxNodeYOffsetPx(node, profile) + alignmentOffset, node.pageHeight, profile);
     const expectedWidth = pxWidthToPt(node.width, node.pageWidth, profile);
-    const expectedHeight = pxHeightToPt(textboxHeightPx(node, profile), node.pageHeight, profile);
-    const expectedAnchor = node.verticalAlign === 'middle' ? 'middle' : node.verticalAlign === 'bottom' ? 'bottom' : 'top';
+    const expectedHeight = pxHeightToPt(textboxHeightPx(node, profile) - alignmentOffset, node.pageHeight, profile);
     // Intencao, nao espelho da producao: um no `justify` tem de sair `left` no DOCX, igual
     // ao PDF/PNG que o usuario baixa. Repetir aqui a expressao de canvaDocxExport faria o
     // teste concordar com qualquer coisa que a producao decidisse emitir.
@@ -305,7 +308,7 @@ const validateDocxPackage = async (documentModel: CanvasDocument, blob: Blob, la
     assert(width > 0 && height > 0, `${label}: textbox sem area em ${shapeId}.`);
     assert(x + width <= A4_WIDTH_PT + 0.1, `${label}: textbox passa da largura A4 em ${shapeId}.`);
     assert(y + height <= A4_HEIGHT_PT + 2, `${label}: textbox passa da altura A4 em ${shapeId}.`);
-    assert(shape.style['v-text-anchor'] === expectedAnchor, `${label}: verticalAlign divergente em ${shapeId}.`);
+    assert(shape.style['v-text-anchor'] === 'top', `${label}: text placement must not depend on reader-specific VML vertical anchoring in ${shapeId}.`);
     assert(shape.body.includes(`w:jc w:val="${expectedAlign}"`), `${label}: alinhamento divergente em ${shapeId}.`);
     const resolvedFont = resolveDocxTextRunFont(node);
     assert(fontTableXml.includes(`w:name="${resolvedFont.familyName}"`), `${label}: familia DOCX resolvida sem embedding: ${resolvedFont.familyName}.`);

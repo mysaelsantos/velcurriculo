@@ -247,3 +247,8 @@
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .vel-composer-glass[data-collapsed="true"] { background: rgba(255,255,255,.88); }
 }
+.vel-pix-mock { display: flex; flex-direction: column; gap: 7px; margin-bottom: 12px; padding: 12px; border: 1px solid #cbdcff; border-radius: 18px; background: #f0f5ff; color: #24406c; font-size: 11px; line-height: 1.5; }
+.vel-pix-mock strong { font-size: 12px; color: #0056d6; }
+.vel-pix-mock-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.vel-pix-mock-actions button { min-height: 36px; border: 0; border-radius: 999px; padding: 7px 12px; background: #fff; color: #0056d6; font: inherit; font-weight: 500; cursor: pointer; }
+.vel-pix-mock-actions button:focus-visible { outline: 2px solid #0056d6; outline-offset: 2px; }

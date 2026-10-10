@@ -54,13 +54,13 @@ const minimalista = PERFIS.find(p => p.resume.style.template === 'template-minim
   const doc = await buildCanvaModel(minimalista.resume);
   const svg = pageSvg(doc, 0, await loadDocumentPhotos(doc));
   conferir(/<text xml:space="preserve"/.test(svg), 'textos preservam espacos repetidos');
-  conferir(svg.includes('  •  '), 'espaco duplo das habilidades chega ao SVG');
+  conferir(svg.replace(/<[^>]*>/g, '').includes('  •  '), 'espaco duplo das habilidades chega ao SVG');
   // linha de base: a 1a linha de cada texto em y + alturaDaLinha/2 + fontSize * meioDaFonte (Konva)
   const walk = (n: any): any[] => (n.type === 'group' ? n.children.flatMap((c: any) => walk(c).map((d: any) => ({ ...d, x: d.x + n.x, y: d.y + n.y }))) : [n]);
   const textos = doc.pages[0].nodes.flatMap(walk).filter((n: any) => n.type === 'text' && (n.layout?.lines?.[0] || n.text));
   const meio: Record<string, number> = { Poppins: 0.25, Lato: 0.3225 };
   // todos os <text> do SVG (o mesmo texto pode aparecer mais de uma vez: cargo e titulo da experiencia)
-  const noSvg = [...svg.matchAll(/<text xml:space="preserve" x="[^"]+" y="([^"]+)"[^>]*>([^<]*)<\/text>/g)].map(m => ({ y: Number(m[1]), texto: m[2] }));
+  const noSvg = [...svg.matchAll(/<text xml:space="preserve" x="[^"]+" y="([^"]+)"[^>]*>(.*?)<\/text>/g)].map(m => ({ y: Number(m[1]), texto: m[2].replace(/<[^>]*>/g, '') }));
   const desvios = textos.map((n: any) => {
     const linha = String(n.layout?.lines?.[0] || String(n.text).split('\n')[0]).replace(/&/g, '&amp;').replace(/</g, '&lt;');
     const esperado = n.y + (n.fontSize * n.lineHeight) / 2 + n.fontSize * meio[String(n.fontFamily).split(',')[0].replace(/['"]/g, '').trim()];
