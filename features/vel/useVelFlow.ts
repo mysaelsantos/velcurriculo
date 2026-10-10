@@ -169,7 +169,9 @@ export function useVelFlow() {
 
   // Pagamento
   const [agree, setAgree] = useState(false);
-  const [terms, setTerms] = useState(false);
+  const [checkoutDocument, setCheckoutDocument] = useState<'terms' | 'privacy' | null>(null);
+  const terms = checkoutDocument === 'terms';
+  const setTerms = useCallback((open: boolean) => setCheckoutDocument(open ? 'terms' : null), []);
   const [nudge, setNudge] = useState(false);
   const [coupon, setCoupon] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discount: number } | null>(null);
@@ -255,6 +257,8 @@ export function useVelFlow() {
    * os cartões que cobrem a tela (intro, "continuar de onde parou").
    */
   const canEditFromPreview = flow.phase === 2 && !intro && !resumeOffer && flow.step !== 'pix' && !cropping && importState !== 'busy';
+  const downloadAvailable = flow.phase === 2 && !intro && !resumeOffer;
+  const canOpenDownload = downloadAvailable && !workspace && !cropping && importState !== 'busy' && pixState !== 'creating';
   const first = dialogue.current.preferredName || (resume.personalInfo.name || '').split(' ')[0];
 
   /* ---------------- rascunho ---------------- */
@@ -540,6 +544,18 @@ export function useVelFlow() {
   }, []);
 
   const close = useCallback(() => setFlow(f => ({ ...f, open: false, list: false, edit: false })), []);
+
+  /** All download entry points share the current snapshot and preserve an existing matching Pix. */
+  const openDownload = useCallback(() => {
+    if (!canOpenDownload || flowRef.current.phase !== 2) return;
+    const key = versionId(resumeRef.current);
+    const paid = readPaidSnapshots().includes(key);
+    const activePix = !paid && pix?.snapshotKey === key && Date.now() - pix.createdAt < PIX_TTL_MS;
+    setPaidVersion(n => n + 1);
+    setWelcomeOffer(null); setCheckoutDocument(null); setPicker(false); setToast(null);
+    if (activePix) setPixState('waiting');
+    setFlow(f => ({ ...f, step: paid ? 'download' : activePix ? 'pix' : 'pay', open: true, list: false, edit: false, dir: 1, returnStep: undefined }));
+  }, [canOpenDownload, pix]);
 
   const finishQrLink = () => {
     const { view, platformId, editId, text } = qrEditor;
@@ -1271,9 +1287,9 @@ export function useVelFlow() {
     resume, flow, setFlow, order, pending, typing, processingText, voiceContext: chatEpoch.current, toast, setToast, unread, setUnread, flash, intro, resumeOffer, history,workspace,setWorkspace,developerAccess,openDeveloper,
     picker, setPicker, cropping, setCropping, periodTab, setPeriodTab, qrEditor, setQrEditor, finishQrLink,
     importFile, importErr, importState, chooseImportFile, runImport, setImportErr,
-    agree, setAgree, terms, setTerms, nudge, coupon, setCoupon, appliedCoupon, couponMsg, couponBusy, applyCoupon,
+    agree, setAgree, terms, setTerms, checkoutDocument, setCheckoutDocument, nudge, coupon, setCoupon, appliedCoupon, couponMsg, couponBusy, applyCoupon,
     pix, pixState, pixNote, startPix, checkPix, price, isPaid,
-    dl, download, rating, setRating, rateTags, setRateTags, rateText, setRateText, finishRate,
+    dl, download, downloadAvailable, canOpenDownload, openDownload, rating, setRating, rateTags, setRateTags, rateText, setRateText, finishRate,
     first, user, asst, commit, openStep, close, openCard, cardNonce, focus, clearFocus, canEditFromPreview, runAction, pickStart, handleText, welcomeOffer,
     patchResume, setQrLinks, setPersonal, patchExperience, setPeriod, setEducation, setBin,
     selectExperience, addExperience, removeExperience, reorderExperiences, updateExperience, patchEducation, selectEducation, addEducation, removeEducation, reorderEducation,

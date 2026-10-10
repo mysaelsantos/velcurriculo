@@ -108,16 +108,15 @@ try {
   // A real persisted draft starts directly at checkout; reading never checks the acceptance box.
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await page.route('**/api/**', route => route.fulfill({ contentType: 'application/json', body: '{}' }));
-  await page.goto(origin + '/?ui=vel');
-  await page.evaluate(() => {
+  await page.addInitScript(() => {
     const FORM_STEPS = ['name','role','bin','exp','period','edu','courses','contact','address','age','marital','cnh','style','photo','langs','skills','summary'];
     const resume = { personalInfo: { name: 'Ana Teste', jobTitle: '', email: 'controlled@example.invalid', phone: '', address: '', age: '', maritalStatus: '', cnh: '', linkedin: '', profilePicture: '' }, summary: '', experiences: [], education: [], courses: [], languages: [], skills: [], style: { template: 'template-modern', color: '#002e9e' } };
     localStorage.setItem('vel:draft:v1', JSON.stringify({ resume, flow: { phase: 2, step: 'pay', done: FORM_STEPS, bin: 'yes', view: 'cv', edit: false, open: true, list: false, dir: 1, expIdx: 0, eduIdx: 0, rateShown: false, period: { start: { m: 0, y: 2020 }, end: { m: 0, y: 2024 }, current: false }, msgs: [{ role: 'user', text: 'Mensagem que precisa continuar aqui' }] }, t: Date.now() }));
   });
-  await page.reload({ waitUntil: 'networkidle' });
+  await page.goto(origin + '/?ui=vel', { waitUntil: 'domcontentloaded' });
   // Use the restored draft offer when present.
   const continueButton = page.getByRole('button', { name: 'Continuar editando', exact: true });
-  if (await continueButton.count()) await continueButton.click();
+  await continueButton.click();
   await page.getByRole('link', { name: 'Termos e Condições de Uso.', exact: true }).waitFor();
   assert.equal(await page.getByRole('checkbox').getAttribute('aria-checked'), 'false');
   const draftBefore = await page.evaluate(() => JSON.parse(localStorage.getItem('vel:draft:v1')).resume);
@@ -129,10 +128,19 @@ try {
   await page.getByRole('button', { name: 'Voltar', exact: true }).click();
   assert.equal(await page.getByRole('checkbox').getAttribute('aria-checked'), 'false');
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('vel:draft:v1')).resume), draftBefore);
-  await page.getByRole('checkbox').click();
-  await page.getByRole('link', { name: 'Como usamos seus dados', exact: true }).click();
-  await page.getByRole('heading', { name: 'Política de privacidade', exact: true }).waitFor();
-  await page.getByRole('link', { name: 'Voltar à Vel Currículos', exact: true }).click();
-  assert.equal(await page.getByRole('checkbox').getAttribute('aria-checked'), 'true');
+  await page.getByPlaceholder('Cupom de desconto', { exact: true }).fill('TESTE');
+  for (const accepted of [false, true]) {
+    if (accepted) await page.getByRole('checkbox').click();
+    await page.getByRole('link', { name: 'Como usamos seus dados', exact: true }).click();
+    await page.locator('.vel-step-scroll').getByText('Como usamos seus dados', { exact: true }).waitFor();
+    assert.equal(page.url(), checkoutUrl, 'Checkout privacy stays in the card');
+    assert.equal(await page.locator('.vel-public-page').count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Li e concordo', exact: true }).count(), 0, 'Privacy cannot accept the purchase terms');
+    assert.equal(await page.locator('.vel-step-scroll').getByText('10. Crianças, adolescentes e atualizações', { exact: true }).count(), 1, 'All privacy sections are available');
+    await page.getByRole('button', { name: 'Voltar ao pagamento', exact: true }).click();
+    assert.equal(await page.getByRole('checkbox').getAttribute('aria-checked'), String(accepted));
+    assert.equal(await page.getByPlaceholder('Cupom de desconto', { exact: true }).inputValue(), 'TESTE');
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('vel:draft:v1')).resume), draftBefore);
+  }
   console.log('PASS checkout: draft preserved and reading documents never changes acceptance');
 } finally { await browser.close(); }

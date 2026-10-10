@@ -54,8 +54,8 @@ export default function VelStepNavigation({ v }: { v: VelFlow }) {
           onSelect={value => { const step = value as StepKey; v.openStep(step, step === 'qr' || flow.done.includes(step as FormStep)); }}
         />
       </div>
-      {done === order.length && (
-        <button className="vel-steps-download" onClick={() => v.openStep(v.isPaid ? 'download' : 'pay')}>
+      {v.downloadAvailable && (
+        <button className="vel-steps-download" onClick={v.openDownload} disabled={!v.canOpenDownload}>
           {v.isPaid ? 'Baixar currículo' : `Baixar currículo · ${formatBRL(v.price)}`}
         </button>
       )}

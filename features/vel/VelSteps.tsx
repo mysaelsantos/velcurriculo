@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ClipboardCheck, UserRoundPlus } from 'lucide-react';
 import QRCode from 'qrcode';
 import { PublicInformationLink } from '../public/PublicInformationLinks';
+import { PUBLIC_DOCUMENTS } from '../../shared/publicInformation';
 import VoiceInput from './VoiceInput';
 import GradualBlur from './GradualBlur';
 import type { Education, Experience } from '../../types';
@@ -122,6 +123,7 @@ export function useStepMeta(v: VelFlow): StepMeta {
     }
     case 'summary': return { ok: resume.summary.trim().length >= 20, sec: 'Pular', ...(resume.summary && resume.summary.length < 20 ? sub('Escreva pelo menos 20 caracteres', WARN) : sub('Toque num exemplo ou escreva do seu jeito')), go: commit('summary') };
     case 'pay':
+      if (v.checkoutDocument === 'privacy') return { ok: true, label: 'Voltar ao pagamento', ...sub('Saiba como seus dados são usados'), go: () => v.setCheckoutDocument(null) };
       if (v.terms) return { ok: true, label: 'Li e concordo', ...sub('Leia atentamente as condições de tratamento dos seus dados'), go: () => { v.setAgree(true); v.setTerms(false); } };
       return { ok: v.agree && emailValid, sec: 'Continuar', ...sub('Pague uma vez e baixe em todos os formatos'), go: () => { void v.startPix(); } };
     case 'pix': {
@@ -1782,18 +1784,20 @@ function StepPay({ v, meta }: { v: VelFlow; meta: StepMeta }) {
           <PublicInformationLink page="terms" onClick={e => { e.stopPropagation(); if(e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault();v.setTerms(true);} }} style={{ fontWeight: 600, color: BLUE, cursor: 'pointer', alignSelf: 'flex-start' }}>Termos e Condições de Uso.</PublicInformationLink>
         </span>
       </div>
-      <PublicInformationLink page="privacy" style={{ fontSize: 11.5, color: BLUE, textAlign: 'center' }}>Como usamos seus dados</PublicInformationLink>
+      <PublicInformationLink page="privacy" onClick={e => { if(e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault();v.setCheckoutDocument('privacy');} }} style={{ fontSize: 11.5, color: BLUE, textAlign: 'center' }}>Como usamos seus dados</PublicInformationLink>
       <span style={{ fontSize: 11.5, color: MUTED, textAlign: 'center' }}>Aprovação na hora pelo Pix</span>
     </div>
   );
 }
 
 function StepTerms({ v, meta }: { v: VelFlow; meta: StepMeta }) {
+  const privacy = v.checkoutDocument === 'privacy';
+  const sections = privacy ? PUBLIC_DOCUMENTS.privacy.sections.map(section => ({ t: section.title, ps: section.paragraphs, lis: section.bullets ?? [] })) : TERMS;
   return (
     <div style={col(14)}>
-      <StepTitle title="Termos e Condições de Uso" meta={meta} />
+      <StepTitle title={privacy ? 'Como usamos seus dados' : 'Termos e Condições de Uso'} meta={meta} />
       <div style={{ ...col(18), padding: '2px 2px 4px' }}>
-        {TERMS.map(t => (
+        {sections.map(t => (
           <div key={t.t} style={col(6)}>
             <span style={{ fontSize: 14, fontWeight: 600, color: '#0f1729' }}>{t.t}</span>
             {(t.ps || []).map(p => <span key={p} style={{ fontSize: 13, lineHeight: 1.55, color: '#3b4558' }}>{p}</span>)}
@@ -1958,7 +1962,6 @@ export function StepList({ v, compact = false }: { v: VelFlow; compact?: boolean
   const { order, flow } = v;
   const doneN = order.filter(k => flow.done.includes(k)).length;
   const next = order.find(k => !flow.done.includes(k));
-  const allDone = !next;
   return (
     <div style={{ ...col(12), animation: 'vin .35s ease both' }}>
       {!compact && <StepTitle title="Etapas do currículo" meta={sub(`${doneN} de ${order.length} feitas`)} />}
@@ -1980,8 +1983,8 @@ export function StepList({ v, compact = false }: { v: VelFlow; compact?: boolean
           <span style={{ fontSize: 12, color: MUTED }}>Opcional</span>
         </button>
       </div>
-      {allDone && (
-        <button className="vel-press-sm" onClick={() => v.setFlow(f => ({ ...f, open: true, list: false, edit: false, step: v.isPaid ? 'download' : 'pay', dir: 1 }))} style={{ ...pill(true), fontSize: compact ? 13 : 15 }}>
+      {v.downloadAvailable && (
+        <button className="vel-press-sm" onClick={v.openDownload} disabled={!v.canOpenDownload} style={{ ...pill(true), fontSize: compact ? 13 : 15, opacity: v.canOpenDownload ? 1 : .5 }}>
           {v.isPaid ? 'Baixar currículo' : `Baixar currículo · ${formatBRL(v.price)}`}
         </button>
       )}
@@ -2026,7 +2029,7 @@ export function StepBody({ v, meta }: { v: VelFlow; meta: StepMeta }) {
     case 'langs': return <StepLangs v={v} meta={meta} />;
     case 'skills': return <StepSkills v={v} meta={meta} />;
     case 'summary': return <StepSummary v={v} meta={meta} />;
-    case 'pay': return v.terms ? <StepTerms v={v} meta={meta} /> : <StepPay v={v} meta={meta} />;
+    case 'pay': return v.checkoutDocument ? <StepTerms v={v} meta={meta} /> : <StepPay v={v} meta={meta} />;
     case 'pix': return <StepPix v={v} meta={meta} />;
     case 'download': return <StepDownload v={v} meta={meta} />;
     case 'rate': return <StepRate v={v} meta={meta} />;

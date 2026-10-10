@@ -492,7 +492,7 @@ function VelScreen({ active }: { active: boolean }) {
       body.removeEventListener('pointerdown', cancel);
       body.removeEventListener('wheel', cancel);
     };
-  }, [flow.step, flow.list, flow.open, v.workspace, v.terms, v.cardNonce, v.qrEditor.view, v.picker, v.cropping, viewport.height, ctaVisible, drag.on]);
+  }, [flow.step, flow.list, flow.open, v.workspace, v.checkoutDocument, v.cardNonce, v.qrEditor.view, v.picker, v.cropping, viewport.height, ctaVisible, drag.on]);
 
   // Após a abertura, conversa e currículo compartilham o mesmo fundo do cabeçalho.
   const chromeColor = active && !v.intro ? '#eef0f4' : '#ffffff';
@@ -525,10 +525,10 @@ function VelScreen({ active }: { active: boolean }) {
     // content-box ignora a animação do padding, mas acompanha expansões e conteúdo assíncrono.
     ro.observe(modal);
     return () => ro.disconnect();
-  }, [ctaVisible, footerSpace, welcomeActive, flow.step, flow.list, v.workspace, v.terms, v.cardNonce]);
+  }, [ctaVisible, footerSpace, welcomeActive, flow.step, flow.list, v.workspace, v.checkoutDocument, v.cardNonce]);
 
   // Volta ao topo da folha a cada troca de etapa.
-  useLayoutEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0; }, [welcomeActive, flow.step, flow.list, flow.open, v.workspace, v.terms, v.cardNonce]);
+  useLayoutEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0; }, [welcomeActive, flow.step, flow.list, flow.open, v.workspace, v.checkoutDocument, v.cardNonce]);
 
   // O foco vindo de um toque na prévia (item a expandir, QR) é lido na montagem do card; depois
   // disso não pode sobrar, ou reabriria o mesmo item em navegações que não vieram da prévia.
@@ -700,15 +700,20 @@ function VelScreen({ active }: { active: boolean }) {
           <button aria-label="Menu" data-public-return-focus onClick={() => setDrawer(true)} className="vel-hover-gray" style={{ pointerEvents: 'auto', width: 44, height: 44, border: 'none', background: '#fff', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
             <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#0f1729" strokeWidth="1.8" strokeLinecap="round"><path d="M3.5 7h13M3.5 13h8" /></svg>
           </button>
-          <VelLogo logoRef={headerLogoRef} style={{ visibility: v.intro ? 'hidden' : 'visible', ...(desktop ? { position: 'absolute', left: 84 } : {}) }} />
-          <button
-            aria-label="Novo currículo"
-            onClick={() => { void novoCurriculo(); }}
-            className="vel-hover-gray"
-            style={{ pointerEvents: 'auto', width: 44, height: 44, border: 'none', background: '#fff', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
-          >
-            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#0f1729" strokeWidth="1.8" strokeLinecap="round"><path d="M10 4v12M4 10h12" /></svg>
-          </button>
+          <VelLogo logoRef={headerLogoRef} style={{ visibility: v.intro ? 'hidden' : 'visible', position: 'absolute', left: desktop ? 84 : '50%', transform: desktop ? undefined : 'translateX(-50%)' }} />
+          <div className="vel-header-actions" data-expanded={v.downloadAvailable} role="group" aria-label="Ações do currículo">
+            {v.downloadAvailable && <button type="button" aria-label="Baixar currículo" title="Baixar currículo" onClick={v.openDownload} disabled={!v.canOpenDownload} className="vel-header-download vel-hover-gray">
+              <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 3v9M6.5 8.5 10 12l3.5-3.5M4 13v3h12v-3" /></svg>
+            </button>}
+            <button
+              type="button"
+              aria-label="Novo currículo"
+              onClick={() => { void novoCurriculo(); }}
+              className="vel-header-new vel-hover-gray"
+            >
+              <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#0f1729" strokeWidth="1.8" strokeLinecap="round"><path d="M10 4v12M4 10h12" /></svg>
+            </button>
+          </div>
         </div>
         {p2 && (
           <div className="vel-view-toggle" style={{ display: 'flex', justifyContent: 'center', marginTop: desktop ? -48 : 0, padding: '0 0 10px', animation: 'vin .4s ease both' }}>
@@ -841,7 +846,7 @@ function VelScreen({ active }: { active: boolean }) {
                 */}
                 <div ref={bodyRef} className="vel-step-scroll" data-scrollable={flow.open && !drag.on && modalH > cap} style={{ height: Math.max(0, h), overflowY: flow.open && !drag.on && modalH > cap ? 'auto' : 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch' } as React.CSSProperties}>
                   <div ref={modalRef} aria-hidden={!flow.open||undefined} {...(!flow.open?{inert:''}:{})} style={{ padding: `22px 18px ${ctaVisible ? footerSpace : 18}px`, display: 'flex', flexDirection: 'column', gap: 14, opacity: Math.min(1, p * 1.4), pointerEvents: flow.open ? 'auto' : 'none', transition: drag.on ? 'none' : `opacity .35s ease, padding-bottom .45s ${ease}` }}>
-                    <div key={`${welcomeActive}-${!!v.workspace}-${flow.list}-${flow.step}-${v.terms}-${v.cardNonce}`} onPointerDown={onTitlePointerDown} onPointerMove={onDragMove} onPointerUp={onTitlePointerUp} onPointerCancel={onDragCancel} style={{ display: 'flex', flexDirection: 'column', gap: 4, minHeight: flow.list ? 0 : 120, opacity: !v.workspace && v.typing && !p2 ? 0.45 : 1, transition: 'opacity .25s', animation: `${flow.dir > 0 ? 'vR' : 'vL'} .45s cubic-bezier(.2,.8,.2,1) both` }}>
+                    <div key={`${welcomeActive}-${!!v.workspace}-${flow.list}-${flow.step}-${v.checkoutDocument}-${v.cardNonce}`} onPointerDown={onTitlePointerDown} onPointerMove={onDragMove} onPointerUp={onTitlePointerUp} onPointerCancel={onDragCancel} style={{ display: 'flex', flexDirection: 'column', gap: 4, minHeight: flow.list ? 0 : 120, opacity: !v.workspace && v.typing && !p2 ? 0.45 : 1, transition: 'opacity .25s', animation: `${flow.dir > 0 ? 'vR' : 'vL'} .45s cubic-bezier(.2,.8,.2,1) both` }}>
                       <VoiceConversationActive.Provider value={callActive}>
                         {v.workspace ? <React.Suspense fallback={<div style={{height:120}}/>}><VelWorkspaceCard access={v.workspace} resume={v.resume} onClose={()=>v.setWorkspace(null)}/></React.Suspense> : welcomeActive ? <SharedWelcomeBody v={v}/> : flow.list ? <StepList v={v} /> : <StepBody v={v} meta={meta} />}
                       </VoiceConversationActive.Provider>
