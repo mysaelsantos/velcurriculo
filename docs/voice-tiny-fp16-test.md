@@ -8,7 +8,9 @@ O teste usa `onnx-community/whisper-tiny`, revisão `ff4177021cc41f7db950912b73e
 - `?ui=vel&voz=misto&vozModelo=tiny-fp16`: começa com Tiny; incompatibilidade ou falha podem usar o backend Groq existente, com aviso visível.
 - `?ui=vel&voz=servidor`: Groq. O servidor continua sendo o padrão para visitas sem escolha anterior.
 
-A escolha é lembrada no navegador. O card **Teste de voz** oferece as três opções e tempos de preparação e última transcrição. Trocar a opção encerra captura e invalida resultados pendentes; ligue novamente o microfone para testar o novo modo. A troca não recarrega o site nem altera o currículo. O card pode ser recolhido. Fora do teste/opt-in ele não aparece.
+A escolha é lembrada no navegador. Envie `270725` no chat e abra **Modo desenvolvedor → Teste de voz**: o card oferece as três opções e tempos de preparação e última transcrição. Ele fica dentro do painel existente, sem aparecer automaticamente sobre a conversa, inclusive com `voz=local` na URL. Abrir o card não liga o microfone nem baixa pesos. O acesso depende da sessão autorizada de desenvolvedor; ao expirar, os controles são bloqueados.
+
+Trocar a opção encerra captura e invalida resultados pendentes. Clique em **Voltar à conversa para testar** e ligue novamente o microfone; depois reabra as ferramentas para conferir os tempos, que permanecem nesta aba. A troca não recarrega o site nem altera o currículo. O painel observa a chamada existente, sem criar outra sessão de captura.
 
 O download começa ao ligar o microfone no modo local/misto com GPU compatível. O cache dos arquivos é reutilizado; a preparação do modelo em memória ainda acontece em cada sessão. No teste Tiny, parciais estão desabilitadas: a transcrição de cada fala fechada pela pausa segue pelo fluxo atual de comandos, sem confirmação genérica adicional. Isso elimina competição com retranscrições da janela acumulada durante a fala. Captura, segmentação, negações e cancelamento permanecem cobertos pela regressão existente.
 

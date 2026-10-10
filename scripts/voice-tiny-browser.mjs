@@ -25,9 +25,14 @@ try {
       window.$RefreshSig$ = () => type => type; window.__vite_plugin_react_preamble_installed__ = true;
       (await import('/scripts/voice-tiny-hook-fixture.mjs')).mountVoiceTinyFixture();
     });
-    const panel = page.getByRole('complementary', { name: 'Teste de voz local' });
+    const panel = page.getByRole('complementary', { name: 'Teste de voz', exact: true });
+    assert.equal(await panel.count(), 0, 'A URL local não abre o painel automaticamente');
+    await page.getByRole('button', { name: 'Abrir modo desenvolvedor' }).click();
+    const developer = page.getByRole('region', { name: 'Modo desenvolvedor' });
+    await developer.getByRole('button', { name: /^Teste de voz / }).click();
     const selector = panel.getByRole('combobox', { name: 'Motor de transcrição' });
-    await assert.equal(await selector.inputValue(), 'local');
+    assert.equal(await selector.inputValue(), 'local');
+    assert.equal(await page.evaluate(() => window.voiceTinyStarts.length), 0, 'Abrir o card não inicia captura/download');
     const launch = page.getByRole('button', { name: 'Iniciar conversa por voz' });
     await launch.click();
     await page.waitForFunction(() => window.voiceTinyStarts.length === 1);
@@ -51,10 +56,25 @@ try {
     await page.waitForFunction(() => window.voiceTinyStarts.length === 4);
     assert.equal(await page.evaluate(() => window.voiceTinyStarts[3].mode), 'server');
     assert.ok(await panel.getByRole('alert').textContent().then(text => text.includes('Groq')));
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    await page.evaluate(() => window.recordVoiceTinyMeasurement({ session: 1, phase: 'final', provider: 'local', profile: 'Tiny FP16', elapsedMs: 1200, success: true }));
+    await panel.getByText('1.20 s', { exact: true }).waitFor();
+    await panel.getByRole('button', { name: 'Voltar à conversa para testar' }).click();
+    assert.equal(await panel.count(), 0);
+    await page.getByRole('button', { name: 'Abrir modo desenvolvedor' }).click();
+    await developer.getByRole('button', { name: /^Teste de voz / }).click();
+    await panel.getByText('1.20 s', { exact: true }).waitFor();
+    assert.equal(await selector.inputValue(), 'misto', 'Modo persiste ao reabrir o card');
+    await developer.getByRole('button', { name: 'Voltar às ferramentas' }).click();
+    assert.equal(await panel.count(), 0);
+    await developer.getByRole('button', { name: /^Teste de voz / }).click();
+    await page.evaluate(() => window.expireVoiceAccess());
+    await page.waitForFunction(() => document.querySelector('select[aria-label="Motor de transcrição"]')?.disabled);
+    assert.equal(await panel.getByRole('button', { name: 'Voltar à conversa para testar' }).isDisabled(), true);
+    const overflow = await page.evaluate(() => ({ width: document.documentElement.scrollWidth, viewport: innerWidth, elements: [...document.querySelectorAll('*')].filter(el => el.getBoundingClientRect().right > innerWidth).map(el => ({ tag: el.tagName, className: el.className, width: el.getBoundingClientRect().width })).slice(0, 12) }));
+    assert.ok(overflow.width <= overflow.viewport, JSON.stringify(overflow));
     assert.deepEqual(api, []); assert.deepEqual(errors, []);
     await page.screenshot({ path: path.join(output, `panel-${width}.png`) });
-    console.log(`PASS painel Tiny/Groq/misto, cancelamento e incompatibilidade visível: ${width}px`);
+    console.log(`PASS card desenvolvedor: Tiny/Groq/misto, cancelamento, reabertura, expiração e incompatibilidade: ${width}px`);
     await page.close();
   }
   if (process.argv.includes('--real')) {

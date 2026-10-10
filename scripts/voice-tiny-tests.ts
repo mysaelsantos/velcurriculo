@@ -3,7 +3,7 @@ import { readVoicePreference, readLocalVoiceProfile, resolveMode, writeVoicePref
 import { BASE_GPU, TINY_FP16 } from '../services/voice/localProfiles';
 import { LocalBackend } from '../services/voice/localBackend';
 import { DictationSession } from '../services/voice/dictationSession';
-import { voiceMeasurements } from '../services/voice/diagnostics';
+import { voiceMeasurements, voiceTestStatus, publishVoiceTestStatus, releaseVoiceTestStatus, subscribeVoiceTestStatus } from '../services/voice/diagnostics';
 import { VoiceError, type TranscriptionBackend, type DictationMode } from '../services/voice/types';
 
 const tests: Array<[string, () => unknown | Promise<unknown>]> = [];
@@ -140,6 +140,19 @@ test('diagnóstico registra motores e tempos, sem transcrições ou áudio', () 
 });
 
 let failed = 0;
+test('estado compartilhado: progresso, notificações estáveis e limpeza da chamada correta', () => {
+  const first = Symbol('first'), second = Symbol('second'); let notifications = 0;
+  const unsubscribe = subscribeVoiceTestStatus(() => { notifications++; });
+  publishVoiceTestStatus(first, { state: 'preparing', mode: 'local', progress: 42, notice: null });
+  assert.equal(voiceTestStatus().progress, 42);
+  const snapshot = voiceTestStatus();
+  publishVoiceTestStatus(first, { ...snapshot });
+  assert.equal(voiceTestStatus(), snapshot); assert.equal(notifications, 1);
+  publishVoiceTestStatus(second, { state: 'listening', mode: 'server', progress: null, notice: 'Groq' });
+  releaseVoiceTestStatus(first); assert.equal(voiceTestStatus().state, 'listening');
+  releaseVoiceTestStatus(second); assert.equal(voiceTestStatus().state, 'idle');
+  unsubscribe(); assert.equal(notifications, 3);
+});
 try {
   for (const [name, run] of tests) {
     try { await run(); console.log(`PASS ${name}`); } catch (error) { failed++; console.error(`FAIL ${name}`, error); }

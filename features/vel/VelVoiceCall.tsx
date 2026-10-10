@@ -1,8 +1,8 @@
-import React, { useLayoutEffect } from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { useVoiceConversation } from '../../hooks/useVoiceConversation';
 import { MicIcon, Spinner } from './VoiceInput';
 import VelVoiceBackdrop from './VelVoiceBackdrop';
-import VoiceTestPanel from './VoiceTestPanel';
+import { publishVoiceTestStatus, releaseVoiceTestStatus } from '../../services/voice/diagnostics';
 
 type Props = {
   value: string;
@@ -30,6 +30,16 @@ export default function VelVoiceCall({ value, onSend, onUtterance, busy, dictati
   const active = voice.state === 'preparing' || voice.state === 'listening';
   const hasText = !!value.trim();
   const preparing = voice.state === 'preparing';
+  const diagnosticsOwner = useRef(Symbol('voice-call'));
+  useLayoutEffect(() => {
+    publishVoiceTestStatus(diagnosticsOwner.current, {
+      state: voice.state, mode: voice.mode, progress: voice.progress, notice: voice.notice,
+    });
+  }, [voice.state, voice.mode, voice.progress, voice.notice]);
+  useLayoutEffect(() => {
+    const owner = diagnosticsOwner.current;
+    return () => releaseVoiceTestStatus(owner);
+  }, []);
   useLayoutEffect(() => { onActiveChange(active); }, [active, onActiveChange]);
   useLayoutEffect(() => () => { onActiveChange(false); }, [onActiveChange]);
   useLayoutEffect(() => { levelRef.current = voice.state === 'listening' && !voice.muted ? voice.level : 0; }, [voice.state, voice.level, voice.muted, levelRef]);
@@ -41,7 +51,6 @@ export default function VelVoiceCall({ value, onSend, onUtterance, busy, dictati
     voice.toggle();
   };
   return <div className="vel-voice-call" data-active={active} data-expanded={expanded}>
-    <VoiceTestPanel voice={voice} />
     <div className="vel-call-launch" aria-hidden={active || expanded || undefined} {...(active || expanded ? { inert: '' } : {})}>
       <button type="button" aria-label={hasText ? 'Enviar' : 'Iniciar conversa por voz'} title={hasText ? 'Enviar mensagem' : 'Iniciar conversa por voz'}
         disabled={hasText ? busy : !voice.supported || !enabled || dictationActive}
