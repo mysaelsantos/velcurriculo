@@ -6,6 +6,12 @@ import {pathToFileURL} from 'node:url';
 // tsx/Vite can accept modules that fail in the production Node ESM runtime.
 // Compile and import the API graph natively without calling any providers.
 const root=process.cwd(),output=path.join(root,'artifacts','security-native-esm');
+// Vercel type-checks individual function graphs rather than loading every ambient
+// declaration from tsconfig.api.json. Catch missing graph-local declarations too.
+const isolated=spawnSync(process.execPath,[path.join(root,'node_modules','typescript','bin','tsc'),
+ '--noEmit','--strict','--skipLibCheck','--target','ES2022','--module','ESNext','--moduleResolution','bundler','api/pdf/render.ts'],{cwd:root,encoding:'utf8'});
+if(isolated.status!==0){console.error(isolated.stdout);console.error(isolated.stderr);process.exit(1);}
+console.log('PASS isolated paid-render API types');
 const compilation=spawnSync(process.execPath,[path.join(root,'node_modules','typescript','bin','tsc'),'-p','tsconfig.api.json','--noEmit','false','--outDir',output],{cwd:root,encoding:'utf8'});
 if(compilation.status!==0){console.error(compilation.stdout);process.exit(1);}
 const entries=(directory:string):string[]=>fs.readdirSync(directory).flatMap(name=>{const file=path.join(directory,name);return fs.statSync(file).isDirectory()?entries(file):file.endsWith('.js')?[file]:[];});

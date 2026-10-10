@@ -1,3 +1,4 @@
+/// <reference path="./fontkit.d.ts" />
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import fontkit, { type Font } from '@foliojs-fork/fontkit';

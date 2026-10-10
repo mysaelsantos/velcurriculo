@@ -52,6 +52,9 @@ Executar também `test:docx`, `test:docx:stress`, `test:canva:server`,
 `test:canva:routes`, `typecheck` e `build`. O teste das rotas simula banco,
 armazenamento e autorização; confirma renovação do cache para o mesmo hash pago,
 reuso posterior dos arquivos e preservação das entradas antigas.
+O prebuild também compila isoladamente a API de renderização, pois a Vercel não
+carrega todas as declarações ambientes de `tsconfig.api.json`. A declaração do
+Fontkit precisa estar alcançável pela referência explícita no grafo da função.
 
 ## Limites da evidência
 
