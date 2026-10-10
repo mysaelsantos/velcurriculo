@@ -156,6 +156,17 @@ checks.push(['três idiomas não perdem pendências; níveis contraditórios nã
   const conflicting=await interpret({message:'Adicione inglês básico e inglês fluente',domain:'vel.resume',catalogVersion:VEL_CATALOG_VERSION,context:before});
   assert.deepEqual(executeVelGroups(before,conflicting.segments.filter(s=>s.kind==='edit').map(s=>s.operations)).resume,before);
 }]);
+checks.push(['reseleção manual do item automático depois de remoção sobrevive ao desfazer',()=>{
+  for(const collection of ['experiences','education'] as const){
+    const before=base(),f=flow(before),journal=new ResumeJournal<JournalExecutionFlow>('s');
+    const result=executeVelGroups(before,[[{op:'remove',collection,id:collection==='experiences'?'e1':'d1'}]]);
+    const next=executionFlow(f,before,result.resume,result.changed),afterFlow={...next,selectedExpId:result.resume.experiences[next.expIdx]?.id,selectedEduId:result.resume.education[next.eduIdx]?.id};
+    journal.record('remove',result.receipts,f,afterFlow);
+    const restored=journal.undo(result.resume),state=undoExecutionFlow(afterFlow,result.resume,restored.resume,restored.changed,restored.entry!,{[collection]:true});
+    assert.equal(collection==='experiences'?restored.resume.experiences[state.expIdx].id:restored.resume.education[state.eduIdx].id,collection==='experiences'?'e2':'d2');
+    assert.deepEqual(restored.resume,before);
+  }
+}]);
 let failures=0;
 for(const [name,run] of checks){try{await run();console.log('PASS',name);}catch(error){failures++;console.error('FAIL',name,(error as Error).message);}}
 assert.equal(failures,0,`${failures} cenários de auditoria falharam`);

@@ -57,6 +57,11 @@ try{for(const width of [390,1440]){
   await send('Adicione uma experiência na Templete e Filhos');assert.equal((await read()).resume.experiences.length,2);
   await send('Olá');assert.equal((await read()).resume.experiences.length,2);
   await send('Atendente');draft=await read();assert.equal(draft.resume.experiences.length,3);assert.equal(draft.resume.experiences.at(-1).company,'Templete e Filhos');assert.equal(draft.resume.experiences.at(-1).jobTitle,'Atendente');
+  await send('Apague a primeira experiência');await send('Editar experiências',false);
+  const automatic=page.locator('[aria-expanded]').filter({hasText:'Empresa 2'}).first();
+  if(await automatic.getAttribute('aria-expanded')==='true')await automatic.press('Enter');
+  await automatic.press('Enter');
+  await send('Desfaça a experiência');draft=await read();assert.equal(draft.resume.experiences.length,3);assert.equal(draft.resume.experiences[draft.flow.expIdx].id,'e2');
   assert.equal(providerCalls,0);assert.deepEqual(errors,[]);
   fs.mkdirSync('artifacts/intent-engine/browser',{recursive:true});fs.writeFileSync(`artifacts/intent-engine/browser/audit-${width}.json`,JSON.stringify({origin,width,passed:true,selectionById:true,literalValues:true,negativeInstruction:true,providerCalls,errors},null,2));
   console.log('PASS audit UI',width,'manual reorder/select + scoped undo; negative instruction; literal item replacement; no provider');await page.close();

@@ -25,7 +25,7 @@ export function restoreExecutionFlow(current: ExecutionFlow, before: ExecutionFl
 }
 
 /** Restore the flow alongside a validated journal undo. */
-export function undoExecutionFlow(flow: ExecutionFlow, current: ResumeData, restored: ResumeData, changed: string[], request: { flowBefore: JournalExecutionFlow; flowAfter: JournalExecutionFlow }): ExecutionFlow {
+export function undoExecutionFlow(flow: ExecutionFlow, current: ResumeData, restored: ResumeData, changed: string[], request: { flowBefore: JournalExecutionFlow; flowAfter: JournalExecutionFlow }, manualSelection: {experiences?:boolean;education?:boolean} = {}): ExecutionFlow {
   const reconciled = executionFlow(flow, current, restored, changed);
   const state = restoreExecutionFlow(reconciled, request.flowBefore, changed);
   // Indices can stay equal after a manual reorder/replacement while the selected
@@ -33,7 +33,7 @@ export function undoExecutionFlow(flow: ExecutionFlow, current: ResumeData, rest
   if (changed.includes('experiência')) {
     const selected = current.experiences[flow.expIdx];
     const periodEdited = JSON.stringify(flow.period) !== JSON.stringify(request.flowAfter.period);
-    const unchangedSelection = selected?.id === request.flowAfter.selectedExpId && !periodEdited;
+    const unchangedSelection = !manualSelection.experiences && selected?.id === request.flowAfter.selectedExpId && !periodEdited;
     const previousIndex = restored.experiences.findIndex(x => x.id === request.flowBefore.selectedExpId);
     state.expIdx = unchangedSelection && previousIndex >= 0 ? previousIndex : reconciled.expIdx;
     const selectedAfter = restored.experiences[state.expIdx];
@@ -43,7 +43,7 @@ export function undoExecutionFlow(flow: ExecutionFlow, current: ResumeData, rest
     state.period = preserveDraft ? structuredClone(flow.period) : periodFromExperience(selectedAfter);
   }
   if (changed.includes('formação')) {
-    const unchangedSelection = current.education[flow.eduIdx]?.id === request.flowAfter.selectedEduId;
+    const unchangedSelection = !manualSelection.education && current.education[flow.eduIdx]?.id === request.flowAfter.selectedEduId;
     const previousIndex = restored.education.findIndex(x => x.id === request.flowBefore.selectedEduId);
     state.eduIdx = unchangedSelection && previousIndex >= 0 ? previousIndex : reconciled.eduIdx;
   }

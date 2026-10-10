@@ -46,7 +46,7 @@ export type {Bin,Flow} from './velFlowTypes';
 type Toast = { typing?: boolean; text?: string; action?: ChatAction } | null;
 type ImportKind = 'ai' | 'ct';
 type QrEditor = { view: 'list' | 'pick' | 'form'; platformId: string | null; editId: string | null; text: string };
-type JournalFlow=JournalExecutionFlow;
+type JournalFlow=JournalExecutionFlow&{expSelectionRevision:number;eduSelectionRevision:number};
 const emptyQrEditor = (): QrEditor => ({ view: 'list', platformId: null, editId: null, text: '' });
 
 type Draft = {
@@ -190,6 +190,7 @@ export function useVelFlow() {
   const resumeRef = useRef(resume);
   const journal=useRef(new ResumeJournal<JournalFlow>(createId()));
   const dialogue=useRef<DialogueContext<VelEdit>>({session:journal.current.session,revision:0,touchedAt:Date.now()});
+  const manualSelection=useRef({experiences:0,education:0});
   const chatEpoch = useRef(0);
   const visibleTrial=useRef<number|undefined>(undefined);
   const handleTextRef=useRef<(message:string)=>Promise<boolean>>(async()=>false);
@@ -431,6 +432,7 @@ export function useVelFlow() {
 
   const selectExperience = useCallback((idx: number) => {
     const exp = resumeRef.current.experiences[idx];
+    if(exp)manualSelection.current.experiences++;
     if(exp)dialogue.current={...dialogue.current,focus:'experiences',touchedAt:Date.now(),selected:{...dialogue.current.selected,experiences:exp.id}};
     setFlow(f => ({ ...f, expIdx: idx, period: periodFromExperience(exp) }));
   }, []);
@@ -497,7 +499,7 @@ export function useVelFlow() {
 
   const setEducation = useCallback((degree: string) => patchEducation({ degree }), [patchEducation]);
 
-  const selectEducation = useCallback((idx: number) => {const item=resumeRef.current.education[idx];if(item)dialogue.current={...dialogue.current,focus:'education',touchedAt:Date.now(),selected:{...dialogue.current.selected,education:item.id}};setFlow(f => ({ ...f, eduIdx: idx }));}, []);
+  const selectEducation = useCallback((idx: number) => {const item=resumeRef.current.education[idx];if(item){manualSelection.current.education++;dialogue.current={...dialogue.current,focus:'education',touchedAt:Date.now(),selected:{...dialogue.current.selected,education:item.id}};}setFlow(f => ({ ...f, eduIdx: idx }));}, []);
 
   const addEducation = useCallback(() => {
     const idx = resumeRef.current.education.length;
@@ -553,6 +555,8 @@ export function useVelFlow() {
     const isExp = target.step === 'exp' || target.step === 'period';
     const expAt = target.itemId && isExp ? r.experiences.findIndex(e => e.id === target.itemId) : -1;
     const eduAt = target.itemId && target.step === 'edu' ? r.education.findIndex(e => e.id === target.itemId) : -1;
+    if(expAt>=0)manualSelection.current.experiences++;
+    if(eduAt>=0)manualSelection.current.education++;
     const expIdx = expAt >= 0 ? expAt : f.expIdx || 0;
     const eduIdx = eduAt >= 0 ? eduAt : f.eduIdx || 0;
 
@@ -664,7 +668,9 @@ export function useVelFlow() {
         return;
       }
       setResume(restored.resume,'journal');
-      setFlow(f => ({...f,...undoExecutionFlow(f,current,restored.resume,restored.changed,prev!)}));
+      // The first snapshot survives an extended mixed request (local edit + generation).
+      const selectionChanged={experiences:manualSelection.current.experiences!==prev!.flowBefore.expSelectionRevision,education:manualSelection.current.education!==prev!.flowBefore.eduSelectionRevision};
+      setFlow(f => ({...f,...undoExecutionFlow(f,current,restored.resume,restored.changed,prev!,selectionChanged)}));
       asst(['Pronto, desfiz a alteração.',...restored.conflicts].join(' '), { delay: 100 });
       return;
     }
@@ -797,7 +803,8 @@ export function useVelFlow() {
     if (result.changed.length) {
       const previous = extendUndo ? aiUndo.current : null;
       const patch = executionFlow(flowBefore, before, result.resume, result.changed);
-      const id=previous?.id||createId();journal.current.record(id,result.receipts,{...flowBefore,selectedExpId:before.experiences[flowBefore.expIdx]?.id,selectedEduId:before.education[flowBefore.eduIdx]?.id},{...patch,selectedExpId:result.resume.experiences[patch.expIdx]?.id,selectedEduId:result.resume.education[patch.eduIdx]?.id},!!previous);aiUndo.current={id};
+      const selection={expSelectionRevision:manualSelection.current.experiences,eduSelectionRevision:manualSelection.current.education};
+      const id=previous?.id||createId();journal.current.record(id,result.receipts,{...flowBefore,...selection,selectedExpId:before.experiences[flowBefore.expIdx]?.id,selectedEduId:before.education[flowBefore.eduIdx]?.id},{...patch,...selection,selectedExpId:result.resume.experiences[patch.expIdx]?.id,selectedEduId:result.resume.education[patch.eduIdx]?.id},!!previous);aiUndo.current={id};
       setResume(result.resume,'journal');
       for(const receipt of result.receipts)for(const op of receipt.operations){const collection=op.op==='experience_add'||op.op==='experience_update'?'experiences':op.op==='education_add'||op.op==='education_update'?'education':op.op==='course_add'||op.op==='course_update'?'courses':op.op==='language'&&!op.remove?'languages':undefined;if(collection){const id='id' in op?op.id:receipt.createdIds.find(id=>result.resume[collection].some(item=>item.id===id));if(id)dialogue.current.selected={...dialogue.current.selected,[collection]:id};}}
       flowRef.current = { ...flowRef.current, ...patch };
