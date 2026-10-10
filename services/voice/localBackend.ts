@@ -3,12 +3,15 @@ import type { WorkerRequest, WorkerResponse } from '../../workers/whisperStream.
 
 /**
  * Modo local: o Whisper roda num Web Worker, na GPU do aparelho (WebGPU). O áudio não sai dele;
- * o único tráfego é o download dos pesos (≈ 197 MB, uma vez, ficam no cache do navegador).
+ * o tráfego é o download dos arquivos do modelo, reutilizados pelo cache do navegador.
  *
  * Esta classe só existe quando a pessoa escolheu o modo local: é importada sob demanda
  * (`import()`), então nada disto entra no pacote principal do site.
  */
-export type LocalOptions = { model?: string; language?: string; workerFactory?: () => Worker; transcriptionTimeoutMs?: number };
+export type LocalOptions = {
+  model?: string; revision?: string; precision?: 'fp16' | 'mixed'; weightBytes?: number; language?: string;
+  workerFactory?: () => Worker; transcriptionTimeoutMs?: number;
+};
 
 type Pending = { resolve(message: WorkerResponse): void; reject(error: Error): void; onDelta?: (text: string) => void; timer?: ReturnType<typeof setTimeout> };
 /** `Omit` comum achata a união; este distribui por cada tipo de mensagem. */
@@ -71,8 +74,9 @@ export class LocalBackend implements TranscriptionBackend {
     this.onProgress = onProgress;
     const model = this.options.model ?? 'onnx-community/whisper-base';
     // Sem tempo-limite curto de propósito: o 1º download pode levar minutos em rede lenta.
-    await this.call({ type: 'load', model, device: 'webgpu' });
-    this.onProgress = null;
+    try {
+      await this.call({ type: 'load', model, device: 'webgpu', revision: this.options.revision, precision: this.options.precision, weightBytes: this.options.weightBytes });
+    } finally { this.onProgress = null; }
   }
 
   async partial(audio: Float32Array, onDelta: (text: string) => void) {

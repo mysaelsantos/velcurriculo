@@ -18,10 +18,13 @@ import { pipeline, env, WhisperTextStreamer } from '@huggingface/transformers';
 // No dev, ortAssetsPlugin serve esses dois arquivos sem transformação, inclusive com ?import;
 // isso evita a recusa do Vite a imports JavaScript de public/. No build são assets estáticos.
 env.allowLocalModels = false;
-if (env.backends.onnx.wasm) env.backends.onnx.wasm.wasmPaths = '/ort/';
+if (env.backends.onnx.wasm) {
+  env.backends.onnx.wasm.wasmPaths = '/ort/';
+  env.backends.onnx.wasm.numThreads = 1;
+}
 
 export type WorkerRequest =
-  | { type: 'load'; id: number; model: string; device: 'webgpu' | 'wasm' }
+  | { type: 'load'; id: number; model: string; device: 'webgpu' | 'wasm'; revision?: string; precision?: 'fp16' | 'mixed'; weightBytes?: number }
   | { type: 'transcribe'; id: number; audio: Float32Array; language: string; stream: boolean }
   | { type: 'dispose'; id: number };
 
@@ -62,14 +65,18 @@ async function load(msg: Extract<WorkerRequest, { type: 'load' }>) {
   files.clear();
   asr = await (pipeline as unknown as PipelineFactory)('automatic-speech-recognition', msg.model, {
     device: msg.device,
-    dtype: dtypeFor(msg.device),
+    dtype: msg.precision === 'fp16' ? { encoder_model: 'fp16', decoder_model_merged: 'fp16' } : dtypeFor(msg.device),
+    ...(msg.revision ? { revision: msg.revision } : {}),
     progress_callback: (p: { status?: string; file?: string; loaded?: number; total?: number }) => {
       if (p.status !== 'progress' || !p.file) return;
+      // Com perfil fixo, o denominador inclui os dois pesos desde o início. Um JSON
+      // pequeno ou o primeiro ONNX concluído não pode anunciar 100% do modelo.
+      if (msg.weightBytes && !p.file.endsWith('.onnx')) return;
       files.set(p.file, { loaded: p.loaded ?? 0, total: p.total ?? 0 });
       let loaded = 0;
       let total = 0;
       for (const f of files.values()) { loaded += f.loaded; total += f.total; }
-      ctx.postMessage({ type: 'progress', loaded, total });
+      ctx.postMessage({ type: 'progress', loaded, total: msg.weightBytes ?? total });
     },
   });
   ctx.postMessage({ type: 'ready', id: msg.id, loadMs: Math.round(performance.now() - started) });

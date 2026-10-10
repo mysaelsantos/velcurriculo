@@ -2,6 +2,7 @@ import React, { useLayoutEffect } from 'react';
 import { useVoiceConversation } from '../../hooks/useVoiceConversation';
 import { MicIcon, Spinner } from './VoiceInput';
 import VelVoiceBackdrop from './VelVoiceBackdrop';
+import VoiceTestPanel from './VoiceTestPanel';
 
 type Props = {
   value: string;
@@ -40,6 +41,7 @@ export default function VelVoiceCall({ value, onSend, onUtterance, busy, dictati
     voice.toggle();
   };
   return <div className="vel-voice-call" data-active={active} data-expanded={expanded}>
+    <VoiceTestPanel voice={voice} />
     <div className="vel-call-launch" aria-hidden={active || expanded || undefined} {...(active || expanded ? { inert: '' } : {})}>
       <button type="button" aria-label={hasText ? 'Enviar' : 'Iniciar conversa por voz'} title={hasText ? 'Enviar mensagem' : 'Iniciar conversa por voz'}
         disabled={hasText ? busy : !voice.supported || !enabled || dictationActive}

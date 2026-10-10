@@ -3,7 +3,7 @@ import { composeDictation, type DictationAnchor } from '../shared/voiceText';
 import { captureSupported } from '../services/voice/capture';
 import { DictationSession } from '../services/voice/dictationSession';
 import type { DictationMode, DictationState } from '../services/voice/types';
-import { readVoicePreference, resolveMode } from '../services/voice/voiceMode';
+import { readVoicePreference, resolveMode, VOICE_PREFERENCE_EVENT } from '../services/voice/voiceMode';
 import { DictationTextPresentation } from '../services/voice/textPresentation';
 
 /**
@@ -88,13 +88,18 @@ export function useVoiceDictation({ value, onChange, textareaRef, maxLength }: P
     composedRef.current = [current];
 
     setStateBoth('preparing');
-    const { mode: chosen, notice: modeNotice } = await resolveMode(readVoicePreference());
+    const resolved = await resolveMode(readVoicePreference());
+    const { mode: chosen, notice: modeNotice } = resolved;
     if (!currentSession()) return;
     if (modeNotice) setNotice(modeNotice);
     setMode(chosen);
+    if (resolved.unavailable) { setStateBoth('error'); return; }
 
     const session = new DictationSession({
       mode: chosen,
+      localProfile: resolved.localProfile,
+      allowServerFallback: resolved.allowServerFallback,
+      partials: resolved.localProfile?.precision === 'fp16' ? false : undefined,
       callbacks: {
         onState: next => { if (currentSession()) setStateBoth(next); },
         onText: (view) => {
@@ -167,6 +172,16 @@ export function useVoiceDictation({ value, onChange, textareaRef, maxLength }: P
   }, [value, setStateBoth]);
 
   // Aba/app em segundo plano: o navegador corta o microfone; encerra direito em vez de ficar "ouvindo".
+  useEffect(() => {
+    const onPreference = () => {
+      generationRef.current += 1;
+      sessionRef.current?.cancel(); sessionRef.current = null;
+      revealRef.current = null; presentationRef.current?.clear();
+      setNotice(null); setStateBoth('idle');
+    };
+    window.addEventListener(VOICE_PREFERENCE_EVENT, onPreference);
+    return () => window.removeEventListener(VOICE_PREFERENCE_EVENT, onPreference);
+  }, [setStateBoth]);
   useEffect(() => {
     const onHide = () => { if (document.hidden) void stop(); };
     document.addEventListener('visibilitychange', onHide);

@@ -3,6 +3,8 @@ import { cleanTranscript, holdPartial } from '../../shared/voiceText';
 import { startCapture, type CaptureHandle } from './capture';
 import { RemoteBackend } from './remoteBackend';
 import { VOICE_SETTLE_TIMEOUT_MS } from '../../shared/voiceRequestPolicy';
+import type { LocalVoiceProfile } from './localProfiles';
+import { nextVoiceSession, recordVoiceMeasurement } from './diagnostics';
 import {
   VoiceError,
   type DictationCallbacks,
@@ -21,6 +23,11 @@ export type SessionOptions = {
   mode: DictationMode;
   callbacks: DictationCallbacks;
   language?: string;
+  localProfile?: LocalVoiceProfile;
+  /** false: falhas locais nunca autorizam o envio do áudio ao servidor. */
+  allowServerFallback?: boolean;
+  /** Na chamada Tiny, transcreve somente falas fechadas, sem repetir janelas parciais. */
+  partials?: boolean;
   /** Troca os backends (testes). O padrão importa o local sob demanda e usa o RemoteBackend. */
   createBackend?: (mode: DictationMode) => Promise<TranscriptionBackend>;
   startCapture?: typeof startCapture;
@@ -30,15 +37,16 @@ export type SessionOptions = {
 
 type Slot = { text: string; done: boolean; closesTurn: boolean; failed: boolean };
 
-const defaultBackend = async (mode: DictationMode, language?: string): Promise<TranscriptionBackend> => {
+const defaultBackend = async (mode: DictationMode, language?: string, profile?: LocalVoiceProfile): Promise<TranscriptionBackend> => {
   if (mode === 'local') {
     const { LocalBackend } = await import('./localBackend');
-    return new LocalBackend({ language: language === 'pt' || !language ? 'portuguese' : language });
+    return new LocalBackend({ ...profile, language: language === 'pt' || !language ? 'portuguese' : language });
   }
   return new RemoteBackend({ language: language === 'portuguese' || !language ? 'pt' : language });
 };
 
 export class DictationSession {
+  private readonly diagnosticSession = nextVoiceSession();
   private mode: DictationMode;
   private readonly cb: DictationCallbacks;
   private backend: TranscriptionBackend | null = null;
@@ -99,7 +107,20 @@ export class DictationSession {
   }
 
   private makeBackend(mode: DictationMode) {
-    return (this.options.createBackend ?? ((m) => defaultBackend(m, this.options.language)))(mode);
+    return (this.options.createBackend ?? ((m) => defaultBackend(m, this.options.language, this.options.localProfile)))(mode);
+  }
+
+  private async measure<T>(phase: 'prepare' | 'final', backend: TranscriptionBackend, run: () => Promise<T>): Promise<T> {
+    const started = performance.now();
+    let success = false;
+    try { const result = await run(); success = true; return result; }
+    finally {
+      if (!this.cancelled) recordVoiceMeasurement({
+        session: this.diagnosticSession, phase, provider: backend.kind,
+        profile: backend.kind === 'local' ? this.options.localProfile?.label ?? 'Whisper Base' : 'Groq',
+        elapsedMs: performance.now() - started, success,
+      });
+    }
   }
 
   async start(): Promise<void> {
@@ -121,17 +142,17 @@ export class DictationSession {
       // O total só é conhecido arquivo a arquivo, então a porcentagem crua cai quando um arquivo
       // grande começa; a que a pessoa vê nunca anda para trás.
       let best = 0;
-      await this.backend.prepare((loaded, total) => {
+      await this.measure('prepare', this.backend, () => this.backend!.prepare((loaded, total) => {
         if (total <= 0) return;
         best = Math.max(best, Math.min(100, Math.round((100 * loaded) / total)));
         this.cb.onProgress(best);
-      });
+      }));
     } catch (error) {
       if (this.stopping) return this.cleanup();
-      if (this.mode === 'local') {
+      if (this.mode === 'local' && this.options.allowServerFallback !== false) {
         // Modelo local não carregou (rede, memória, GPU): segue pelo servidor em vez de travar.
         try {
-          await this.switchToServer('Não consegui carregar a voz local; usando o servidor.');
+          await this.switchToServer('Não consegui carregar a voz local; usando Groq no modo misto.');
         } catch (fallbackError) {
           this.fail(fallbackError);
           return;
@@ -146,11 +167,12 @@ export class DictationSession {
 
     this.ready = true;
     this.state('listening');
-    this.partialTimer = setInterval(() => this.maybeRequestPartial(), 350);
+    if (this.options.partials !== false) this.partialTimer = setInterval(() => this.maybeRequestPartial(), 350);
   }
 
   /** Idempotente: duas frases falhando ao mesmo tempo trocam de backend uma única vez. */
   private switchToServer(notice: string): Promise<void> {
+    if (this.options.allowServerFallback === false) return Promise.reject(new VoiceError('A voz local falhou. O áudio não foi enviado ao servidor.'));
     if (this.cancelled) return Promise.resolve();
     if (this.mode === 'server') return this.switching ?? Promise.resolve();
     this.mode = 'server';
@@ -158,7 +180,7 @@ export class DictationSession {
       this.backend?.dispose();
       const backend = await this.makeBackend('server');
       if (this.cancelled) { backend.dispose(); return; }
-      await backend.prepare(() => undefined);
+      await this.measure('prepare', backend, () => backend.prepare(() => undefined));
       if (this.cancelled) { backend.dispose(); return; }
       this.backend = backend;
       this.cb.onMode('server');
@@ -226,16 +248,23 @@ export class DictationSession {
       return;
     }
     // O worker local consome o buffer ao receber; guarda uma cópia para tentar de novo no servidor.
-    const spare = backend.kind === 'local' ? audio.slice() : null;
+    const spare = backend.kind === 'local' && this.options.allowServerFallback !== false ? audio.slice() : null;
     try {
-      slot.text = cleanTranscript(await backend.final(audio));
+      slot.text = cleanTranscript(await this.measure('final', backend, () => backend.final(audio)));
     } catch (error) {
       if (this.cancelled) return;
+      if (backend.kind === 'local' && this.options.allowServerFallback === false) {
+        slot.failed = true;
+        slot.text = '';
+        this.fail(error);
+        return;
+      }
       if (spare) {
         try {
-          await this.switchToServer('A voz local falhou; usando o servidor.');
+          await this.switchToServer('A voz local falhou; usando Groq no modo misto.');
           if (this.cancelled) return;
-          slot.text = cleanTranscript(await this.backend!.final(spare));
+          const remote = this.backend!;
+          slot.text = cleanTranscript(await this.measure('final', remote, () => remote.final(spare)));
         } catch (fallbackError) {
           if (this.cancelled) return;
           slot.failed = true;

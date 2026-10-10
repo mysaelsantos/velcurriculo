@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { captureSupported } from '../services/voice/capture';
 import { DictationSession } from '../services/voice/dictationSession';
-import { readVoicePreference, resolveMode } from '../services/voice/voiceMode';
+import { readVoicePreference, resolveMode, VOICE_PREFERENCE_EVENT } from '../services/voice/voiceMode';
 import type { DictationMode, DictationState } from '../services/voice/types';
 import type { VoiceDictation } from './useVoiceDictation';
 
@@ -56,7 +56,12 @@ export function useVoiceConversation({ busy, enabled, contextKey, onUtterance }:
     if (!current()) return;
     setMode(resolved.mode);
     if (resolved.notice) setNotice(resolved.notice);
-    const next = new DictationSession({ mode: resolved.mode, callbacks: {
+    if (resolved.unavailable) { stateRef.current = 'error'; setState('error'); return; }
+    const next = new DictationSession({
+      mode: resolved.mode, localProfile: resolved.localProfile,
+      allowServerFallback: resolved.allowServerFallback,
+      partials: resolved.localProfile?.precision === 'fp16' ? false : undefined,
+      callbacks: {
       onState: value => { if (current()) { stateRef.current = value; setState(value); } },
       onText: view => {
         if (!current()) return;
@@ -110,6 +115,10 @@ export function useVoiceConversation({ busy, enabled, contextKey, onUtterance }:
     })();
   }, [busy, enabled, pending, processing, state, stop]);
 
+  useEffect(() => {
+    window.addEventListener(VOICE_PREFERENCE_EVENT, stop);
+    return () => window.removeEventListener(VOICE_PREFERENCE_EVENT, stop);
+  }, [stop]);
   useEffect(() => {
     const onHide = () => { if (document.hidden) stop(); };
     document.addEventListener('visibilitychange', onHide);
