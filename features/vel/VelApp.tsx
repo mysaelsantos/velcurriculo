@@ -740,9 +740,11 @@ function VelScreen({ active }: { active: boolean }) {
           </div>
         </div>
 
-        {/* Mantém a folha montada na fase do currículo, inclusive durante a conversa. */}
+        {/* Mantém a folha montada na fase do currículo, inclusive durante a conversa.
+            O recorte fica na vel-root, na borda da tela: as margens do preview só enquadram
+            a folha e não devem cortar sua sombra nem o deslocamento durante o swipe. */}
         {(p2 || flow.view === 'cv') && (
-          <div className="vel-preview-viewport vel-view-layer" data-active={flow.view === 'cv'} aria-hidden={flow.view !== 'cv'} {...(flow.view !== 'cv' ? { inert: '' } : {})} style={{ position: 'absolute', top: previewTop, left: desktop ? 64 : 16, right: desktop ? 64 : 16, bottom: previewBottom, overflow: desktop ? 'visible' : 'clip' }}>
+          <div className="vel-preview-viewport vel-view-layer" data-active={flow.view === 'cv'} aria-hidden={flow.view !== 'cv'} {...(flow.view !== 'cv' ? { inert: '' } : {})} style={{ position: 'absolute', top: previewTop, left: desktop ? 64 : 16, right: desktop ? 64 : 16, bottom: previewBottom, overflow: 'visible' }}>
             <VelResumePreview resume={v.resume} isPaid={v.isPaid} showFillHints={v.pending().length > 0} onEditTarget={editFromPreview} editEnabled={flow.view === 'cv' && v.canEditFromPreview} />
           </div>
         )}

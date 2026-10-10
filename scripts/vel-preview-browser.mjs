@@ -62,9 +62,28 @@ try {
     assert(geometry.paper.left >= geometry.stage.left - 1 && geometry.paper.right <= geometry.stage.right + 1, 'folha cortada horizontalmente');
     if (viewport.width === 390) await page.screenshot({ path: fileURLToPath(new URL('mobile.png', output)) });
   }
-  // Toque no nome ainda abre o card correspondente após o novo enquadramento.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(450);
+  // A folha deve atravessar as margens de 16px durante o swipe, até a borda da tela.
+  const mobileTouch = await page.context().newCDPSession(page);
+  for (const direction of [-1, 1]) {
+    const sheet = await page.locator('.vel-page-frame > div > .flex > div').boundingBox();
+    const y = sheet.y + sheet.height / 2;
+    await mobileTouch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 195, y }] });
+    await page.waitForTimeout(30);
+    await mobileTouch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 195 + direction * 160, y }] });
+    await page.waitForTimeout(30);
+    await page.screenshot({ path: fileURLToPath(new URL(direction < 0 ? 'swipe-left.png' : 'swipe-right.png', output)) });
+    const visibleInMargin = await page.evaluate(({ x, y }) => {
+      const frame = document.querySelector('.vel-preview-viewport .vel-page-frame');
+      return frame.contains(document.elementFromPoint(x, y));
+    }, { x: direction < 0 ? 8 : 382, y });
+    await mobileTouch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(350);
+    assert(visibleInMargin, 'margem lateral recortou a folha durante o swipe');
+    assert.equal(await page.getByRole('button', { name: direction < 0 ? 'Página 2' : 'Página 1', exact: true }).getAttribute('aria-current'), 'page');
+  }
+  // Toque no nome ainda abre o card correspondente após o novo enquadramento.
   const paper = await page.locator('.vel-page-frame > div > .flex > div').boundingBox();
   await page.mouse.click(paper.x + paper.width * .2, paper.y + paper.width * .055);
   await page.getByPlaceholder('Ex.: maria da silva').waitFor({ state: 'visible' });
