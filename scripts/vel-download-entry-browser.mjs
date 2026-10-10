@@ -17,7 +17,7 @@ const key = versionId(resume);
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const pages = [];
 async function createPage(viewport, initialDraft = draft, pix = null, reducedMotion = 'no-preference') {
-  const page = await browser.newPage({ viewport, reducedMotion }), errors = [], calls = [];
+  const page = await browser.newPage({ viewport, reducedMotion, isMobile: viewport.width < 700, hasTouch: viewport.width < 700 }), errors = [], calls = [];
   pages.push(page);
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/*', route => {
@@ -77,10 +77,18 @@ try {
     const pill = await header(page).boundingBox();
     assert(logo && logo.x + logo.width <= pill.x, 'Expanding pill does not cover the logo');
     assert.equal(await page.locator('.vel-view-toggle').count(), 1, 'Download follows preview/toggle availability');
+    const toggleBox = await page.locator('.vel-view-toggle > div').boundingBox();
+    assert.equal(toggleBox.width, 232);
+    if (viewport.width < 700) assert(toggleBox.y >= pill.y + pill.height + 15, 'Mobile toggle clears the header actions');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     let before = await read(page);
     assert(before.flow.done.length < 17);
-    await header(page).getByRole('button', { name: 'Baixar currículo', exact: true }).click();
+    const entryButton = header(page).getByRole('button', { name: 'Baixar currículo', exact: true });
+    if (viewport.width < 700) {
+      const normal = await entryButton.evaluate(element => getComputedStyle(element).backgroundColor);
+      await entryButton.tap();
+      assert.equal(await entryButton.evaluate(element => getComputedStyle(element).backgroundColor), normal, 'Releasing a tap restores the background without another tap or blur');
+    } else await entryButton.click();
     await waitStep(page, 'pay');
     await page.getByRole('link', { name: 'Como usamos seus dados', exact: true }).waitFor();
     await assertUntouched(page, before);

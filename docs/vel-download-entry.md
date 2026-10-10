@@ -6,6 +6,8 @@ As três entradas usam `openDownload` em `useVelFlow.ts`. Ao clicar, ele consult
 
 O botão fica temporariamente desabilitado durante importação, recorte de foto, criação do Pix ou uso do workspace. Começar um currículo novo recolhe a pílula novamente. A expansão não desloca o logo nem o botão de adicionar; cada ação tem uma área de toque de 44 × 44 pixels. A preferência por movimento reduzido remove a expansão e a animação do ícone.
 
+O realce de hover é restrito a dispositivos com mouse. No toque, os botões da pílula mudam de cor somente enquanto pressionados, preservando o foco de teclado. O seletor tem 232 px de largura e, no celular, uma folga adicional de 10 px abaixo da linha de botões; prévia, blur, conversa e teto do painel acompanham essa folga.
+
 No checkout, “Como usamos seus dados” abre um card com as mesmas seções de `shared/publicInformation.ts`. Voltar preserva cupom, currículo e aceite dos termos. Ler a privacidade não aceita os termos. As URLs públicas continuam disponíveis no menu e para navegação em outra aba.
 
 ## Validação

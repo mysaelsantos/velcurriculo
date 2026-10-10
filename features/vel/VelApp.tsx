@@ -552,6 +552,7 @@ function VelScreen({ active }: { active: boolean }) {
 
   const p2 = flow.phase === 2;
   const desktop = rootW >= 768;
+  const toggleGap = desktop ? 0 : 10;
   const sideSteps = !v.intro && rootW >= 1200 && viewport.height >= 600;
   useEffect(() => {
     if (sideSteps && flow.list) v.setFlow(f => ({ ...f, list: false, open: false }));
@@ -568,7 +569,7 @@ function VelScreen({ active }: { active: boolean }) {
    */
   const cap = keyboardOpen
     ? Math.max(160, rootH - safeTop - TOP_GAP - KB_PAD - 20)
-    : Math.max(240, rootH - (p2 ? 132 : 84) - (desktop ? 30 : 0));
+    : Math.max(240, rootH - (p2 ? 132 + toggleGap : 84) - (desktop ? 30 : 0));
   const full = 20 + Math.min(modalH, cap);
   /** Altura do painel recolhido: alça + barra de texto (que cresce com o texto). */
   const coll = 20 + barH;
@@ -576,14 +577,14 @@ function VelScreen({ active }: { active: boolean }) {
   const h = drag.on ? Math.max(coll, Math.min(full, base - drag.dy)) : base;
   const p = full > coll ? (h - coll) / (full - coll) : 0;
   const ease = 'cubic-bezier(.32,.72,0,1)';
-  const padT = (p2 ? 140 : 90) + (desktop ? 16 : safeTop);
+  const padT = (p2 ? 140 + toggleGap : 90) + (desktop ? 16 : safeTop);
   // O blur do painel sobe (6rem - BLUR_UNDER) acima do topo: a última mensagem para acima dele, com folga.
   const padB = h + (96 - BLUR_UNDER) + 20 + (desktop ? 14 : 0);
   /** Altura do blur do cabeçalho: até logo abaixo do seletor (fase 2) ou do logo. */
-  const headerBlurH = (p2 ? (desktop ? 64 : 100) : 64) + safeTop;
+  const headerBlurH = (p2 ? (desktop ? 64 : 100 + toggleGap) : 64) + safeTop;
   // No desktop, a folha fica entre o seletor (54 - 48 + 42px) e a barra,
   // com a mesma folga de 24px nos dois lados. A sombra pode ocupar essa folga.
-  const previewTop = safeTop + (p2 ? (desktop ? 72 : 118) : 76);
+  const previewTop = safeTop + (p2 ? (desktop ? 72 : 118 + toggleGap) : 76);
   // Preserva a folha já nos primeiros quadros da abertura do teclado, antes dos 120px.
   const previewScrollable = !desktop && (keyboardOpen || (
     viewport.height < window.innerHeight - 1 && Boolean(document.activeElement?.matches('input, textarea, [contenteditable="true"]'))
@@ -716,8 +717,8 @@ function VelScreen({ active }: { active: boolean }) {
           </div>
         </div>
         {p2 && (
-          <div className="vel-view-toggle" style={{ display: 'flex', justifyContent: 'center', marginTop: desktop ? -48 : 0, padding: '0 0 10px', animation: 'vin .4s ease both' }}>
-            <div style={{ pointerEvents: 'auto', position: 'relative', display: 'grid', gridTemplateColumns: '1fr 1fr', width: 248, background: '#fff', borderRadius: 999, padding: 3 }}>
+          <div className="vel-view-toggle" style={{ display: 'flex', justifyContent: 'center', marginTop: desktop ? -48 : toggleGap, padding: '0 0 10px', animation: 'vin .4s ease both' }}>
+            <div style={{ pointerEvents: 'auto', position: 'relative', display: 'grid', gridTemplateColumns: '1fr 1fr', width: 232, background: '#fff', borderRadius: 999, padding: 3 }}>
               <div style={{ position: 'absolute', top: 3, bottom: 3, left: 3, width: 'calc(50% - 3px)', background: BLUE, borderRadius: 999, transform: flow.view === 'cv' ? 'translateX(0)' : 'translateX(100%)', transition: `transform .4s ${ease}` }} />
               <button onClick={() => v.setFlow(f => ({ ...f, view: 'cv' }))} style={{ position: 'relative', zIndex: 1, height: 36, border: 'none', background: 'transparent', borderRadius: 999, fontSize: 13, fontWeight: 500, color: flow.view === 'cv' ? '#fff' : '#5f6b7f', cursor: 'pointer', transition: 'color .3s' }}>Currículo</button>
               <button onClick={() => { v.setFlow(f => ({ ...f, view: 'chat' })); v.setUnread(0); v.setToast(null); }} style={{ position: 'relative', zIndex: 1, height: 36, boxSizing: 'border-box', padding: '4px 4px 4px 0', border: 'none', background: 'transparent', borderRadius: 999, fontSize: 13, fontWeight: 500, color: flow.view === 'chat' ? '#fff' : '#5f6b7f', cursor: 'pointer', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', alignItems: 'center', gap: 0, transition: 'color .3s' }}>
