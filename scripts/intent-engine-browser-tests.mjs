@@ -41,6 +41,20 @@ try {
   const input=page.getByRole('textbox',{name:'Mensagem para a Vel'});
   const send=async text=>{await collapseComposer(page);await input.fill(text);await input.press('Enter');};
   const waitAge=age=>page.waitForFunction(age=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.age===age,age);
+  if(process.env.INTENT_NAME_ONLY==='1'){
+   const before=structuredClone((await read(page)).resume);
+   for(const [message,name]of [['Mude o nome do currículo para Marcos Santos','Marcos Santos'],['Quero mudar o nome completo do meu currículo para João e Maria Santos','João e Maria Santos'],['Atualize o nome completo para Marcos Santos','Marcos Santos']]){
+    await send(message);await page.waitForFunction(name=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.name===name,name);
+    assert.deepEqual((await read(page)).resume,{...before,personalInfo:{...before.personalInfo,name}},message+' changes only the name');
+    await page.waitForFunction(()=>window.__intentMeasurements?.trials.at(-1)?.visibleMs!==undefined);
+    assert((await read(page)).flow.msgs.at(-1).text.includes(name),'Confirmation includes the actual name');
+    await send('Desfazer');await page.waitForFunction(expected=>JSON.stringify(JSON.parse(localStorage.getItem('vel:draft:v1')).resume)===JSON.stringify(expected),before);
+   }
+   await send('Não mude o nome do currículo para Marcos Santos');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).flow.msgs.at(-1)?.text==='Nenhuma alteração foi feita.');
+   assert.deepEqual((await read(page)).resume,before);assert.equal(requests.length,0);assert.equal(errors.length,0,errors.join('\n'));
+   fs.writeFileSync(`artifacts/intent-engine/browser/scoped-name-${viewport.width}.json`,JSON.stringify({origin,viewport,exactMessage:'Mude o nome do currículo para Marcos Santos',onlyNameChanged:true,fullAliasesPassed:true,conjunctionPreserved:true,undoPassed:true,negationPassed:true,providerCalls:requests.length,errors},null,2));
+   console.log('PASS scoped name',viewport.width,'exact user phrase, full alias, name only, conjunction, undo, negation, no provider');await page.close();continue;
+  }
   if(process.env.INTENT_COLLECTION_ONLY==='1'){
    const composer=page.locator('.vel-composer-glass');if(await composer.getAttribute('data-collapsed')==='false')await composer.locator(':scope > div').first().click();
    await page.waitForFunction(()=>document.querySelector('.vel-composer-glass')?.getAttribute('data-collapsed')==='true');
@@ -177,7 +191,7 @@ try {
   console.log('PASS browser',viewport.width,'age, undo, multi edits, IDs, negation, generation isolation, manual edits, real experimental WASM semantic edit without DeepSeek');
  }
  // Initial conversation still advances after an explicit name/cargo command.
- if(process.env.INTENT_TEMPLATE_ONLY!=='1'&&process.env.INTENT_COLLECTION_ONLY!=='1'&&process.env.INTENT_GENERATION_ONLY!=='1'){
+ if(process.env.INTENT_TEMPLATE_ONLY!=='1'&&process.env.INTENT_COLLECTION_ONLY!=='1'&&process.env.INTENT_GENERATION_ONLY!=='1'&&process.env.INTENT_NAME_ONLY!=='1'){
  const page=await browser.newPage();await page.route('**/api/**',route=>route.fulfill({contentType:'application/json',body:'{}'}));
  if(globalThis.intentDeployCookies)await page.context().addCookies(globalThis.intentDeployCookies);
  await mockDeveloperAccess(page);

@@ -157,6 +157,20 @@ check('declarações brasileiras preservam valores e alcançam as operações do
  assert.equal((interpretVelSegment(cases[0][0],base()).operations[0] as any).value,'Carolina Almeida');
  assert.equal(interpretVelSegment('Minha imagem de perfil precisa ser trocada',base()).target,'photo');
 });
+check('qualificadores do currículo e aliases completos não entram no valor',()=>{
+ const examples=[['nome','name','Marcos Santos'],['nome completo','name','João e Maria Santos'],['cargo desejado','jobTitle','Técnico de enfermagem'],['objetivo profissional','jobTitle','Auxiliar administrativo'],['endereço','address','Rua da Paz e João, 25'],['correio eletrônico','email','marcos@example.com'],['número de telefone','phone','11987654321'],['telefone do whatsapp','whatsappPhone','21987654321'],['idade','age','24'],['estado civil','maritalStatus','Solteiro(a)'],['perfil do linkedin','linkedin','https://linkedin.com/in/marcos'],['resumo profissional','summary','Profissional com experiência em vendas.']] as const;
+ for(const verb of ['Mude','Altere','Atualize'])for(const qualifier of ['', ' do currículo',' do meu currículo',' no currículo',' no meu currículo',' dos dados pessoais'])for(const [alias,field,value]of examples){
+  const message=`${verb} o ${alias}${qualifier} para ${field==='summary'?`"${value}"`:value}`;
+  assert.deepEqual(interpretVelSegment(message,base()).operations,[{op:'set',field,value}],message);
+ }
+ for(const message of ['Mude o nome do arquivo para Marcos Santos','Mude o nome do documento para Marcos Santos','Mude o nome do meu irmão para Marcos Santos','Mude o nome da minha mãe para Marcos Santos'])assert.equal(interpretVelSegment(message,base()).operations.length,0,message);
+ for(const value of ['Do Nascimento','Ana Para Santos','João e Maria','Do Currículo Para Santos'])assert.equal((interpretVelSegment(`Mude o nome completo para "${value}"`,base()).operations[0] as any).value,value);
+ assert.deepEqual(interpretVelSegment('Mude o nome completo Marcos Santos',base()).operations,[{op:'set',field:'name',value:'Marcos Santos'}]);
+ for(const name of ['Ana Silva','do currículo para Marcos Santos']){
+  const before=base(),expected=base();before.personalInfo.name=name;expected.personalInfo.name='Marcos Santos';
+  assert.deepEqual(executeVelGroups(before,[interpretVelSegment('Mude o nome do currículo para Marcos Santos',before).operations]).resume,expected);
+ }
+});
 check('revisão de texto preserva instruções e escopo de geração',()=>{
  for(const article of ['', 'o ', 'meu ', 'o meu ']) for(const instruction of ['corrija erros','corrija erros de português','corrija a pontuação']) {
   const message=`Revise ${article}resumo profissional e ${instruction}.`;
@@ -179,6 +193,10 @@ const result=await interpret({message:'Coloque a idade como 23 anos e melhore me
 assert.deepEqual(result.segments.map(s=>s.kind),['edit','generate']);checks++;
 const request={message:'Ajuste minha identificação para João da Silva',domain:'vel.resume',catalogVersion:VEL_CATALOG_VERSION,context:base()};
 const bank={version:VEL_CATALOG_VERSION,model:'test-only',dimension:2,entries:[{id:'name',vectors:[[1,0]],negatives:[[0,1]],threshold:.8,margin:.1}]};
+assert.equal((await interpret({...request,message:'Mude o nome do arquivo para Marcos Santos'},{bank,embed:async()=>[[1,0]]})).segments[0].operations.length,0,'Ranking cannot turn a document reference into a personal name');checks++;
+const ambiguousName=await interpret({...request,message:'Mude o nome do arquivo para Marcos Santos'});
+assert.equal(ambiguousName.dialogue?.pending,undefined,'An unresolved reference is not a missing personal-name value');
+assert.equal((await interpret({...request,message:'Sim',dialogue:ambiguousName.dialogue})).segments.some(s=>s.kind==='edit'),false);checks++;
 assert.equal((await interpret(request,{bank,embed:async()=>[[1,0]]})).segments[0].operations.length,1);
 assert.equal((await interpret(request,{bank,embed:async()=>{throw new Error('Simulated interrupted download / unavailable memory');}})).segments[0].operations.length,0);
 const wrongFieldBank={version:VEL_CATALOG_VERSION,model:'test-only',dimension:2,entries:[{id:'skills',vectors:[[1,0]],negatives:[[0,1]],threshold:.8,margin:.1}]};

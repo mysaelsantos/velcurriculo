@@ -21,6 +21,7 @@ export const velEditableFields: Descriptor[] = [...velCatalog, ...Object.entries
 })];
 const action = '(?:coloque|colocar|altere|alterar|mude|muda|mudar|troque|troca|trocar|atualize|atualiza|atualizar|defina|definir|preencha|preencher|ajuste|ajustar|registre|registrar|adicione|adicionar|inclua|incluir|corrija|corrigir|bote|bota)';
 const remove = '(?:remova|remove|remover|retire|retirar|tire|tira|tirar|exclua|exclui|excluir|apague|apaga|apagar|limpe|limpa|limpar)';
+const resumeFieldQualifier = '(?:(?:do|no) (?:meu )?curriculo|(?:dos|nos) (?:meus )?dados pessoais)';
 const qrAction = '(?:ative|ativa|ativar|ligue|liga|ligar|mostre|mostra|mostrar|exiba|exibe|exibir|habilite|habilita|habilitar|desative|desativa|desativar|desligue|desliga|desligar|oculte|oculta|ocultar|esconda|esconde|esconder|desabilite|desabilita|desabilitar|remova|remove|remover|apague|apaga|apagar|tire|tira|tirar)';
 export const velColors: Record<string,string> = { azul:'#0078e8','azul escuro':'#002e9e',verde:'#065f46','verde claro':'#22c55e',roxo:'#7c3aed',rosa:'#db2777',cinza:'#374151',vermelho:'#dc2626',laranja:'#f97316',preto:'#0f1729' };
 const trimRequest = (s: string) => s.trim().replace(/^(?:por favor[, ]*|(?:eu )?(?:quero|queria|preciso|gostaria de) |(?:(?:voce|você) )?pode )/i, '').replace(/(?:[, ]+por favor)?[.!?…]*$/u, '').trim();
@@ -106,6 +107,14 @@ function textValue(d: Descriptor, raw: string, value: string): Segment<VelEdit> 
   }
   return edit(raw, d.id, [{ op: 'set', field: d.id as 'name', value }]);
 }
+function scalarAssignment(raw:string,qualifiedOnly=false):Segment<VelEdit>|undefined {
+  const source=trimRequest(raw),qualifier=qualifiedOnly?` ${resumeFieldQualifier}`:`(?: ${resumeFieldQualifier})?`;
+  for(const d of velCatalog.filter(d=>['text','email','phone','age','enum','url'].includes(d.extractor))){
+    const aliases=d.aliases.map(a=>escape(normalize(a))).sort((a,b)=>b.length-a.length).join('|');
+    const value=capture(source,new RegExp(`^(?:${action} (?:(?:o|a|meu|minha|o meu|a minha) )?|(?:meu|minha|o|a) )?(?:${aliases})${qualifier}(?: (?:para|pra|como|em|e|eh|sera|agora e)|:| =)(?: )?(.+)$`));
+    if(value!==null)return textValue(d,raw,value);
+  }
+}
 const LANGUAGE_NAMES: Record<string, string> = { ingles: 'Inglês', espanhol: 'Espanhol', portugues: 'Português', frances: 'Francês', alemao: 'Alemão', italiano: 'Italiano', japones: 'Japonês', mandarim: 'Mandarim', libras: 'Libras', arabe: 'Árabe' };
 /** Compact values must be extracted before command aliases can change any text. */
 function compactAssignment(raw:string):Segment<VelEdit>|undefined {
@@ -115,8 +124,13 @@ function compactAssignment(raw:string):Segment<VelEdit>|undefined {
   for(const {d,alias}of entries){
     const command=`(?:${action}|coloka) (?:(?:o|a|meu|minha|o meu|a minha) )?`;
     const prefix=['age','maritalStatus','cnh'].includes(d.id)?`(?:${command}|(?:(?:meu|minha|o|a) )?)`:command;
-    const value=capture(source,new RegExp(`^${prefix}${escape(alias)} (.+)$`));
-    if(value!==null&&!/^(?:para|pra|como|em|e|eh|sera|agora e)\b/.test(normalize(value)))return textValue(d,raw,value);
+    const value=capture(source,new RegExp(`^${prefix}${escape(alias)}(?: ${resumeFieldQualifier})? (.+)$`));
+    if(value!==null){
+      // Once a complete alias matches, never retry its shorter prefix as a
+      // field. Assignment syntax and references belong to the scoped parser.
+      if(/^(?:para|pra|como|em|e|eh|sera|agora e|do|da|dos|das|no|na|nos|nas|de)\b/.test(normalize(value)))return;
+      return textValue(d,raw,value);
+    }
   }
 }
 function languageSpec(value: string) {
@@ -151,7 +165,11 @@ function descriptorValue(d:Descriptor,raw:string,value:string,field:string,resum
     }
     return descriptorValue(velCatalog.find(x=>x.id===parent)!,raw,value,field,resume);
   }
-  if(['text','email','phone','age','enum','url'].includes(d.extractor))return textValue(d,raw,value);
+  if(['text','email','phone','age','enum','url'].includes(d.extractor)){
+    const header=normalize(field).replace(new RegExp(` ${resumeFieldQualifier}$`),'').trim();
+    if(!d.aliases.some(alias=>normalize(alias)===header)&&/\b(?:do|da|dos|das|no|na|nos|nas|de)\b/.test(header))return clarify(raw,d.id,'Essa referência não identifica um campo dos seus dados pessoais. Informe o campo e o valor desejados.','ambiguous_target');
+    return textValue(d,raw,value);
+  }
   const n=normalize(value);
   if(d.id==='style') {
     const color=n.replace(/^(?:a )?cor /,'');
@@ -219,10 +237,10 @@ function interpretLegacySegment(raw: string, resume: ResumeData): Segment<VelEdi
   if (v) return textValue(velCatalog.find(d => d.id === 'cnh')!, raw, v);
   v = capture(source, /^(?:me chamo|meu nome e) (.+)$/);
   if (v) return textValue(velCatalog.find(d => d.id === 'name')!, raw, v);
+  const scalar=scalarAssignment(source);
+  if(scalar)return scalar;
   for (const d of velCatalog.filter(d => ['text', 'email', 'phone', 'age', 'enum', 'url'].includes(d.extractor))) {
     const aliases = d.aliases.map(a => escape(normalize(a))).sort((a,b) => b.length-a.length).join('|');
-    const value = capture(source, new RegExp(`^(?:${action} (?:(?:o|a|meu|minha|o meu|a minha) )?|(?:meu|minha|o|a) )?(?:${aliases})(?: (?:para|pra|como|em|e|eh|sera|agora e)|:| =)(?: )?(.+)$`));
-    if (value !== null) return textValue(d, raw, value);
     if (new RegExp(`^${remove} (?:(?:o|a|meu|minha|o meu|a minha) )?(?:${aliases})(?: do curriculo)?$`).test(t)) {
       return d.id === 'name' ? clarify(raw, d.id, 'O nome não pode ficar vazio.') : edit(raw, d.id, [{ op: 'set', field: d.id as 'name', value: '' }]);
     }
@@ -364,6 +382,8 @@ export function interpretVelSegment(raw:string,resume:ResumeData,options:Natural
       return affirmed?textValue(descriptor,raw,denied[2].slice(affirmed[0].length)):clarify(raw,descriptor.id,`Qual valor devo usar para ${descriptor.aliases[0]}?`,'condition');
     }
   }
+  const qualified=analysis.negated?undefined:scalarAssignment(analysis.literalText,true);
+  if(qualified){qualified.text=raw;return qualified;}
   const natural=interpretNatural(analysis.literalText,resume,options);
   if(natural){if(natural.pending?.targetIds)natural.pending.fingerprint=fingerprint(resume,natural.pending);return natural.kind==='edit'?{...natural,...edit(raw,natural.target!,natural.operations)}:natural;}
   if(analysis.negated)return segment(raw,'ignore',analysis.field,[],'Nenhuma alteração foi feita.');
@@ -502,7 +522,7 @@ export async function interpret(request: InterpretRequest<ResumeData>, options: 
     const reason = validateEditGroup(request.context,current.operations);
     if (reason) Object.assign(current,clarify(current.text,current.target,reason,'invalid_value'));
   }
-  for(const s of segments){const descriptor=velCatalog.find(d=>d.id===s.target&&['text','email','phone','age','enum','url'].includes(d.extractor));if(descriptor&&!s.pending&&!s.choices?.length&&['clarify','open'].includes(s.kind)){s.pending={message:s.text,target:descriptor.id,slot:'value',operations:[]};s.pending.fingerprint=fingerprint(request.context,s.pending);}}
+  for(const s of segments){const descriptor=velCatalog.find(d=>d.id===s.target&&['text','email','phone','age','enum','url'].includes(d.extractor));if(descriptor&&!s.pending&&!s.choices?.length&&s.issue!=='ambiguous_target'&&['clarify','open'].includes(s.kind)){s.pending={message:s.text,target:descriptor.id,slot:'value',operations:[]};s.pending.fingerprint=fingerprint(request.context,s.pending);}}
   const newPendings=segments.flatMap(s=>s.pending?[s.pending]:[]);
   if(newPendings.length){
     const previous=dialogue.pending;
