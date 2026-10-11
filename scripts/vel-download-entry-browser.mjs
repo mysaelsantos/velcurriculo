@@ -42,6 +42,13 @@ async function createPage(viewport, initialDraft = draft, pix = null, reducedMot
 const read = page => page.evaluate(() => JSON.parse(localStorage.getItem('vel:draft:v1')));
 const header = page => page.getByRole('group', { name: 'Ações do currículo', exact: true });
 async function waitStep(page, step) { await page.waitForFunction(step => JSON.parse(localStorage.getItem('vel:draft:v1'))?.flow.step === step, step); }
+async function waitToggleAlignment(page) {
+  await page.waitForFunction(() => {
+    const button = document.querySelector('.vel-view-switch button[aria-pressed="true"]')?.getBoundingClientRect();
+    const selection = document.querySelector('.vel-view-selection')?.getBoundingClientRect();
+    return button && selection && ['x', 'y', 'width', 'height'].every(key => Math.abs(button[key] - selection[key]) < 1);
+  });
+}
 async function assertUntouched(page, expected) {
   const after = await read(page);
   assert.deepEqual(after.resume, expected.resume);
@@ -79,7 +86,15 @@ try {
     assert.equal(await page.locator('.vel-view-toggle').count(), 1, 'Download follows preview/toggle availability');
     const toggleBox = await page.locator('.vel-view-toggle > div').boundingBox();
     assert.equal(toggleBox.width, 232);
+    assert.equal(toggleBox.height, pill.height, 'View toggle matches the header buttons vertically');
     if (viewport.width < 700) assert(toggleBox.y >= pill.y + pill.height + 15, 'Mobile toggle clears the header actions');
+    const viewSwitch = page.getByRole('group', { name: 'Visualização do currículo' });
+    await viewSwitch.getByRole('button', { name: /^Conversa/ }).click();
+    await waitToggleAlignment(page);
+    await page.screenshot({ path: `${output}/toggle-chat-${viewport.width}.png` });
+    await viewSwitch.getByRole('button', { name: 'Currículo', exact: true }).click();
+    await waitToggleAlignment(page);
+    await page.screenshot({ path: `${output}/toggle-cv-${viewport.width}.png` });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     let before = await read(page);
     assert(before.flow.done.length < 17);

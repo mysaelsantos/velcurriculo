@@ -7,6 +7,7 @@ import { PAYMENT_CONFIRMATION_COLOR } from '../../shared/paymentPresentation';
 import { StepBody, StepList, useStepMeta, type StepMeta } from './VelSteps';
 import VelIntro, { VelLogo } from './VelIntro';
 import VelResumePreview from './VelResumePreview';
+import VelViewToggle from './VelViewToggle';
 import { ConfirmProvider, useConfirm } from './VelSortable';
 import GradualBlur from './GradualBlur';
 import VoiceInput, { VoiceConversationActive } from './VoiceInput';
@@ -728,14 +729,10 @@ function VelScreen({ active }: { active: boolean }) {
         </div>
         {p2 && (
           <div className="vel-view-toggle" style={{ display: 'flex', justifyContent: 'center', marginTop: desktop ? -48 : toggleGap, padding: '0 0 10px', animation: 'vin .4s ease both' }}>
-            <div style={{ pointerEvents: 'auto', position: 'relative', display: 'grid', gridTemplateColumns: '1fr 1fr', width: 232, background: '#fff', borderRadius: 999, padding: 3 }}>
-              <div style={{ position: 'absolute', top: 3, bottom: 3, left: 3, width: 'calc(50% - 3px)', background: BLUE, borderRadius: 999, transform: flow.view === 'cv' ? 'translateX(0)' : 'translateX(100%)', transition: `transform .4s ${ease}` }} />
-              <button onClick={() => v.setFlow(f => ({ ...f, view: 'cv' }))} style={{ position: 'relative', zIndex: 1, height: 36, border: 'none', background: 'transparent', borderRadius: 999, fontSize: 13, fontWeight: 500, color: flow.view === 'cv' ? '#fff' : '#5f6b7f', cursor: 'pointer', transition: 'color .3s' }}>Currículo</button>
-              <button onClick={() => { v.setFlow(f => ({ ...f, view: 'chat' })); v.setUnread(0); v.setToast(null); }} style={{ position: 'relative', zIndex: 1, height: 36, boxSizing: 'border-box', padding: '4px 4px 4px 0', border: 'none', background: 'transparent', borderRadius: 999, fontSize: 13, fontWeight: 500, color: flow.view === 'chat' ? '#fff' : '#5f6b7f', cursor: 'pointer', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', alignItems: 'center', gap: 0, transition: 'color .3s' }}>
-                <span style={{ textAlign: 'center' }}>Conversa</span>
-                <span className="vel-message-count" style={{ minWidth: 28, height: 28, padding: '0 5px', boxSizing: 'border-box', borderRadius: 999, background: flow.view === 'chat' ? 'rgba(255,255,255,.22)' : v.unread ? BLUE : 'rgba(15,23,41,.08)', color: flow.view === 'chat' || v.unread ? '#fff' : '#5f6b7f', fontSize: 10.5, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{v.unread || flow.msgs.length}</span>
-              </button>
-            </div>
+            <VelViewToggle view={flow.view} count={v.unread || flow.msgs.length} unread={!!v.unread} onSelect={view => {
+              v.setFlow(f => ({ ...f, view }));
+              if (view === 'chat') { v.setUnread(0); v.setToast(null); }
+            }} />
           </div>
         )}
       </div>
