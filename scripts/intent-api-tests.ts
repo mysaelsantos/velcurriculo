@@ -21,6 +21,13 @@ try {
  assert.equal((await fetch(`http://127.0.0.1:${port}/v1/interpret`)).status,404);
  const v2={...request,catalogVersion:'vel-resume-2'};
  const postV2=(body:unknown)=>fetch(`http://127.0.0.1:${port}/v2/interpret`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify(body)});
+ for(const [message,operations]of [
+  ['Troca o template para a Moderna.',[{op:'style',template:'modern'}]],
+  ['Adicione idade, 23 anos.',[{op:'set',field:'age',value:'23'}]],
+ ]){
+  const current=await postV2({...v2,message});assert.equal(current.status,200);assert.deepEqual((await current.json()).segments[0].operations,operations);
+  const legacy=await post({...request,message});assert.equal(legacy.status,200);assert.deepEqual((await legacy.json()).segments[0].operations,operations);
+ }
  const spellingMessage='Troque o nome para Gleice Kelly com Gleice com Y e S.';
  const spelling=await(await postV2({...v2,message:spellingMessage})).json();
  assert.equal(spelling.segments[0].kind,'clarify');assert.deepEqual(spelling.segments[0].operations,[]);assert.equal(spelling.dialogue.pending.slot,'value');

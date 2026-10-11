@@ -1,7 +1,7 @@
 /** A command value, never a birth year or a duration. Empty means explicit removal. */
 export function parseVelAge(raw: unknown): string | null {
   if (typeof raw !== 'string' && typeof raw !== 'number') return null;
-  const value = String(raw).trim().toLocaleLowerCase('pt-BR').replace(/\s+anos?$/, '').trim();
+  const value = String(raw).trim().toLocaleLowerCase('pt-BR').replace(/\s+anos?(?:\s+de\s+idade)?$/, '').trim();
   if (!value) return '';
   let n: number;
   if (/^\d{1,2}$/.test(value)) n = Number(value);

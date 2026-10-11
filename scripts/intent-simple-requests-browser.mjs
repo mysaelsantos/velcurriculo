@@ -76,6 +76,19 @@ try{for(const width of [390,1440]){
  d=await send('Mude meu nome para Ana Silva.');assert.equal(d.resume.personalInfo.name,'Ana Silva');
  d=await send('Não, não é Ana.');assert.equal(d.resume.personalInfo.name,'Ana Silva');
  d=await send('Beatriz');assert.equal(d.resume.personalInfo.name,'Beatriz');
+ // Spoken grammar and ASR punctuation carry values; they must not open cards.
+ d=await send('Use o layout minimalista.');assert.equal(d.resume.style.template,'template-minimalist');
+ const beforeReported=structuredClone(d.resume);
+ d=await send('Troca o template para a Moderna.');assert.deepEqual(d.resume,{...beforeReported,style:{...beforeReported.style,template:'template-modern'}});
+ assert.equal(d.flow.msgs.at(-1).action?.label,'Desfazer');assert.equal(await page.locator('.vel-composer-glass').getAttribute('data-collapsed'),'true');
+ d=await send('Adicione idade, 23 anos.');assert.deepEqual(d.resume,{...beforeReported,style:{...beforeReported.style,template:'template-modern'},personalInfo:{...beforeReported.personalInfo,age:'23'}});
+ assert.equal(d.flow.msgs.at(-1).action?.label,'Desfazer');assert.equal(await page.locator('.vel-composer-glass').getAttribute('data-collapsed'),'true');
+ await page.getByRole('button',{name:'Desfazer',exact:true}).last().click();await page.waitForFunction(age=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.age===age,beforeReported.personalInfo.age);
+ d=await send('Tenho vinte e três anos de idade.');assert.equal(d.resume.personalInfo.age,'23');
+ d=await send('Mude a cor, azul e o modelo, clássica.');assert.equal(d.resume.style.color,'#0078e8');assert.equal(d.resume.style.template,'template-classic');
+ d=await send('Adicione endereço, Rua do meu irmão, 10.');assert.equal(d.resume.personalInfo.address,'Rua do meu irmão, 10');
+ const beforeBadValues=structuredClone(d.resume);
+ for(const message of ['Adicione idade, 23,5 anos.','Não troque o template para a moderna.','Adicione idade, 23 anos se você achar melhor.']){d=await send(message);assert.deepEqual(d.resume,beforeBadValues);}
  assert.equal(aiCalls,0,'Clear commands and greetings must work with AI unavailable');assert.deepEqual(errors,[]);
  mkdirSync('artifacts/intent-engine/browser',{recursive:true});
  writeFileSync(`artifacts/intent-engine/browser/simple-${width}.json`,JSON.stringify({origin,width,aiCalls,errors,messages:d.flow.msgs.length,passed:true},null,2));

@@ -32,7 +32,8 @@ const remove = '(?:remova|remove|remover|retire|retirar|tire|tira|tirar|exclua|e
 const resumeFieldQualifier = '(?:(?:do|no) (?:meu )?curriculo|(?:neste|nesse) curriculo|que (?:aparece|esta) no (?:meu )?curriculo|(?:dos|nos) (?:meus )?dados pessoais)';
 const qrAction = '(?:ative|ativa|ativar|ligue|liga|ligar|mostre|mostra|mostrar|exiba|exibe|exibir|habilite|habilita|habilitar|desative|desativa|desativar|desligue|desliga|desligar|oculte|oculta|ocultar|esconda|esconde|esconder|desabilite|desabilita|desabilitar|remova|remove|remover|apague|apaga|apagar|tire|tira|tirar)';
 export const velColors: Record<string,string> = { azul:'#0078e8','azul escuro':'#002e9e',verde:'#065f46','verde claro':'#22c55e',roxo:'#7c3aed',rosa:'#db2777',cinza:'#374151',vermelho:'#dc2626',laranja:'#f97316',preto:'#0f1729' };
-const velTemplates:Record<string,'classic'|'modern'|'minimalist'>={classico:'classic',moderno:'modern',minimalista:'minimalist'};
+// Grammatical gender describes the same closed template, not a new value.
+const velTemplates:Record<string,'classic'|'modern'|'minimalist'>={classico:'classic',classica:'classic',moderno:'modern',moderna:'modern',minimalista:'minimalist'};
 const trimRequest = trimIntentRequest;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function generationTarget(text: string): 'summary' | 'experiences' | undefined {
@@ -119,7 +120,7 @@ function textValue(d: Descriptor, raw: string, value: string): Segment<VelEdit> 
   value = literalValue(value);
   // Grammar around closed numeric values is not part of the value. Never use
   // these transformations for names, addresses, free text or URLs.
-  if(d.id==='age')value=value.replace(/^de\s+/iu,'');
+  if(d.id==='age')value=value.replace(/^(?:de|com)\s+/iu,'');
   if(d.validator==='phone')value=value.replace(/^(?:o\s+(?:n[uú]mero\s+)?|n[uú]mero\s+)(?=[\d(+])/iu,'');
   if (d.id === 'age') {
     const age = parseVelAge(value);
@@ -156,6 +157,8 @@ function styleRequest(raw:string):Segment<VelEdit>|undefined {
   if(pendingField(source))return;
   if(/ (?:as|nas|das|minhas|as minhas) (?:habilidades|competencias|aptidoes)$/.test(normalize(source)))return;
   const t=normalize(source),fields='(?:cor principal|cor|tonalidade|modelo|template|layout|visual|estilo)';
+  const punctuated=t.match(new RegExp(`^(?:${action} )?(?:(?:o meu|a minha|o|a|meu|minha) )?(${fields})(?: do (?:meu )?curriculo)?(?:\\s*[:,=]\\s*|\\s+[-–—]\\s+)(.+)$`));
+  if(punctuated)return styleValue(raw,punctuated[1],punctuated[2]);
   const replacement=t.match(new RegExp(`^${action} (?:(?:o|a|meu|minha|o meu|a minha) )?(${fields})(?: do (?:meu )?curriculo)? de (.+?) (?:para|pra|por) (.+)$`));
   if(replacement){
     const previous=styleValue(raw,replacement[1],replacement[2]),next=styleValue(raw,replacement[1],replacement[3]);
@@ -181,14 +184,20 @@ function coordinatedContacts(raw:string):Segment<VelEdit>|undefined{
   const invalid=values.find(s=>s.kind!=='edit');if(invalid)return invalid;
   return edit(raw,'phone',values.flatMap(s=>s.operations));
 }
-function scalarAssignment(raw:string,qualifiedOnly=false,replacementOnly=false):Segment<VelEdit>|undefined {
-  const source=trimRequest(raw),qualifier=qualifiedOnly?` ${resumeFieldQualifier}`:`(?: ${resumeFieldQualifier})?`;
-  const delimiter=replacementOnly?' por ':'(?: (?:para|pra|por|como|em|e|eh|sera|agora e) |\\s*[:=]\\s*)';
+function scalarAssignment(raw:string,boundary:'general'|'qualified'|'replacement'|'punctuation'='general'):Segment<VelEdit>|undefined {
+  const source=trimRequest(raw),qualifier=boundary==='qualified'?` ${resumeFieldQualifier}`:`(?: ${resumeFieldQualifier})?`;
+  const punctuation='(?:\\s*[:,=]\\s*|\\s+[-–—]\\s+)';
+  const delimiter=boundary==='punctuation'?punctuation:boundary==='replacement'?' por ':`(?: (?:para|pra|por|como|em|e|eh|sera|agora e) |${punctuation})`;
   for(const d of velCatalog.filter(d=>['text','email','phone','age','enum','url'].includes(d.extractor))){
     const aliases=d.aliases.map(a=>escape(normalize(a))).sort((a,b)=>b.length-a.length).join('|');
     const value=capture(source,new RegExp(`^(?:${action} (?:(?:o|a|meu|minha|o meu|a minha) )?|(?:meu|minha|o|a) )?(?:${aliases})${qualifier}${delimiter}(.+)$`));
     if(value!==null)return textValue(d,raw,value);
   }
+}
+/** A closed numeric value can precede its explicitly named field. */
+function postposedAge(raw:string):Segment<VelEdit>|undefined {
+  const value=capture(trimRequest(raw),new RegExp(`^${action} (.+) (?:na|no) (?:campo )?(?:idade|anos de idade)(?: ${resumeFieldQualifier})?$`));
+  return value===null?undefined:textValue(velCatalog.find(d=>d.id==='age')!,raw,value);
 }
 const LANGUAGE_NAMES: Record<string, string> = { ingles: 'Inglês', espanhol: 'Espanhol', portugues: 'Português', frances: 'Francês', alemao: 'Alemão', italiano: 'Italiano', japones: 'Japonês', mandarim: 'Mandarim', libras: 'Libras', arabe: 'Árabe' };
 /** Compact values must be extracted before command aliases can change any text. */
@@ -207,6 +216,7 @@ function compactAssignment(raw:string):Segment<VelEdit>|undefined {
     if(value!==null){
       // Once a complete alias matches, never retry its shorter prefix as a
       // field. Assignment syntax and references belong to the scoped parser.
+      if(d.id==='age'&&/^(?:de|com)\b/.test(normalize(value)))return textValue(d,raw,value);
       if(/^(?:para|pra|por|como|em|e|eh|sera|agora e|do|da|dos|das|no|na|nos|nas|de)\b/.test(normalize(value)))return;
       return textValue(d,raw,value);
     }
@@ -301,7 +311,7 @@ function interpretLegacySegment(raw: string, resume: ResumeData): Segment<VelEdi
   }
   if (/^(?:eu )?nao (?:tenho|possuo) (?:cnh|habilitacao|carteira de motorista)$/.test(t)) return edit(raw, 'cnh', [{ op: 'set', field: 'cnh', value: 'Não possuo' }]);
   let v = capture(source, /^(?:eu )?tenho (.+)$/);
-  if (v && / anos?$/.test(normalize(v))) return textValue(velCatalog.find(d => d.id === 'age')!, raw, v);
+  if (v && / anos?(?: de idade)?$/.test(normalize(v))) return textValue(velCatalog.find(d => d.id === 'age')!, raw, v);
   v = capture(source, /^(?:eu )?tenho (?:cnh|habilitacao)(?: categoria)? (.+)$/);
   if (v) return textValue(velCatalog.find(d => d.id === 'cnh')!, raw, v);
   v = capture(source, /^(?:me chamo|meu nome e) (.+)$/);
@@ -442,7 +452,7 @@ export function interpretVelSegment(raw:string,resume:ResumeData,options:Natural
   const analysis=analyzeMessage(raw,velEditableFields);
   if(/^(?:eu )?(?:sou|estou)\b/iu.test(trimRequest(raw))&&/\?\s*$/.test(raw))return segment(raw,'conversation');
   if(analysis.condition||analysis.reason)return clarify(raw,analysis.field,analysis.reason,'condition');
-  const header=unquoted(analysis.text).split(/\s+(?:para|pra|por|como|em|é|eh)\s+|[:=]/iu)[0];
+  const header=unquoted(analysis.text).split(/\s+(?:para|pra|por|como|em|é|eh)\s+|[:,=]|\s+[-–—]\s+/iu)[0];
   if(/\b(?:do|da) (?:meu|minha) (?:irmao|irma|pai|mae|amigo|amiga|filho|filha|colega|marido|esposa|chefe)\b|^(?:meu|minha) (?:irmao|irma|pai|mae|amigo|amiga|filho|filha|colega|marido|esposa|chefe)\b/.test(normalize(header)))return segment(raw,'conversation');
   if(analysis.correction&&/(?:,\s*(?:mas\s+)?é\s+|\s+mas\s+[eé]\s+)/iu.test(unquoted(readAssignment(analysis.text)?.value||'')))return clarify(raw,analysis.field,'Há mais de um valor afirmado. Qual devo usar?','condition');
   const denied=analysis.text.match(/^(.*?)\s+n[aã]o\s+[eé]\s+(.+)$/iu);
@@ -463,7 +473,7 @@ export function interpretVelSegment(raw:string,resume:ResumeData,options:Natural
     if(normalize(literalValue(renaming[1]))!==normalize(resume.personalInfo.name))return clarify(raw,'name','O nome de origem não corresponde ao nome atual. Informe se deseja alterar o nome dos seus dados pessoais.','ambiguous_target');
     return textValue(velCatalog.find(d=>d.id==='name')!,raw,renaming[2]);
   }
-  const qualified=analysis.negated?undefined:scalarAssignment(analysis.literalText,true)||scalarAssignment(analysis.literalText,false,true);
+  const qualified=analysis.negated?undefined:scalarAssignment(analysis.literalText,'qualified')||scalarAssignment(analysis.literalText,'replacement')||scalarAssignment(analysis.literalText,'punctuation')||postposedAge(analysis.literalText);
   if(qualified){qualified.text=raw;return qualified;}
   const visual=analysis.negated?undefined:styleRequest(analysis.text);
   if(visual){visual.text=raw;return visual;}
@@ -529,7 +539,7 @@ function continuePending(message:string,resume:ResumeData,dialogue:DialogueConte
 export function splitVelMessage(message: string) {
   message=stripCommandGreeting(message);
   const assertions='(?:eu )?(?:sou|estou) (?:solteir[oa]|casad[oa]|divorciad[oa]|vi[uú]v[oa]|com .+? anos?(?: de idade)?)';
-  const boundaries=new RegExp(`(?:;\\s*|\\n+|\\s+(?:e(?: depois)?|mas)\\s+|,\\s*(?:(?:e|mas)\\s+)?)(?=(?:${requestPrefixPattern}{0,4}(?:nao |não )?(?:${qrAction} (?:(?:o|meu|o meu) )?(?:qr|codigo qr)|${action}|${remove}|${spokenActionPattern}|coloka|substitua|copie|mantenha|escreva|gere|melhore|reescreva|revise|quanto|qual|como|meu (?:nome|cargo|telefone|whatsapp|zap|email|endereço|estado civil)|minha idade|${assertions}|(?:o |a )?(?:cor|modelo|template|layout)(?= (?:para|pra|como|em)\\b)|(?:o |a )?(?:estado civil|idade|cnh)(?=\\s+\\S)|(?:o |a )?(?:e-mail|email|telefone) (?:é|e|como|para)|tenho|moro))(?![\\p{L}\\p{N}_]))`,'giu');
+  const boundaries=new RegExp(`(?:;\\s*|\\n+|\\s+(?:e(?: depois)?|mas)\\s+|,\\s*(?:(?:e|mas)\\s+)?)(?=(?:${requestPrefixPattern}{0,4}(?:nao |não )?(?:${qrAction} (?:(?:o|meu|o meu) )?(?:qr|codigo qr)|${action}|${remove}|${spokenActionPattern}|coloka|substitua|copie|mantenha|escreva|gere|melhore|reescreva|revise|quanto|qual|como|meu (?:nome|cargo|telefone|whatsapp|zap|email|endereço|estado civil)|minha idade|${assertions}|(?:o |a )?(?:cor|modelo|template|layout)(?= (?:para|pra|como|em)\\b|\\s*[:,=]\\s*\\S|\\s+[-–—]\\s+\\S)|(?:o |a )?(?:estado civil|idade|cnh)(?=\\s+\\S|\\s*[:,=]\\s*\\S)|(?:o |a )?(?:e-mail|email|telefone) (?:é|e|como|para)|tenho|moro))(?![\\p{L}\\p{N}_]))`,'giu');
   const parts:string[]=[];let start=0,cursor=0,quote='';
   const matches=[...message.matchAll(boundaries)];
   for(const [index,match] of matches.entries()) {
