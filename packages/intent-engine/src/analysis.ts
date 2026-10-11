@@ -45,7 +45,7 @@ const spokenActions: Record<string,string> = {
 };
 export const spokenActionPattern = Object.keys(spokenActions).concat(['mantém','incluísse','excluísse','substituísse']).join('|');
 export const requestPrefixPattern = '(?:(?:por favor|por gentileza|gentileza|favor)[,:\\s]+|(?:eu )?(?:quero|queria|preciso|gostaria)(?: de)? que (?:(?:você|voce|vc) )?|(?:eu )?(?:quero|queria|preciso|gostaria de)\\s+|(?:(?:você|voce|vc) )?(?:pode|poderia|consegue|conseguiria)\\s+)';
-const commandAfterGreeting=new RegExp(`^(?:oi{1,3}|ol[aá]|opa|e a[ií]|bom dia|boa tarde|boa noite)(?:[, ]+vel)?[,!.?…]*\\s+(?=${requestPrefixPattern}{0,4}(?:n[aã]o\\s+)?(?:${assignWords.join('|')}|${spokenActionPattern}|remova|remover|retire|retirar|tire|tirar|apague|apagar|exclua|excluir|substitua|copie|mantenha|ative|desative|escreva|gere|melhore|reescreva|revise|meu|minha|me chamo|tenho|sou|estou)\\b)`,'iu');
+const commandAfterGreeting=new RegExp(`^(?:(?:oi{1,3}|ol[aá]|opa|e a[ií]|bom dia|boa tarde|boa noite)(?:[, ]+vel)?(?:[, ]+tudo (?:bem|bom|certo))?|(?:muito )?obrigad[oa]|valeu|sim|ok)(?:[, ]+vel)?[,!.?…]*\\s+(?=${requestPrefixPattern}{0,4}(?:n[aã]o\\s+)?(?:${assignWords.join('|')}|${spokenActionPattern}|remova|remover|retire|retirar|tire|tirar|apague|apagar|exclua|excluir|substitua|copie|mantenha|ative|desative|escreva|gere|melhore|reescreva|revise|meu|minha|me chamo|tenho|sou|estou)\\b)`,'iu');
 export const stripCommandGreeting=(message:string)=>message.trim().replace(commandAfterGreeting,'');
 /** Only command/field text may be approximated. Literal values are never passed here. */
 export function damerauLevenshtein(a: string, b: string): number {
@@ -151,5 +151,6 @@ export function analyzeMessage(message:string, descriptors:Descriptor[]=[]):Mess
 export function isFreeIntakeAnswer(message:string):boolean {
   if(resolveVelGreetingReply(message))return false;
   const n=normalize(message).replace(/[.!?…]+$/u,'');
-  return !/^(?:oi|ola|opa|bom dia|boa tarde|boa noite|obrigad[oa]|valeu|sim|ok|certo|beleza|entendi|tudo bem|nao sei)$/.test(n)&&!analyzeMessage(message).explicit&&!/^(?:trabalhei|atuei|nao|se|caso|esquece|desfaca|deixa|qual|como)\b/.test(n)&&!/[?=:]/.test(message)&&!message.includes('\n');
+  const analysis=analyzeMessage(message);
+  return !/^(?:oi|ola|opa|bom dia|boa tarde|boa noite|obrigad[oa]|valeu|sim|ok|certo|beleza|entendi|tudo bem|nao sei)$/.test(n)&&!analysis.explicit&&!analysis.condition&&!analysis.reason&&!analysis.negated&&!/^(?:trabalhei|atuei|nao|se|caso|esquece|desfaca|deixa|qual|como)\b/.test(n)&&!/[?=:]/.test(message)&&!message.includes('\n');
 }

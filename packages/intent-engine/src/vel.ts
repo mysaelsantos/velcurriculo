@@ -9,7 +9,7 @@ import { validateOperationValues, validateEditGroup } from './execution.js';
 import { readAssignment, semanticQuery, blockedSemanticMessage, pendingField } from './semantic.js';
 import { clearCollectionTargets } from './collections.js';
 import { analyzeMessage, isFreeIntakeAnswer, trimIntentRequest, stripCommandGreeting, requestPrefixPattern, spokenActionPattern } from './analysis.js';
-import { interpretNatural, referencedId, itemChoiceLabel, type NaturalOptions } from './natural.js';
+import { interpretNatural, referencedId, itemChoiceLabel, contactCopy, type NaturalOptions } from './natural.js';
 import { normalize, rank, type Descriptor, type Embed, type InterpretRequest, type InterpretResult, type Segment, type SemanticBank, type DialogueContext, type PendingIntent } from './index.js';
 
 export const VEL_CATALOG_VERSION = catalog.version;
@@ -153,6 +153,7 @@ function styleValue(raw:string,field:string,value:string):Segment<VelEdit> {
 /** Explicit visual fields retain their identity, even when another value fits. */
 function styleRequest(raw:string):Segment<VelEdit>|undefined {
   const source=trimRequest(raw),assignment=readAssignment(source);
+  if(pendingField(source))return;
   if(/ (?:as|nas|das|minhas|as minhas) (?:habilidades|competencias|aptidoes)$/.test(normalize(source)))return;
   const t=normalize(source),fields='(?:cor principal|cor|tonalidade|modelo|template|layout|visual|estilo)';
   const replacement=t.match(new RegExp(`^${action} (?:(?:o|a|meu|minha|o meu|a minha) )?(${fields})(?: do (?:meu )?curriculo)? de (.+?) (?:para|pra|por) (.+)$`));
@@ -163,10 +164,22 @@ function styleRequest(raw:string):Segment<VelEdit>|undefined {
     return next;
   }
   if(assignment&&/^(?:o |a |meu |minha |o meu |a minha )?(?:campo )?(?:cor|tonalidade|modelo|template|layout|visual|estilo)\b/.test(normalize(assignment.field)))return styleValue(raw,assignment.field,assignment.value);
-  const compact=t.match(new RegExp(`^(?:${action} (?:(?:o|a|meu|minha|o meu|a minha) )?)?(${fields})(?: do (?:meu )?curriculo)? (.+)$`));
+  if(new RegExp(`^(?:${action} )?(?:(?:o meu|a minha|o|a|meu|minha) )?${fields}(?: do (?:meu )?curriculo)?$`).test(t))return;
+  const compact=t.match(new RegExp(`^(?:${action} )?(?:(?:o meu|a minha|o|a|meu|minha) )?(${fields})(?: do (?:meu )?curriculo)? (.+)$`));
   if(compact)return styleValue(raw,compact[1],compact[2].replace(/^(?:para|pra|como|em|de|por) /,''));
   const resumeStyle=t.match(new RegExp(`^${action} (?:(?:o|meu|o meu) )?curriculo (?:(na cor|no modelo|com a cor|com o modelo) |(?:para|pra|em) )?(.+)$`));
   if(resumeStyle)return styleValue(raw,resumeStyle[1]?.includes('cor')?'cor':resumeStyle[1]?.includes('modelo')?'modelo':'visual',resumeStyle[2]);
+}
+function coordinatedContacts(raw:string):Segment<VelEdit>|undefined{
+  const paired=raw.match(new RegExp(`^${action} (.+?) (?:para|pra|como|em) (.+)$`,'iu'));
+  const assignment=readAssignment(raw)||(paired?{field:paired[1],value:paired[2]}:undefined);if(!assignment)return;
+  const fields=normalize(assignment.field).split(/\s+e\s+/).map(field=>field.replace(/^(?:o meu|a minha|o|a|meu|minha) /,''));
+  if(fields.length!==2)return;
+  const descriptors=fields.map(field=>velCatalog.find(d=>['phone','whatsappPhone'].includes(d.id)&&d.aliases.some(alias=>normalize(alias)===field)));
+  if(descriptors.some(d=>!d))return;
+  const values=descriptors.map(d=>textValue(d!,raw,assignment.value));
+  const invalid=values.find(s=>s.kind!=='edit');if(invalid)return invalid;
+  return edit(raw,'phone',values.flatMap(s=>s.operations));
 }
 function scalarAssignment(raw:string,qualifiedOnly=false,replacementOnly=false):Segment<VelEdit>|undefined {
   const source=trimRequest(raw),qualifier=qualifiedOnly?` ${resumeFieldQualifier}`:`(?: ${resumeFieldQualifier})?`;
@@ -444,6 +457,12 @@ export function interpretVelSegment(raw:string,resume:ResumeData,options:Natural
   }
   const generation=analysis.negated?undefined:generationTarget(analysis.literalText);
   if(generation)return segment(raw,'generate',generation);
+  const contacts=analysis.negated?undefined:coordinatedContacts(analysis.text);if(contacts)return contacts;
+  const renaming=analysis.negated?undefined:analysis.literalText.match(new RegExp(`^${action} (?:(?:o meu|o|meu) )?nome(?: completo)? de (.+?) (?:para|pra|por) (.+)$`,'iu'));
+  if(renaming){
+    if(normalize(literalValue(renaming[1]))!==normalize(resume.personalInfo.name))return clarify(raw,'name','O nome de origem não corresponde ao nome atual. Informe se deseja alterar o nome dos seus dados pessoais.','ambiguous_target');
+    return textValue(velCatalog.find(d=>d.id==='name')!,raw,renaming[2]);
+  }
   const qualified=analysis.negated?undefined:scalarAssignment(analysis.literalText,true)||scalarAssignment(analysis.literalText,false,true);
   if(qualified){qualified.text=raw;return qualified;}
   const visual=analysis.negated?undefined:styleRequest(analysis.text);
@@ -476,8 +495,8 @@ function continuePending(message:string,resume:ResumeData,dialogue:DialogueConte
   const accept=(s:Segment<VelEdit>)=>p.fingerprint&&p.fingerprint!==fingerprint(resume,p)?clarify(message,p.target,'Esse item mudou desde o pedido. Faça a alteração novamente escolhendo o item atual.','stale_context'):s;
   if(p.slot==='value'){
     const descriptor=velCatalog.find(d=>d.id===p.target&&['text','email','phone','age','enum','url'].includes(d.extractor));
-    const correction=message.match(/^n[aã]o(?:,\s*(?:[eé]\s+)?|\s+[eé]\s+)(.+)$/iu),value=correction?.[1]||message;
-    if(descriptor&&(correction||isFreeIntakeAnswer(message)||descriptor.validator==='url'&&/^https:\/\//.test(message))&&(descriptor.id!=='name'||nameFromAnswer(literalValue(value),true)||nameSpellingHint(value))&&(descriptor.id!=='jobTitle'||looksLikeRole(value)))return accept(textValue(descriptor,message,value));
+    const value=message;
+    if(descriptor&&(isFreeIntakeAnswer(message)||descriptor.validator==='url'&&/^https:\/\//.test(message))&&(descriptor.id!=='name'||nameFromAnswer(literalValue(value),true)||nameSpellingHint(value))&&(descriptor.id!=='jobTitle'||looksLikeRole(value)))return accept(textValue(descriptor,message,value));
     return;
   }
   if(p.slot==='collection'){
@@ -509,7 +528,8 @@ function continuePending(message:string,resume:ResumeData,dialogue:DialogueConte
 /** Split only at a new action; never on the conjunction inside a name/address/value. */
 export function splitVelMessage(message: string) {
   message=stripCommandGreeting(message);
-  const boundaries=new RegExp(`(?:;\\s*|\\n+|\\s+(?:e(?: depois)?|mas)\\s+|,\\s*(?:(?:e|mas)\\s+)?)(?=(?:${requestPrefixPattern}{0,4}(?:nao |não )?(?:${qrAction} (?:(?:o|meu|o meu) )?(?:qr|codigo qr)|${action}|${remove}|${spokenActionPattern}|coloka|substitua|copie|mantenha|escreva|gere|melhore|reescreva|revise|quanto|qual|como|meu (?:nome|cargo|telefone|email|endereço|estado civil)|minha idade|(?:o |a )?(?:estado civil|idade|cnh)(?=\\s+\\S)|(?:o |a )?(?:e-mail|email|telefone) (?:é|e|como|para)|tenho|moro))(?![\\p{L}\\p{N}_]))`,'giu');
+  const assertions='(?:eu )?(?:sou|estou) (?:solteir[oa]|casad[oa]|divorciad[oa]|vi[uú]v[oa]|com .+? anos?(?: de idade)?)';
+  const boundaries=new RegExp(`(?:;\\s*|\\n+|\\s+(?:e(?: depois)?|mas)\\s+|,\\s*(?:(?:e|mas)\\s+)?)(?=(?:${requestPrefixPattern}{0,4}(?:nao |não )?(?:${qrAction} (?:(?:o|meu|o meu) )?(?:qr|codigo qr)|${action}|${remove}|${spokenActionPattern}|coloka|substitua|copie|mantenha|escreva|gere|melhore|reescreva|revise|quanto|qual|como|meu (?:nome|cargo|telefone|whatsapp|zap|email|endereço|estado civil)|minha idade|${assertions}|(?:o |a )?(?:cor|modelo|template|layout)(?= (?:para|pra|como|em)\\b)|(?:o |a )?(?:estado civil|idade|cnh)(?=\\s+\\S)|(?:o |a )?(?:e-mail|email|telefone) (?:é|e|como|para)|tenho|moro))(?![\\p{L}\\p{N}_]))`,'giu');
   const parts:string[]=[];let start=0,cursor=0,quote='';
   const matches=[...message.matchAll(boundaries)];
   for(const [index,match] of matches.entries()) {
@@ -527,15 +547,39 @@ export function splitVelMessage(message: string) {
     // without a field, e.g. "Rua Muda e Altera" or "Melhora contínua".
     if(new RegExp(`^${requestPrefixPattern}{0,4}(?:nao |não )?(?:${spokenActionPattern})(?![\\p{L}\\p{N}_])`,'iu').test(following)&&!fieldFromText(following))continue;
     const preceding=message.slice(start,at).trim(),assignment=readAssignment(preceding),field=assignment?fieldFromText(assignment.field)?.id:compactAssignment(preceding)?.target||fieldFromText(preceding)?.id;
+    if(['name','jobTitle','address','summary','experiences.description'].includes(field||'')&&new RegExp(`^${requestPrefixPattern}{0,4}(?:nao |não )?(?:${action}|${remove})(?![\\p{L}\\p{N}_])`,'iu').test(following)&&!fieldFromText(following))continue;
     // Text revision details inherit the explicitly requested text field. Other
     // field commands remain separate and keep their own authorization.
     if(generationTarget(preceding)&&generationContinuation(message.slice(cursor,matches[index+1]?.index??message.length)))continue;
     // A bare scalar after "e" is an assignment only in a scalar command. In free
     // text it may be part of an address/name; require an explicit delimiter/action.
-    if(['name','jobTitle','address','summary','experiences.description'].includes(field||'')&&/^(?:o |a )?(?:idade|estado civil|cnh)\s+(?!(?:é|e|eh|como|para|pra|em)\b)/iu.test(message.slice(cursor)))continue;
+    if(['name','jobTitle','address','summary','experiences.description'].includes(field||'')&&/^(?:o |a )?(?:idade|estado civil|cnh|cor|modelo|template|layout)\s+(?!(?:é|e|eh|como|para|pra|em)\b)/iu.test(message.slice(cursor)))continue;
     parts.push(message.slice(start,at).trim());start=cursor;
   }
   parts.push(message.slice(start).trim());return parts.filter(Boolean);
+}
+/** Copies observe earlier contact commands, and share their atomic group. */
+function bindContactCopies(segments:Segment<VelEdit>[],resume:ResumeData):Segment<VelEdit>[] {
+  const attempts=new Map<string,{index:number;value?:string}>(),merged=new Set<number>();
+  for(let index=0;index<segments.length;index++){
+    const s=segments[index],copy=contactCopy(analyzeMessage(s.text).literalText);
+    if(copy){
+      const source=attempts.get(copy.source);
+      if(source){
+        const previous=segments[source.index];
+        if(!source.value||previous.kind!=='edit'||validateEditGroup(resume,previous.operations)){
+          Object.assign(s,clarify(s.text,copy.target,'Não copiei o número porque o pedido anterior não forneceu um telefone válido.','invalid_value'));
+        }else{
+          previous.operations.push({op:'set',field:copy.target,value:source.value});previous.text+=` e ${s.text}`;merged.add(index);
+          attempts.set(copy.target,{index:source.index,value:source.value});continue;
+        }
+      }
+    }
+    const assignments=s.kind==='edit'?s.operations.filter(e=>e.op==='set'&&['phone','whatsappPhone'].includes(e.field)):[];
+    for(const op of assignments)if(op.op==='set')attempts.set(op.field,{index,value:op.value});
+    if(!assignments.length&&(s.target==='phone'||s.target==='whatsappPhone'))attempts.set(s.target,{index});
+  }
+  return segments.filter((_,index)=>!merged.has(index));
 }
 export async function interpret(request: InterpretRequest<ResumeData>, options: { embed?: Embed; bank?: SemanticBank; signal?: AbortSignal } = {}): Promise<InterpretResult<VelEdit>> {
   if (request.domain !== 'vel.resume' || request.catalogVersion !== VEL_CATALOG_VERSION) throw new Error('Catálogo ou domínio incompatível.');
@@ -544,14 +588,35 @@ export async function interpret(request: InterpretRequest<ResumeData>, options: 
   const dialogue=touchIntentDialogue(request.dialogue as DialogueContext<VelEdit>||{session:'api',revision:0,touchedAt:now},now);
   // Social messages are not pending slot values, corrections or intake answers.
   if(resolveVelGreetingReply(request.message))return {version:VEL_CATALOG_VERSION,segments:[segment(request.message,'conversation')],dialogue:{...dialogue,touchedAt:now},groups:[]};
+  if(/^(?:eu )?(?:sou|estou|tenho)\b/iu.test(trimRequest(request.message))&&/\?\s*$/.test(request.message))return {version:VEL_CATALOG_VERSION,segments:[segment(request.message,'conversation')],dialogue,groups:[]};
+  let correction=request.message.match(/^n[aã]o(?:,\s*(?:[eé]\s+)?|\s+[eé]\s+)(.+)$/iu);
+  if(correction){
+    const value=trimRequest(correction[1]),analysis=analyzeMessage(value);
+    if(/^(?:eu )?(?:sou|estou|tenho)\b/iu.test(value)&&/\?\s*$/.test(correction[1]))return {version:VEL_CATALOG_VERSION,segments:[segment(request.message,'conversation')],dialogue,groups:[]};
+    const control=/^(?:esquece|esqueca|cancela|cancelar|deixa pra la|deixa como estava|deixe como estava|desfaca|desfazer)\b/.test(normalize(value));
+    if(analysis.explicit||analysis.negated||analysis.condition||analysis.reason||control){request={...request,message:value};correction=null;}
+    else if(/\?\s*$/.test(correction[1])||!isFreeIntakeAnswer(value)&&!/^https:\/\//.test(value)){
+      const target=dialogue.pending?.target||(dialogue.lastTargets?.length===1?dialogue.lastTargets[0]:undefined);
+      const s=clarify(request.message,target,'Qual é o valor correto? Informe somente o valor ou um comando completo.','invalid_value');
+      if(velCatalog.some(d=>d.id===target&&['text','email','phone','age','enum','url'].includes(d.extractor))&&(!dialogue.pending||dialogue.pending.slot==='value')){
+        const p=dialogue.pending||{message:request.message,target:target!,slot:'value' as const,operations:[]};
+        if(!dialogue.pending)p.fingerprint=fingerprint(request.context,p);
+        s.pending=p;dialogue.pending=p;
+      }
+      return {version:VEL_CATALOG_VERSION,segments:[s],dialogue,groups:[]};
+    }
+    else request={...request,message:value};
+  }
   const normalized=normalize(trimRequest(request.message));
-  if(/^(?:esquece|esqueca|cancela|cancelar|deixa pra la)(?:,? deixa como estava)?$/.test(normalized))return {version:VEL_CATALOG_VERSION,segments:[segment(request.message,'ignore',undefined,[],'Pedido pendente cancelado.')],dialogue:{...dialogue,pending:undefined,queued:undefined,touchedAt:now},control:'cancel'};
+  if(/^(?:esquece|esqueca|cancela|cancelar|deixa pra la)(?:,? deixa como estava)?$/.test(normalized)||dialogue.pending&&/^(?:deixa como estava|deixe como estava)$/.test(normalized))return {version:VEL_CATALOG_VERSION,segments:[segment(request.message,'ignore',undefined,[],'Pedido pendente cancelado.')],dialogue:{...dialogue,pending:undefined,queued:undefined,touchedAt:now},control:'cancel'};
   if(/^(?:deixa como estava|deixe como estava|desfaca|desfazer)$/.test(normalized)&&!dialogue.pending)return {version:VEL_CATALOG_VERSION,segments:[],dialogue:{...dialogue,touchedAt:now},control:'undo'};
   if(/^(?:desfaca|desfazer)\b/.test(normalized))return undoRequest(request.message,request.context,dialogue,now);
   const continuation=continuePending(request.message,request.context,dialogue,request);
-  const correction=request.message.match(/^n[aã]o(?:,\s*(?:[eé]\s+)?|\s+[eé]\s+)(.+)$/iu);
   let segments = continuation?[continuation]:splitVelMessage(request.message).flatMap(text => coordinatedLanguages(text,request.context)||[interpretVelSegment(text, request.context,{...request,dialogue})]);
-  if(!continuation&&correction&&dialogue.lastTargets?.length===1&&velCatalog.find(d=>d.id===dialogue.lastTargets![0]&&['text','email','phone','age','enum','url'].includes(d.extractor)))segments=[textValue(velCatalog.find(d=>d.id===dialogue.lastTargets![0])!,request.message,trimRequest(correction[1]))];
+  if(!continuation&&correction&&dialogue.lastTargets?.length===1&&velCatalog.find(d=>d.id===dialogue.lastTargets![0]&&['text','email','phone','age','enum','url'].includes(d.extractor))){
+    const d=velCatalog.find(d=>d.id===dialogue.lastTargets![0])!,value=trimRequest(correction[1]);
+    segments=[d.id==='name'&&!nameFromAnswer(literalValue(value),true)&&!nameSpellingHint(value)?clarify(request.message,'name','Informe o nome correto por extenso.','invalid_value'):textValue(d,request.message,value)];
+  }
   else if(!continuation&&correction&&dialogue.lastTargets?.length===1&&dialogue.lastTargets[0].includes('.')){
     const [parent,field]=dialogue.lastTargets[0].split('.');
     if(parent==='style'&&['color','template'].includes(field))segments=[styleValue(request.message,field==='color'?'cor':'modelo',trimRequest(correction[1]))];
@@ -562,6 +627,7 @@ export async function interpret(request: InterpretRequest<ResumeData>, options: 
   }
   else if(!continuation&&correction&&dialogue.lastTargets?.length){const s=clarify(request.message,undefined,'Qual dos campos do último pedido deseja corrigir?');s.choices=dialogue.lastTargets.map(id=>({id,label:velEditableFields.find(d=>d.id===id)?.aliases[0]||id,message:`Altere ${velEditableFields.find(d=>d.id===id)?.aliases[0]||id} para ${trimRequest(correction[1])}`}));segments=[s];}
   if(segments.every(s=>s.kind==='conversation')&&request.intake&&['name','jobTitle'].includes(request.intake)&&isFreeIntakeAnswer(request.message)&&(request.intake==='name'?nameFromAnswer(literalValue(request.message))||nameSpellingHint(request.message):looksLikeRole(request.message)&&normalize(request.message)!==normalize(request.context.personalInfo.name)))segments=[textValue(velCatalog.find(d=>d.id===request.intake)!,request.message,request.message)];
+  segments=bindContactCopies(segments,request.context);
   const assigned=new Map<string,Set<string>>();
   for(const s of segments)for(const op of s.operations)for(const [key,value]of assignments(op)){const values=assigned.get(key)||new Set<string>();values.add(value);assigned.set(key,values);}
   for(const s of segments)if(s.operations.some(op=>assignments(op).some(([key])=>(assigned.get(key)?.size||0)>1)))Object.assign(s,clarify(s.text,s.target,'Você informou valores diferentes para o mesmo campo. Qual devo usar?'));
@@ -609,7 +675,7 @@ export async function interpret(request: InterpretRequest<ResumeData>, options: 
   }
   dialogue.touchedAt=now;
   const preferred=analyzeMessage(request.message,velEditableFields).preferredName;if(preferred&&preferred.length<=70)dialogue.preferredName=preferred;
-  const targets=[...new Set(segments.filter(s=>s.kind==='edit').flatMap(s=>s.target?[s.subfield||s.target]:[]))];if(targets.length)dialogue.lastTargets=targets;
+  const targets=[...new Set(segments.filter(s=>s.kind==='edit').flatMap(s=>[...(s.target?[s.subfield||s.target]:[]),...s.operations.flatMap(e=>e.op==='set'&&['phone','whatsappPhone'].includes(e.field)?[e.field]:[])]))];if(targets.length)dialogue.lastTargets=targets;
   const focused=segments.filter(s=>s.target&&['courses','experiences','education','languages','skills'].includes(s.target)).at(-1)?.target;if(focused)dialogue.focus=focused as DialogueContext['focus'];
   return { version: VEL_CATALOG_VERSION, segments,dialogue,continued:!!continuation,groups:segments.flatMap((s,i)=>s.kind==='edit'?[{id:`g${i}`,atomic:true as const,segment:i,operations:s.operations}]:[]) };
 }

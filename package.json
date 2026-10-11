@@ -31,6 +31,7 @@
     "test:intent-simple": "tsx scripts/intent-simple-requests-tests.ts",
     "test:intent-simple:browser": "node scripts/intent-simple-requests-browser.mjs",
     "test:intent-nearby": "tsx scripts/intent-nearby-requests-tests.ts",
+    "test:intent-coordination": "tsx scripts/intent-coordination-tests.ts",
     "test:intent-audit": "tsx scripts/intent-audit-tests.ts",
     "test:intent-audit:browser": "node scripts/intent-audit-browser.mjs",
     "test:intent-qr": "tsx scripts/intent-qr-command-tests.ts",

@@ -5,7 +5,7 @@ import {collapseComposer} from './intent-browser-helpers.mjs';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE_PATH?pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href:'playwright');
 const origin=process.env.INTENT_TEST_ORIGIN||'http://127.0.0.1:3020';
 const browser=await chromium.launch({channel:'chrome',headless:true});
-const base={personalInfo:{name:'Ana Silva',jobTitle:'Caixa',email:'',phone:'11987654321',address:'',age:'30',maritalStatus:'Casado(a)',cnh:'',linkedin:'',profilePicture:''},summary:'',experiences:[],education:[],courses:[],languages:[{id:'l1',language:'Inglês',proficiency:'Básico'}],skills:['Excel'],style:{template:'template-modern',color:'#065f46',showQRCode:false}};
+const base={personalInfo:{name:'Ana Silva',jobTitle:'Caixa',email:'',phone:'11987654321',address:'',age:'30',maritalStatus:'Casado(a)',cnh:'',linkedin:'',profilePicture:''},summary:'',experiences:[],education:[],courses:[{id:'c1',name:'Excel',institution:'Escola A',completionDate:'2023'},{id:'c2',name:'Word',institution:'Escola B',completionDate:'2024'}],languages:[{id:'l1',language:'Inglês',proficiency:'Básico'}],skills:['Excel','Word','Organização e planejamento'],style:{template:'template-modern',color:'#065f46',showQRCode:false}};
 try{for(const width of [390,1440]){
  const page=await browser.newPage({viewport:{width,height:900}}),errors=[];let aiCalls=0;
  page.on('pageerror',e=>errors.push(e.message));
@@ -58,6 +58,24 @@ try{for(const width of [390,1440]){
  for(const message of ['Mude o modelo para azul.','Mude a cor para clássico.']){
   d=await send(message);assert.deepEqual(d.resume,beforeSocial);assert(/modelos disponíveis|cor disponível/.test(d.flow.msgs.at(-1).text));
  }
+ d=await send('Mude meu nome para Marcos Santos.');assert.equal(d.resume.personalInfo.name,'Marcos Santos');
+ d=await send('Não, mude minha idade para 27.');assert.equal(d.resume.personalInfo.age,'27');assert.equal(d.resume.personalInfo.name,'Marcos Santos');
+ const beforeNegation=structuredClone(d.resume);d=await send('Não, não altere meu nome.');assert.deepEqual(d.resume,beforeNegation);
+ d=await send('Mude meu telefone para 31987654321 e copie o telefone para o WhatsApp.');assert.equal(d.resume.personalInfo.phone,'31987654321');assert.equal(d.resume.personalInfo.whatsappPhone,'31987654321');
+ await page.getByRole('button',{name:'Desfazer',exact:true}).last().click();
+ await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.phone==='11987654321');d=await read();assert.equal(d.resume.personalInfo.whatsappPhone,'21987654321');
+ d=await send('Meu endereço é Avenida Mude e Troque, 10.');assert.equal(d.resume.personalInfo.address,'Avenida Mude e Troque, 10');
+ d=await send('Meu nome é Ana Silva e estou com 26 anos.');assert.equal(d.resume.personalInfo.name,'Ana Silva');assert.equal(d.resume.personalInfo.age,'26');
+ d=await send('Remova as habilidades "Organização e planejamento" e Excel.');assert.deepEqual(d.resume.skills,['Word']);
+ d=await send('Remova os cursos Excel e Word.');assert.deepEqual(d.resume.courses,[]);
+ await page.getByRole('button',{name:'Desfazer',exact:true}).last().click();await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.courses.length===2);d=await read();assert.deepEqual(d.resume.courses,base.courses);
+ const beforeMissing=structuredClone(d.resume);d=await send('Remova os cursos Excel e inexistente.');assert.deepEqual(d.resume,beforeMissing);assert(/não foi encontrado|ambíguo/.test(d.flow.msgs.at(-1).text));
+ d=await send('Mude meu cargo para Gerente.');assert.equal(d.resume.personalInfo.jobTitle,'Gerente');
+ const beforeQuestion=structuredClone(d.resume);
+ for(const message of ['Não, Recepcionista se você achar melhor.','Não, sou solteiro?']){d=await send(message);assert.deepEqual(d.resume,beforeQuestion);}
+ d=await send('Mude meu nome para Ana Silva.');assert.equal(d.resume.personalInfo.name,'Ana Silva');
+ d=await send('Não, não é Ana.');assert.equal(d.resume.personalInfo.name,'Ana Silva');
+ d=await send('Beatriz');assert.equal(d.resume.personalInfo.name,'Beatriz');
  assert.equal(aiCalls,0,'Clear commands and greetings must work with AI unavailable');assert.deepEqual(errors,[]);
  mkdirSync('artifacts/intent-engine/browser',{recursive:true});
  writeFileSync(`artifacts/intent-engine/browser/simple-${width}.json`,JSON.stringify({origin,width,aiCalls,errors,messages:d.flow.msgs.length,passed:true},null,2));
