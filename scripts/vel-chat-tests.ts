@@ -427,6 +427,19 @@ test('limites e operações sem alvo não podem confirmar sucesso', () => {
   ok(suggestions.join('|') === 'Preencher nome|Como funciona?', `sugestão sem ação sobreviveu: ${suggestions}`);
 });
 
+test('cumprimentos: resposta local no endpoint, sem edição, card nem provedor', async () => {
+  const original=globalThis.fetch;let calls=0;
+  globalThis.fetch=(async()=>{calls++;throw new Error('Cumprimento não precisa de IA');}) as typeof fetch;
+  try {
+    for(const message of ['Oi, tudo bem?','Olá!','Bom dia!','Boa noite, tudo bem com você?']){
+      const res=makeRes();await enhanceHandler({method:'POST',headers:{},body:{task:'vel_chat',message,mode:'conversation',resume:resumeForAssistant(base()),step:'period'}} as any,res);
+      ok(res.statusCode===200 && res.body.reply===resolveVelServiceReply(message),'cumprimento não respondeu naturalmente');
+      ok(res.body.edits.length===0 && res.body.open===null && res.body.suggestions.length===0,'cumprimento propôs edição ou card');
+    }
+    ok(calls===0,'cumprimento chamou provedor');
+  }finally{globalThis.fetch=original;}
+});
+
 let failed = 0;
 for (const t of tests) {
   try { await t.run(); console.log(`PASS ${t.name}`); } catch (e) { failed++; console.log(`FAIL ${t.name}: ${(e as Error).message}`); }

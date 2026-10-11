@@ -27,7 +27,7 @@ import type { DialogueContext } from '../../packages/intent-engine/src/index';
 import {activeIntentTrial,beginIntentTrial,finishIntentTrial,markIntentResponseVisible,updateIntentTrial,recordIntentProviderResult} from '../../services/velIntentTelemetry';
 import {taskStatus} from '../../packages/intent-engine/src/task';
 import {isAiSessionBlockedError} from '../../services/velAiSession';
-import { cardFor, resolveDescriptionTarget, markManualIntentTouches, VEL_CATALOG_VERSION } from '../../packages/intent-engine/src/vel';
+import { cardFor, resolveDescriptionTarget, markManualIntentTouches, touchIntentDialogue, VEL_CATALOG_VERSION } from '../../packages/intent-engine/src/vel';
 import { interpretLocally, disposeIntentEngine } from '../../services/velIntentEngine';
 import { captureExecutionFlow, executionFlow, undoExecutionFlow, undoExecutionResume, type JournalExecutionFlow } from './velEditExecution';
 import { looksLikeRole, nameFromAnswer, noDashes } from '../../shared/velText';
@@ -956,6 +956,7 @@ export function useVelFlow(suspendPayments = false) {
 
     const serviceReply = resolveVelServiceReply(t);
     if (serviceReply) {
+      dialogue.current=touchIntentDialogue({...dialogue.current,revision:journal.current.revision});
       updateIntentTrial(activeIntentTrial(), { source: 'rule', kinds: ['conversation'], targets: [], taskStatus: 'conversation', interpretationMs: performance.now() - resolutionStart });
       asst(serviceReply, { delay: 120 });
       return;

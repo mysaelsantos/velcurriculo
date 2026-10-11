@@ -64,7 +64,7 @@ function implicitCollection(text:string,resume:ResumeData,options:NaturalOptions
 /** Explicit collection/subfield rules. They never infer metadata for a new item. */
 export function interpretNatural(text:string,resume:ResumeData,options:NaturalOptions={}):Segment<VelEdit>|undefined {
   const maritalValues='(?:solteir[oa]|casad[oa]|divorciad[oa]|vi[uú]v[oa])';
-  const marital=text.match(new RegExp(`^(?:troque|trocar|troca|mude|mudar|muda|altere|alterar|atualize|atualizar)\\s+(?:(?:(?:o |meu |o meu )?(?:estado civil|status(?: civil)?))\\s+)?(?:de\\s+(${maritalValues})\\s+)?(?:para|pra|por)\\s+(${maritalValues})$`,'iu'));
+  const marital=text.match(new RegExp(`^(?:troque|trocar|troca|mude|mudar|muda|altere|alterar|atualize|atualizar)\\s+(?:(?:(?:o |meu |o meu |a |minha |a minha )?(?:estado civil|status(?: civil| de relacionamento)?|situa[cç][aã]o (?:conjugal|de relacionamento)))\\s+)?(?:de\\s+(${maritalValues})\\s+)?(?:para|pra|por)\\s+(${maritalValues})$`,'iu'));
   if(marital){const values:Record<string,string>={solteiro:'Solteiro(a)',solteira:'Solteiro(a)',casado:'Casado(a)',casada:'Casado(a)',divorciado:'Divorciado(a)',divorciada:'Divorciado(a)',viuvo:'Viúvo(a)',viuva:'Viúvo(a)'};return result(text,'maritalStatus',[{op:'set',field:'maritalStatus',value:values[normalize(marital[2])]}]);}
   const removeSkill='(?:remova|remover|retire|retirar|tire|tirar|apague|apagar|exclua|excluir)';
   const skillLabel='(?:habilidades?|compet[eê]ncias?|aptid(?:ão|ao|ões|oes))(?: e compet[eê]ncias?)?';

@@ -4,14 +4,22 @@ import { sanitizeVelEdits, type VelEdit, type VelOpenStep } from '../../../share
 import { parseVelAge } from '../../../shared/velAge.js';
 import { buildWhatsappQrUrl, buildLinkedinQrUrl } from '../../../shared/qrContract.js';
 import { nameFromAnswer, looksLikeRole } from '../../../shared/velText.js';
+import { resolveVelGreetingReply } from '../../../shared/velConversation.js';
 import { validateOperationValues, validateEditGroup } from './execution.js';
 import { readAssignment, semanticQuery, blockedSemanticMessage, pendingField } from './semantic.js';
 import { clearCollectionTargets } from './collections.js';
-import { analyzeMessage, isFreeIntakeAnswer, trimIntentRequest, requestPrefixPattern, spokenActionPattern } from './analysis.js';
+import { analyzeMessage, isFreeIntakeAnswer, trimIntentRequest, stripCommandGreeting, requestPrefixPattern, spokenActionPattern } from './analysis.js';
 import { interpretNatural, referencedId, itemChoiceLabel, type NaturalOptions } from './natural.js';
 import { normalize, rank, type Descriptor, type Embed, type InterpretRequest, type InterpretResult, type Segment, type SemanticBank, type DialogueContext, type PendingIntent } from './index.js';
 
 export const VEL_CATALOG_VERSION = catalog.version;
+/** Shared by interpretation and local social/service replies; never revives expired references. */
+export function touchIntentDialogue(context:DialogueContext<VelEdit>,now=Date.now()):DialogueContext<VelEdit> {
+  const dialogue=structuredClone(context);
+  if(now-dialogue.touchedAt>300000){delete dialogue.pending;delete dialogue.queued;delete dialogue.lastTargets;delete dialogue.selected;delete dialogue.focus;}
+  dialogue.touchedAt=now;
+  return dialogue;
+}
 /** Transport-only copy. Never save this snapshot back into ResumeData. */
 export function contextForIntentApi(resume: ResumeData): ResumeData { return {...resume,personalInfo:{...resume.personalInfo,profilePicture:''}}; }
 export const velCatalog = catalog.fields as Descriptor[];
@@ -193,7 +201,7 @@ function descriptorValue(d:Descriptor,raw:string,value:string,field:string,resum
   }
   const n=normalize(value);
   if(d.id==='style') {
-    const color=n.replace(/^(?:a )?cor /,'');
+    const color=n.replace(/^(?:a )?cor /,'').replace(/^(?:a|o) /,'');
     if(velColors[color] || /^#[0-9a-f]{6}$/.test(color))return edit(raw,'style',[{op:'style',color:velColors[color] || color}]);
     const template=n.replace(/^(?:o )?modelo /,'');
     const templates:Record<string,'classic'|'modern'|'minimalist'>={classico:'classic',moderno:'modern',minimalista:'minimalist'};
@@ -247,7 +255,7 @@ function interpretLegacySegment(raw: string, resume: ResumeData): Segment<VelEdi
     if (enabled && !value) return segment(raw, 'open', whatsapp ? 'whatsappPhone' : 'linkedin', [], whatsapp ? 'Informe o número do WhatsApp com DDD para ativar seu QR Code.' : 'Informe seu perfil do LinkedIn para ativar seu QR Code.');
     return { ...edit(raw, 'style', [{ op: 'style', ...(whatsapp ? { showQRCode: enabled } : { showLinkedinQr: enabled }) }]), subfield: whatsapp ? 'style.showQRCode' : 'style.showLinkedinQr' };
   }
-  const color = t.match(new RegExp(`^${action} (?:a )?cor(?: do (?:meu )?curriculo)? (?:para |pra |como |em |de )?(#[0-9a-f]{6}|azul escuro|verde claro|azul|verde|roxo|rosa|cinza|vermelho|laranja|preto)$`));
+  const color = t.match(new RegExp(`^${action} (?:a )?cor(?: do (?:meu )?curriculo)? (?:para |pra |como |em |de )?(?:a |o )?(#[0-9a-f]{6}|azul escuro|verde claro|azul|verde|roxo|rosa|cinza|vermelho|laranja|preto)$`));
   if (color) return edit(raw,'style',[{op:'style',color:velColors[color[1]] || color[1]}]);
   const template=t.match(/^(?:(?:mude|troque|use|coloque) (?:o )?)?modelo(?: do (?:meu )?curriculo)? (?:para |pra |como |em )?(classico|moderno|minimalista)$/);
   if(template) return edit(raw,'style',[{op:'style',template:({classico:'classic',moderno:'modern',minimalista:'minimalist'} as const)[template[1] as 'classico']}]);
@@ -390,6 +398,7 @@ function needLanguageLevel(s:Segment<VelEdit>,resume:ResumeData):Segment<VelEdit
 }
 /** Common gate used by shortcuts, async ranking and intake. */
 export function interpretVelSegment(raw:string,resume:ResumeData,options:NaturalOptions={}):Segment<VelEdit> {
+  if(resolveVelGreetingReply(raw))return segment(raw,'conversation');
   const analysis=analyzeMessage(raw,velEditableFields);
   if(analysis.condition||analysis.reason)return clarify(raw,analysis.field,analysis.reason,'condition');
   if(analysis.correction&&/(?:,\s*(?:mas\s+)?é\s+|\s+mas\s+[eé]\s+)/iu.test(unquoted(readAssignment(analysis.text)?.value||'')))return clarify(raw,analysis.field,'Há mais de um valor afirmado. Qual devo usar?','condition');
@@ -467,6 +476,7 @@ function continuePending(message:string,resume:ResumeData,dialogue:DialogueConte
 
 /** Split only at a new action; never on the conjunction inside a name/address/value. */
 export function splitVelMessage(message: string) {
+  message=stripCommandGreeting(message);
   const boundaries=new RegExp(`(?:;\\s*|\\n+|\\s+(?:e(?: depois)?|mas)\\s+|,\\s*(?:(?:e|mas)\\s+)?)(?=(?:${requestPrefixPattern}{0,4}(?:nao |não )?(?:${qrAction} (?:(?:o|meu|o meu) )?(?:qr|codigo qr)|${action}|${remove}|${spokenActionPattern}|coloka|substitua|copie|mantenha|escreva|gere|melhore|reescreva|revise|quanto|qual|como|meu (?:nome|cargo|telefone|email|endereço|estado civil)|minha idade|(?:o |a )?(?:estado civil|idade|cnh)(?=\\s+\\S)|(?:o |a )?(?:e-mail|email|telefone) (?:é|e|como|para)|tenho|moro))(?![\\p{L}\\p{N}_]))`,'giu');
   const parts:string[]=[];let start=0,cursor=0,quote='';
   const matches=[...message.matchAll(boundaries)];
@@ -499,8 +509,9 @@ export async function interpret(request: InterpretRequest<ResumeData>, options: 
   if (request.domain !== 'vel.resume' || request.catalogVersion !== VEL_CATALOG_VERSION) throw new Error('Catálogo ou domínio incompatível.');
   if (!request.message.trim() || request.message.length > 4000) throw new Error('Mensagem vazia ou acima de 4000 caracteres.');
   const now=request.requestedAt??Date.now();
-  const dialogue:DialogueContext<VelEdit>=request.dialogue?structuredClone(request.dialogue) as DialogueContext<VelEdit>:{session:'api',revision:0,touchedAt:now};
-  if(now-dialogue.touchedAt>300000){delete dialogue.pending;delete dialogue.queued;delete dialogue.lastTargets;delete dialogue.selected;delete dialogue.focus;}
+  const dialogue=touchIntentDialogue(request.dialogue as DialogueContext<VelEdit>||{session:'api',revision:0,touchedAt:now},now);
+  // Social messages are not pending slot values, corrections or intake answers.
+  if(resolveVelGreetingReply(request.message))return {version:VEL_CATALOG_VERSION,segments:[segment(request.message,'conversation')],dialogue:{...dialogue,touchedAt:now},groups:[]};
   const normalized=normalize(trimRequest(request.message));
   if(/^(?:esquece|esqueca|cancela|cancelar|deixa pra la)(?:,? deixa como estava)?$/.test(normalized))return {version:VEL_CATALOG_VERSION,segments:[segment(request.message,'ignore',undefined,[],'Pedido pendente cancelado.')],dialogue:{...dialogue,pending:undefined,queued:undefined,touchedAt:now},control:'cancel'};
   if(/^(?:deixa como estava|deixe como estava|desfaca|desfazer)$/.test(normalized)&&!dialogue.pending)return {version:VEL_CATALOG_VERSION,segments:[],dialogue:{...dialogue,touchedAt:now},control:'undo'};

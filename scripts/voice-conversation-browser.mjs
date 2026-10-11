@@ -26,7 +26,7 @@ try {
     await page.addInitScript(() => {
       localStorage.setItem('vel:draft:v1', JSON.stringify({ t: Date.now(), resume: {
         personalInfo: { name: 'Ana Silva', jobTitle: 'Recepcionista', email: '', phone: '', address: '', age: '30', maritalStatus: '', cnh: '', linkedin: '', profilePicture: '' },
-        summary: 'Atendimento ao público.', experiences: [], education: [], courses: [], languages: [], skills: ['Photoshop','Excel'], style: { template: 'template-modern', color: '#0078e8', showQRCode: false },
+        summary: 'Atendimento ao público.', experiences: [], education: [], courses: [], languages: [], skills: ['Photoshop','Excel'], style: { template: 'template-modern', color: '#065f46', showQRCode: false },
       }, flow: { phase: 2, view: 'chat', step: 'contact', open: true, list: false, edit: false, dir: 1, done: ['name', 'role', 'bin', 'age'], msgs: [], bin: 'no', period: { start: { m: 1, y: 2022 }, end: { m: 10, y: 2026 }, current: true }, expIdx: 0, eduIdx: 0, rateShown: false } }));
     });
     await page.goto(origin + '/?ui=vel', { waitUntil: 'networkidle' });
@@ -119,13 +119,15 @@ try {
       ['Coloca minha idade como 23 anos.', 'age', '23'],
       ['Eu quero que você mude meu nome para Marcos Santos, pode ser?', 'name', 'Marcos Santos'],
       ['Queria que você trocasse o estado civil para casada.', 'maritalStatus', 'Casado(a)'],
+      ['Troque o status de relacionamento para solteiro.', 'maritalStatus', 'Solteiro(a)'],
+      ['Mude a cor do currículo para a Azul.', 'color', '#0078e8'],
       ['Eu gostaria que você removesse a habilidade Photoshop.', 'skills', ['Excel']],
     ]) {
       const messagesBefore = await page.evaluate(() => JSON.parse(localStorage.getItem('vel:draft:v1')).flow.msgs.length);
       await page.evaluate(text => window.voiceCallbacks.onUtterance(text), message);
       await page.waitForFunction(({fieldName, expected, messagesBefore}) => {
         const draft = JSON.parse(localStorage.getItem('vel:draft:v1'));
-        const value = fieldName === 'skills' ? draft.resume.skills : draft.resume.personalInfo[fieldName];
+        const value = fieldName === 'skills' ? draft.resume.skills : fieldName === 'color' ? draft.resume.style.color : draft.resume.personalInfo[fieldName];
         return JSON.stringify(value) === JSON.stringify(expected) && draft.flow.msgs.length >= messagesBefore + 2 && draft.flow.msgs.at(-1).role === 'asst';
       }, {fieldName, expected, messagesBefore});
       const response = await page.evaluate(() => JSON.parse(localStorage.getItem('vel:draft:v1')).flow.msgs.at(-1));
@@ -134,6 +136,14 @@ try {
       assert.equal(response.action?.label, 'Desfazer', 'The edit needs undo, not an approval button');
     }
     assert.equal(aiRequests.length, 0, 'Edições comuns da chamada foram enviadas à IA');
+    const beforeGreeting=await page.evaluate(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume);
+    await page.evaluate(()=>window.voiceCallbacks.onUtterance('Oi, tudo bem?'));
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).flow.msgs.at(-1)?.text==='Oi! Tudo bem por aqui. Como posso ajudar com seu currículo?');
+    const afterGreeting=await page.evaluate(()=>JSON.parse(localStorage.getItem('vel:draft:v1')));
+    assert.deepEqual(afterGreeting.resume,beforeGreeting);
+    assert.equal(afterGreeting.flow.msgs.at(-1).action,undefined,'Cumprimento abriu card');
+    assert.equal(await composer.getAttribute('data-collapsed'),'true','Cumprimento expandiu card');
+    assert.equal(aiRequests.length,0,'Cumprimento chamou IA');
     // Mixed use goes directly to scoped generation; the mock verifies routing,
     // not the quality of a live provider's generated text.
     await page.evaluate(() => window.voiceCallbacks.onUtterance('Eu quero que você revise meu resumo profissional.'));

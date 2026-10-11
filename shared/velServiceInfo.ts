@@ -1,4 +1,5 @@
 import { BASE_PRICE_LABEL } from './paymentPricing.js';
+import { resolveVelGreetingReply } from './velConversation.js';
 
 export const VEL_PRICE_REPLY = `Custa ${BASE_PRICE_LABEL}, em um pagamento único por Pix. Você pode baixar essa versão do currículo em PDF, Word e PNG quantas vezes quiser.`;
 
@@ -14,6 +15,8 @@ const PRICE_QUESTIONS = new Set([
 const SERVICE_SUBJECT = / (?:do |de |para |pra )?(?:(?:o |um |meu |esse |este )?curriculo(?: em (?:pdf|word|png|docx))?|velcurriculo|(?:o |esse |este )?servico|(?:o )?download(?: do curriculo)?|baixar(?: (?:o |meu )?curriculo)?(?: em)?(?: (?:pdf|word|png|docx))?|(?:o )?(?:pdf|word|png|docx))$/;
 
 export function resolveVelServiceReply(message: string): string | null {
+  const greeting = resolveVelGreetingReply(message);
+  if (greeting) return greeting;
   const text = message.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .toLowerCase().replace(/\s+/g, ' ').trim()
     .replace(/^(?:oi|ola|bom dia|boa tarde|boa noite)[,!]?\s+/, '')

@@ -48,9 +48,9 @@ export function resolveVelChatIntent(raw: string, resume: ResumeData, suggestion
 
   // A cor e o modelo têm valores fechados e podem ser aplicados sem depender do provedor.
   const command = t.replace(/^(?:por favor,? )?(?:(?:eu )?(?:quero|queria|preciso|gostaria de)(?: de)? |(?:voce )?pode )/, '').replace(/ por favor$/, '').trim();
-  const color = command.match(/^(?:mude|mudar|troque|trocar|altere|alterar|coloque|colocar|deixe|deixar)(?: a)? cor(?: do (?:meu )?curriculo)? (?:para |pra |em |de )?(#[0-9a-f]{6}|azul escuro|verde claro|azul|verde|roxo|rosa|cinza|vermelho|laranja|preto)$/i)
-    || command.match(/^cor (#[0-9a-f]{6}|azul escuro|verde claro|azul|verde|roxo|rosa|cinza|vermelho|laranja|preto)$/i)
-    || command.match(/^(?:mude|mudar|troque|trocar|deixe|deixar|coloque|colocar)(?: o| meu| o meu)? curriculo (?:para |pra |em |na cor )?(#[0-9a-f]{6}|azul escuro|verde claro|azul|verde|roxo|rosa|cinza|vermelho|laranja|preto)$/i);
+  const color = command.match(/^(?:mude|mudar|troque|trocar|altere|alterar|coloque|colocar|deixe|deixar)(?: a)? cor(?: do (?:meu )?curriculo)? (?:para |pra |em |de )?(?:a |o )?(#[0-9a-f]{6}|azul escuro|verde claro|azul|verde|roxo|rosa|cinza|vermelho|laranja|preto)$/i)
+    || command.match(/^cor (?:a |o )?(#[0-9a-f]{6}|azul escuro|verde claro|azul|verde|roxo|rosa|cinza|vermelho|laranja|preto)$/i)
+    || command.match(/^(?:mude|mudar|troque|trocar|deixe|deixar|coloque|colocar)(?: o| meu| o meu)? curriculo (?:para |pra |em |na cor )?(?:a |o )?(#[0-9a-f]{6}|azul escuro|verde claro|azul|verde|roxo|rosa|cinza|vermelho|laranja|preto)$/i);
   if (color) return { kind: 'edits', edits: [{ op: 'style', color: COLORS[color[1]] || color[1] }] };
   const template = command.match(/^(?:(?:mude|mudar|troque|trocar|use|usar|coloque|colocar)(?: o)? )?modelo(?: do (?:meu )?curriculo)? (?:para |pra |em )?(classico|moderno|minimalista)$/);
   if (template) return { kind: 'edits', edits: [{ op: 'style', template: ({ classico: 'classic', moderno: 'modern', minimalista: 'minimalist' } as const)[template[1] as 'classico' | 'moderno' | 'minimalista'] }] };

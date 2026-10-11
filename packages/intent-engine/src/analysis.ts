@@ -1,4 +1,5 @@
 import { normalize, type Descriptor } from './index.js';
+import { resolveVelGreetingReply } from '../../../shared/velConversation.js';
 
 export interface MessageAnalysis {
   original: string;
@@ -44,6 +45,8 @@ const spokenActions: Record<string,string> = {
 };
 export const spokenActionPattern = Object.keys(spokenActions).concat(['mantém','incluísse','excluísse','substituísse']).join('|');
 export const requestPrefixPattern = '(?:(?:por favor|por gentileza|gentileza|favor)[,:\\s]+|(?:eu )?(?:quero|queria|preciso|gostaria)(?: de)? que (?:(?:você|voce|vc) )?|(?:eu )?(?:quero|queria|preciso|gostaria de)\\s+|(?:(?:você|voce|vc) )?(?:pode|poderia|consegue|conseguiria)\\s+)';
+const commandAfterGreeting=new RegExp(`^(?:oi|ol[aá]|opa|bom dia|boa tarde|boa noite)[,!]?\\s+(?=${requestPrefixPattern}{0,4}(?:n[aã]o\\s+)?(?:${assignWords.join('|')}|${spokenActionPattern}|remova|remover|retire|retirar|tire|tirar|apague|apagar|exclua|excluir|substitua|copie|mantenha|ative|desative|escreva|gere|melhore|reescreva|revise)\\b)`,'iu');
+export const stripCommandGreeting=(message:string)=>message.trim().replace(commandAfterGreeting,'');
 /** Only command/field text may be approximated. Literal values are never passed here. */
 export function damerauLevenshtein(a: string, b: string): number {
   const rows = Array.from({length:a.length+1},()=>Array<number>(b.length+1).fill(0));
@@ -72,7 +75,9 @@ export function fieldCandidates(text:string, descriptors:Descriptor[]):string[] 
   return [...found];
 }
 export function trimIntentRequest(message:string):string {
-  let text=message.trim();
+  let text=stripCommandGreeting(message);
+  // A greeting is discourse only when a complete command follows. It may also
+  // be a literal name/summary, so never strip it from an assignment value.
   // Correction discourse is not a value. Strip only reviewed introductions;
   // the command gate still handles negation, conditions and unknown actions.
   const correctionIntro=/^(?:eu )?(?:quis dizer|quero dizer|queria dizer|na verdade)(?:,)?\s+(?:para\s+)?/iu;
@@ -143,6 +148,7 @@ export function analyzeMessage(message:string, descriptors:Descriptor[]=[]):Mess
 
 /** Bare intake answers must never swallow a command or a professional narrative. */
 export function isFreeIntakeAnswer(message:string):boolean {
+  if(resolveVelGreetingReply(message))return false;
   const n=normalize(message).replace(/[.!?…]+$/u,'');
   return !/^(?:oi|ola|opa|bom dia|boa tarde|boa noite|obrigad[oa]|valeu|sim|ok|certo|beleza|entendi|tudo bem|nao sei)$/.test(n)&&!analyzeMessage(message).explicit&&!/^(?:trabalhei|atuei|nao|se|caso|esquece|desfaca|deixa|qual|como)\b/.test(n)&&!/[?=:]/.test(message)&&!message.includes('\n');
 }
