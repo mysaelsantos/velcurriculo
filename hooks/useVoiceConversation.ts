@@ -13,7 +13,7 @@ type Params = {
 };
 
 /** Captura independente do composer: limpar/enviar texto não fecha a conversa. */
-export function useVoiceConversation({ busy, enabled, contextKey, onUtterance }: Params): VoiceDictation & { status: string; muted: boolean; toggleMuted(): void; stop(): void } {
+export function useVoiceConversation({ busy, enabled, contextKey, onUtterance }: Params): VoiceDictation & { status: string; transcribing: boolean; muted: boolean; toggleMuted(): void; stop(): void } {
   const [supported] = useState(captureSupported);
   const [state, setState] = useState<DictationState>('idle');
   const [mode, setMode] = useState<DictationMode>('server');
@@ -139,5 +139,5 @@ export function useVoiceConversation({ busy, enabled, contextKey, onUtterance }:
     : state === 'listening' ? pending > 0 ? `Ouvindo · ${pending} ${pending === 1 ? 'fala aguardando' : 'falas aguardando'}`
       : busy || processing ? 'Ouvindo · Respondendo…' : transcribing ? 'Ouvindo · Transcrevendo…' : 'Ouvindo · Pode falar'
     : '';
-  return { supported, state, mode, progress, notice, level, toggle, clearNotice, status: muted && state === 'listening' ? 'Microfone silenciado' : status, muted, toggleMuted, stop };
+  return { supported, state, mode, progress, notice, level, toggle, clearNotice, status: muted && state === 'listening' ? 'Microfone silenciado' : status, transcribing, muted, toggleMuted, stop };
 }

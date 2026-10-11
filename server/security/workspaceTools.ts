@@ -21,7 +21,7 @@ function signature(payload:string){
 }
 function secureCookie(){return process.env.NODE_ENV==='production'||!!process.env.VERCEL;}
 function cookieName(){return secureCookie()?'__Host-vel_workspace':'vel_workspace';}
-function requireSession(req:VercelRequest){
+export function requireWorkspaceSession(req:VercelRequest){
  const cookie=String(req.headers.cookie||'').split(';').map(value=>value.trim()).find(value=>value.startsWith(cookieName()+'='));
  const value=cookie?.slice(cookieName().length+1)||'';
  if(value.length>512||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(value))throw new RequestSecurityError(403,unavailable);
@@ -45,7 +45,7 @@ export async function enterWorkspace(req:VercelRequest,res:VercelResponse){
  return {expiresAt:exp*1000};
 }
 export async function exportWorkspace(req:VercelRequest){
- const session=requireSession(req);
+ const session=requireWorkspaceSession(req);
  await protectRequest(req,'workspace-export',120);
  await consumeLimit('workspace-export-session:'+createHash('sha256').update(session.id).digest('hex'),120,3600);
  const {resume,format}=req.body||{};
@@ -55,12 +55,12 @@ export async function exportWorkspace(req:VercelRequest){
  const {cachedPaidFiles}=await import('../supabase/paidFileCache.js');
  const result=await cachedPaidFiles(snapshot,hashResumeSnapshot(snapshot),[format]);
  // Expiry or rotation during a long render prevents delivery as well.
- requireSession(req);
+ requireWorkspaceSession(req);
  return result;
 }
 
 export async function shareWorkspaceResume(req:VercelRequest){
- const session=requireSession(req);
+ const session=requireWorkspaceSession(req);
  await protectRequest(req,'workspace-share',20);
  await consumeLimit('workspace-share-session:'+createHash('sha256').update(session.id).digest('hex'),20,3600);
  const resume=req.body?.resume;
@@ -73,7 +73,7 @@ export async function shareWorkspaceResume(req:VercelRequest){
  // This independent HMAC context cannot be used to forge a developer session.
  const codigo=createHmac('sha256',secret).update('commercial-link/v1:'+session.id+':'+hashResumeSnapshot(snapshot)).digest('base64url').slice(0,32);
  const expiresAt=new Date(Date.now()+COMMERCIAL_LINK_DAYS*86400000).toISOString();
- requireSession(req);
+ requireWorkspaceSession(req);
  const {error}=await getSupabaseServerClient().from('wa_links_site').upsert({
   token_hash:hashDoCodigo(codigo),conversation_id:null,resume:snapshot,
   etapas:{...etapasDasFlags(snapshot,{templateEscolhido:true}),origem:'comercial',noticeVersion:COMMERCIAL_NOTICE_VERSION},expires_at:expiresAt,
@@ -83,7 +83,7 @@ export async function shareWorkspaceResume(req:VercelRequest){
  const {data:stored,error:readError}=await getSupabaseServerClient().from('wa_links_site').select('expires_at').eq('token_hash',hashDoCodigo(codigo)).maybeSingle();
  if(readError||!stored||!Number.isFinite(Date.parse(stored.expires_at)))throw new RequestSecurityError(503,'Não foi possível criar o link agora. Tente novamente.');
  if(Date.parse(stored.expires_at)<=Date.now())throw new RequestSecurityError(409,'Esse link já não está disponível. Feche o card e envie o código novamente para criar outro.');
- requireSession(req);
+ requireWorkspaceSession(req);
  const host=String(req.headers.host||'');
  const local=process.env.NODE_ENV!=='production'&&!process.env.VERCEL&&/^(?:127\.0\.0\.1|localhost)(?::\d{1,5})?$/.test(host);
  const base=local?'http://'+host:'https://velcurriculo.com.br';

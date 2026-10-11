@@ -1,5 +1,6 @@
 import type { DictationMode } from './types';
 import { BASE_GPU, TINY_FP16, type LocalVoiceProfile } from './localProfiles';
+import { voiceServerLabel } from './serverLabel';
 
 /** Servidor permanece o padrão. A escolha explícita é lembrada neste navegador. */
 export type VoicePreference = 'servidor' | 'local' | 'misto';
@@ -70,9 +71,9 @@ export async function resolveMode(preference: VoicePreference, profile = readLoc
   if (preference === 'servidor') return { mode: 'server', allowServerFallback: true };
   const support = await probeLocalSupport(profile.precision === 'fp16');
   if (support.ok) return { mode: 'local', localProfile: profile, allowServerFallback: preference === 'misto' };
-  if (preference === 'misto') return { mode: 'server', allowServerFallback: true, notice: `${support.reason} Usando Groq no modo misto.` };
+  if (preference === 'misto') return { mode: 'server', allowServerFallback: true, notice: `${support.reason} Usando ${voiceServerLabel()} no modo misto.` };
   return {
     mode: 'local', localProfile: profile, allowServerFallback: false, unavailable: true,
-    notice: `${support.reason} Escolha voz=servidor ou voz=misto para usar Groq.`,
+    notice: `${support.reason} Escolha voz=servidor ou voz=misto para usar ${voiceServerLabel()}.`,
   };
 }

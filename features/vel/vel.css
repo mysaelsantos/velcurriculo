@@ -191,6 +191,8 @@
 .vel-call-mute-slash[data-active="true"] { opacity: 1; transform: scale(1); }
 .vel-call-light { position: absolute; left: 50%; bottom: 0; width: 160px; height: 48px; transform: translateX(-50%); pointer-events: none; }
 .vel-call-status-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.vel-call-test-status { position: absolute; bottom: 72px; left: 12px; right: 12px; padding: 7px 12px; border-radius: 16px; background: rgba(255,255,255,.96); color: #334155; font-size: 12px; line-height: 1.4; text-align: center; pointer-events: none; }
+.vel-voice-call[data-expanded="true"] .vel-call-test-status { bottom: calc(100% + 70px); }
 .vel-composer-glass[data-call-active="true"][data-collapsed="true"] { transform: translateY(calc(100% + 28px)); opacity: 0; pointer-events: none; }
 @keyframes vspin { to { transform: rotate(360deg); } }
 @keyframes vfloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }

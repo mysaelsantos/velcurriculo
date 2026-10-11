@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash,createHmac} from 'node:crypto';
+import {PAID_ENGINE_VERSION} from '../server/supabase/paidFileCache.js';
 process.env.SUPABASE_URL='https://controlled.supabase.invalid';
 process.env.SUPABASE_SERVICE_ROLE_KEY='controlled-service-key-never-used-remotely';
 process.env.NODE_ENV='test';delete process.env.VERCEL;
@@ -10,7 +11,7 @@ let shareUnavailable=false;
 const sharedRows=new Map<string,any>();
 const resume={personalInfo:{name:'Controlled Operator',email:'owner@example.invalid'},style:{template:'template-modern',color:'#002e9e'},skills:['Excel']};
 const resumeHash=createHash('sha256').update(JSON.stringify({personalInfo:{email:'owner@example.invalid',name:'Controlled Operator'},skills:['Excel'],style:{color:'#002e9e',template:'template-modern'}})).digest('hex');
-const cacheFormats=Object.fromEntries(['pdf','png','docx'].map(format=>[createHash('sha256').update('canva-2026-10-security-v1:'+resumeHash+':'+format).digest('hex'),format]));
+const cacheFormats=Object.fromEntries(['pdf','png','docx'].map(format=>[createHash('sha256').update(PAID_ENGINE_VERSION+':'+resumeHash+':'+format).digest('hex'),format]));
 globalThis.fetch=(async(input:any,init:RequestInit={})=>{
  const url=new URL(String(input));assert.equal(url.hostname,'controlled.supabase.invalid','No live services may be called');
  const json=(value:any,status=200)=>new Response(JSON.stringify(value),{status,headers:{'content-type':'application/json'}});

@@ -69,6 +69,28 @@ try {
     await developer.getByRole('button', { name: 'Voltar às ferramentas' }).click();
     assert.equal(await panel.count(), 0);
     await developer.getByRole('button', { name: /^Teste de voz / }).click();
+    const serverSelector = panel.getByRole('combobox', { name: 'Servidor de voz', exact: true });
+    if (await serverSelector.count()) {
+      await serverSelector.selectOption('notebook');
+      await page.waitForFunction(() => document.querySelector('.vel-voice-call').dataset.active === 'false');
+      assert.equal(await selector.inputValue(), 'servidor');
+      const remoteChecks = await page.evaluate(async () => {
+        const {RemoteBackend} = await import('/services/voice/remoteBackend.ts');
+        let calls = 0, body;
+        const backend = new RemoteBackend({fetchImpl: async (_url, request) => {
+          calls++; body = JSON.parse(request.body);
+          return Response.json({text:'',skipped:'silencio'});
+        }});
+        let message = '';
+        try {await backend.final(new Float32Array(16000));} catch(error) {message=error.message;} finally {backend.dispose();}
+        return {calls,body,message};
+      });
+      assert.equal(remoteChecks.calls,1); assert.equal(remoteChecks.body.provider,'notebook');
+      assert.match(remoteChecks.message,/Tente repetir a frase/);
+      assert.deepEqual(Object.keys(remoteChecks.body).sort(),['audio','language','mimeType','provider','task']);
+      await serverSelector.selectOption('groq');
+      assert.equal(await page.evaluate(() => sessionStorage.getItem('vel.voz.servidor')),'groq');
+    }
     await page.evaluate(() => window.expireVoiceAccess());
     await page.waitForFunction(() => document.querySelector('select[aria-label="Motor de transcrição"]')?.disabled);
     assert.equal(await panel.getByRole('button', { name: 'Voltar à conversa para testar' }).isDisabled(), true);

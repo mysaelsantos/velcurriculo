@@ -2,6 +2,7 @@ import { bytesToBase64, encodeWavPcm16 } from '../../shared/voiceWav';
 import { VoiceError, type TranscriptionBackend } from './types';
 import { VOICE_REQUEST_TIMEOUT_MS } from '../../shared/voiceRequestPolicy';
 import { startProcessing } from '../processingMetrics';
+import { isNotebookVoiceServer, LOCAL_NOTEBOOK_BUILD } from './serverLabel';
 
 /**
  * Modo servidor: cada frase fechada vira um WAV de 16 kHz (≈ 32 KB/s; uma frase de 15 s ≈ 640 KB em
@@ -22,6 +23,7 @@ function wait(ms: number, signal: AbortSignal) {
 export class RemoteBackend implements TranscriptionBackend {
   readonly kind = 'server' as const;
   private disposed = false;
+  private readonly notebook = isNotebookVoiceServer();
   private requests = new Set<AbortController>();
   private lifecycle = new AbortController();
 
@@ -39,6 +41,7 @@ export class RemoteBackend implements TranscriptionBackend {
     try {
     const body = await metric.phase('prepare', async () => JSON.stringify({
       task: 'transcribe_audio',
+      ...(this.notebook && !LOCAL_NOTEBOOK_BUILD ? {provider: 'notebook'} : {}),
       audio: bytesToBase64(encodeWavPcm16(audio, 16000)),
       mimeType: 'audio/wav',
       language,
@@ -58,11 +61,17 @@ export class RemoteBackend implements TranscriptionBackend {
         const response = await metric.phase('request', () => fetchImpl(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: controller.signal }));
         metric.server(response);
         const data = await metric.phase('response', async () => {
-          try {return await response.json() as {text?:string;message?:string};}
+          try {return await response.json() as {text?:string;message?:string;skipped?:string};}
           catch {if(response.ok)throw new VoiceError('O servidor devolveu uma transcrição inválida. Tente novamente.');return {};}
         });
         if (controller.signal.aborted) throw new VoiceError('A transcrição demorou demais. Tente falar novamente.');
-        if (response.ok) {if(typeof data?.text!=='string')throw new VoiceError('O servidor devolveu uma transcrição inválida. Tente novamente.');outcome='ok';return data.text;}
+        if (response.ok) {
+          if(typeof data?.text!=='string')throw new VoiceError('O servidor devolveu uma transcrição inválida. Tente novamente.');
+          if(this.notebook && !data.text.trim())throw new VoiceError(data.skipped === 'silencio' || data.skipped === 'curto'
+            ? 'A captura não detectou fala suficiente nesse trecho. Tente repetir a frase.'
+            : 'O motor do notebook não encontrou fala legível nesse trecho. Tente repetir a frase.');
+          outcome='ok';return data.text;
+        }
         const message = typeof data?.message === 'string' && data.message ? data.message : 'Não consegui transcrever agora.';
         // Erro do nosso lado (>= 500) vale uma nova tentativa; 4xx (limite, formato) não.
         lastError = new VoiceError(message, response.status >= 500);

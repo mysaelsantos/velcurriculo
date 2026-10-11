@@ -4,6 +4,7 @@ import { MicIcon, Spinner } from './VoiceInput';
 import VelVoiceBackdrop from './VelVoiceBackdrop';
 import { publishVoiceTestStatus, releaseVoiceTestStatus } from '../../services/voice/diagnostics';
 import { VOICE_PREFERENCE_EVENT } from '../../services/voice/voiceMode';
+import { isNotebookVoiceServer } from '../../services/voice/serverLabel';
 
 type Props = {
   value: string;
@@ -68,7 +69,7 @@ export default function VelVoiceCall({ value, onSend, onUtterance, busy, dictati
       </button>
     </div>
     <div className="vel-call-controls" aria-hidden={!active || undefined} {...(!active ? { inert: '' } : {})}>
-      <div className="vel-call-light"><VelVoiceBackdrop levelRef={levelRef} active={active} processing={active && busy} call /></div>
+      <div className="vel-call-light"><VelVoiceBackdrop levelRef={levelRef} active={active} processing={active && (busy || voice.transcribing)} call /></div>
       <button type="button" className="vel-call-control vel-press" aria-label={voice.muted ? 'Ativar microfone da chamada' : 'Silenciar microfone da chamada'}
         aria-pressed={voice.muted} title={voice.muted ? 'Ativar microfone' : 'Silenciar microfone'} onClick={voice.toggleMuted} disabled={preparing}>
         <span className="vel-call-action-icons" aria-hidden="true">
@@ -81,6 +82,6 @@ export default function VelVoiceCall({ value, onSend, onUtterance, busy, dictati
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
       </button>
     </div>
-    <span className="vel-call-status-sr" role="status" aria-live="polite">{voice.notice ?? voice.status}</span>
+    <span className={isNotebookVoiceServer() && (active || voice.notice) ? 'vel-call-test-status' : 'vel-call-status-sr'} role="status" aria-live="polite">{voice.notice ?? voice.status}</span>
   </div>;
 }

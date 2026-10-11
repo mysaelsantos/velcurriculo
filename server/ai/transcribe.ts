@@ -5,6 +5,8 @@ import { getSafeErrorMessage } from './validation.js';
 import { wavStats } from '../../shared/voiceWav.js';
 import { fixDomainWords, looksLikeSubtitleJunk } from '../../shared/voiceText.js';
 import { VOICE_PROVIDER_TIMEOUT_MS } from '../../shared/voiceRequestPolicy.js';
+import { requireWorkspaceSession } from '../security/workspaceTools.js';
+import { protectRequest, safeRequestError } from '../http/requestSecurity.js';
 
 /**
  * Transcrição de áudio (voz → texto) por Whisper hospedado no Groq.
@@ -53,7 +55,7 @@ export type TranscribeResult = {
   skipped?: 'curto' | 'silencio' | 'lixo';
 };
 
-export type TranscribeDeps = { fetch?: typeof fetch; apiKey?: string; model?: string };
+export type TranscribeDeps = { fetch?: typeof fetch; apiKey?: string; model?: string; provider?: 'groq' | 'notebook'; notebookUrl?: string; notebookToken?: string };
 
 /** Falha de provedor com a classe que importa para a resposta HTTP. */
 export class TranscribeError extends Error {
@@ -71,8 +73,12 @@ export const segmentoSuspeito = (s: GroqSegment) => (
 );
 
 export async function transcribeAudio(input: TranscribeInput, deps: TranscribeDeps = {}): Promise<TranscribeResult> {
+  const provider = deps.provider ?? process.env.VEL_STT_PROVIDER ?? 'groq';
+  if (provider !== 'groq' && provider !== 'notebook') throw new TranscribeError('config', 'VEL_STT_PROVIDER invalido');
   const apiKey = deps.apiKey ?? process.env.GROQ_API_KEY ?? '';
-  if (!apiKey) throw new TranscribeError('config', 'GROQ_API_KEY ausente');
+  const notebookToken = deps.notebookToken ?? process.env.VEL_STT_NOTEBOOK_TOKEN ?? '';
+  if (provider === 'groq' && !apiKey) throw new TranscribeError('config', 'GROQ_API_KEY ausente');
+  if (provider === 'notebook' && notebookToken.length < 32) throw new TranscribeError('config', 'Token privado do notebook ausente');
 
   // Barra o silêncio antes de pagar: só dá para medir WAV PCM16 (é o que o ditado envia).
   const stats = /wav|wave/.test(input.mimeType) ? wavStats(input.audio, 0.008) : null;
@@ -91,22 +97,37 @@ export async function transcribeAudio(input: TranscribeInput, deps: TranscribeDe
   // Explicit prompts remain available to trusted server callers; the public route never accepts one.
   if (input.prompt?.trim()) form.append('prompt', input.prompt.trim());
 
+  let url = GROQ_URL;
+  let body: BodyInit = form;
+  let headers: Record<string, string> = { Authorization: `Bearer ${apiKey}` };
+  if (provider === 'notebook') {
+    try {
+      const base = new URL(deps.notebookUrl ?? process.env.VEL_STT_NOTEBOOK_URL ?? 'http://127.0.0.1:8765');
+      if (base.username || base.password || base.search || base.hash ||
+        (base.protocol !== 'https:' && !(base.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname)))) throw new Error('URL invalida');
+      url = new URL('/v1/audio/transcriptions', base).href;
+    } catch { throw new TranscribeError('config', 'URL privada do notebook invalida'); }
+    headers = { Authorization: `Bearer ${notebookToken}`, 'Content-Type': 'application/json' };
+    body = JSON.stringify({ audio: Buffer.from(input.audio).toString('base64'), mimeType: input.mimeType, language: input.language ?? 'pt' });
+  }
   let response: Response;
   try {
-    response = await (deps.fetch ?? fetch)(GROQ_URL, {
+    response = await (deps.fetch ?? fetch)(url, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}` },
-      body: form,
+      headers,
+      body,
+      redirect: 'error',
       signal: AbortSignal.timeout(VOICE_PROVIDER_TIMEOUT_MS),
     });
   } catch (error) {
     throw new TranscribeError('provedor', `rede/timeout: ${getSafeErrorMessage(error)}`);
   }
 
-  if (response.status === 429) throw new TranscribeError('limite', 'Groq 429');
-  if (response.status === 401 || response.status === 403) throw new TranscribeError('config', `Groq ${response.status}`);
-  if (response.status === 400) throw new TranscribeError('entrada', 'Groq 400 (áudio não aceito)');
-  if (!response.ok) throw new TranscribeError('provedor', `Groq ${response.status}`);
+  const providerName = provider === 'notebook' ? 'Notebook' : 'Groq';
+  if (response.status === 429 || (provider === 'notebook' && response.status === 503)) throw new TranscribeError('limite', `${providerName} ${response.status}`);
+  if (response.status === 401 || response.status === 403) throw new TranscribeError('config', `${providerName} ${response.status}`);
+  if (response.status === 400) throw new TranscribeError('entrada', `${providerName} 400 (áudio não aceito)`);
+  if (!response.ok) throw new TranscribeError('provedor', `${providerName} ${response.status}`);
 
   let data:GroqVerbose;
   try {data=await response.json() as GroqVerbose;}
@@ -125,6 +146,18 @@ const decodeBase64 = (value: string) => new Uint8Array(Buffer.from(value, 'base6
 
 export async function handleTranscribeAudio(req: VercelRequest, res: VercelResponse, deps: TranscribeDeps = {}) {
   const start = performance.now();
+  let effectiveDeps = deps;
+  if (req.body?.provider !== undefined) {
+    if (req.body.provider !== 'notebook') return res.status(400).json({ message: 'Motor de teste inválido.' });
+    try {
+      requireWorkspaceSession(req);
+      await protectRequest(req, 'stt-notebook', 60);
+    } catch (error) {
+      const safe = safeRequestError(error);
+      return res.status(safe.status).json({ message: safe.status === 403 ? 'O acesso desenvolvedor expirou ou está ausente. Envie o código novamente para testar o notebook.' : safe.message });
+    }
+    effectiveDeps = { ...deps, provider: 'notebook' };
+  }
   if (!tokenDeServicoValido(req)) {
     const permitido = await dentroDoLimite(ipDaRequisicao(req), limitePorHora(), 'stt');
     if (!permitido) return res.status(429).json({ message: 'Muitos áudios em pouco tempo. Tente de novo em alguns minutos.' });
@@ -142,7 +175,7 @@ export async function handleTranscribeAudio(req: VercelRequest, res: VercelRespo
   const ready = performance.now();
   const timing = () => res.setHeader('Server-Timing', `guard;dur=${(ready-start).toFixed(1)}, provider;dur=${(performance.now()-ready).toFixed(1)}`);
   try {
-    const result = await transcribeAudio({ audio, mimeType, language: typeof req.body?.language === 'string' ? req.body.language : 'pt' }, deps);
+    const result = await transcribeAudio({ audio, mimeType, language: typeof req.body?.language === 'string' ? req.body.language : 'pt' }, effectiveDeps);
     timing();return res.status(200).json({ text: result.text, skipped: result.skipped ?? null });
   } catch (error) {
     timing();

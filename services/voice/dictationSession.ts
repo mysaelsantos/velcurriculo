@@ -5,6 +5,7 @@ import { RemoteBackend } from './remoteBackend';
 import { VOICE_SETTLE_TIMEOUT_MS } from '../../shared/voiceRequestPolicy';
 import type { LocalVoiceProfile } from './localProfiles';
 import { nextVoiceSession, recordVoiceMeasurement } from './diagnostics';
+import { voiceServerLabel } from './serverLabel';
 import {
   VoiceError,
   type DictationCallbacks,
@@ -117,7 +118,7 @@ export class DictationSession {
     finally {
       if (!this.cancelled) recordVoiceMeasurement({
         session: this.diagnosticSession, phase, provider: backend.kind,
-        profile: backend.kind === 'local' ? this.options.localProfile?.label ?? 'Whisper Base' : 'Groq',
+        profile: backend.kind === 'local' ? this.options.localProfile?.label ?? 'Whisper Base' : voiceServerLabel(),
         elapsedMs: performance.now() - started, success,
       });
     }
@@ -152,7 +153,7 @@ export class DictationSession {
       if (this.mode === 'local' && this.options.allowServerFallback !== false) {
         // Modelo local não carregou (rede, memória, GPU): segue pelo servidor em vez de travar.
         try {
-          await this.switchToServer('Não consegui carregar a voz local; usando Groq no modo misto.');
+          await this.switchToServer(`Não consegui carregar a voz local; usando ${voiceServerLabel()} no modo misto.`);
         } catch (fallbackError) {
           this.fail(fallbackError);
           return;
@@ -261,7 +262,7 @@ export class DictationSession {
       }
       if (spare) {
         try {
-          await this.switchToServer('A voz local falhou; usando Groq no modo misto.');
+          await this.switchToServer(`A voz local falhou; usando ${voiceServerLabel()} no modo misto.`);
           if (this.cancelled) return;
           const remote = this.backend!;
           slot.text = cleanTranscript(await this.measure('final', remote, () => remote.final(spare)));

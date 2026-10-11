@@ -3,14 +3,17 @@ import { Mic } from 'lucide-react';
 import { readVoicePreference, readLocalVoiceProfile, writeVoicePreference, VOICE_PREFERENCE_EVENT, type VoicePreference } from '../../services/voice/voiceMode';
 import { subscribeVoiceMeasurements, voiceMeasurements, subscribeVoiceTestStatus, voiceTestStatus } from '../../services/voice/diagnostics';
 import './velIntentDiagnostics.css';
+import { voiceServerLabel, isNotebookVoiceServer, selectVoiceServer, LOCAL_NOTEBOOK_BUILD } from '../../services/voice/serverLabel';
 
 /** Somente dentro do card desenvolvedor; abrir este painel não liga o microfone. */
 export default function VoiceTestPanel({ disabled = false, onContinue }: { disabled?: boolean; onContinue: () => void }) {
   const [preference, setPreference] = useState(readVoicePreference);
+  const [server, setServer] = useState(() => isNotebookVoiceServer() ? 'notebook' : 'groq');
+  const [selectionError, setSelectionError] = useState('');
   const measurements = useSyncExternalStore(subscribeVoiceMeasurements, voiceMeasurements);
   const voice = useSyncExternalStore(subscribeVoiceTestStatus, voiceTestStatus);
   useEffect(() => {
-    const update = () => setPreference(readVoicePreference());
+    const update = () => { setPreference(readVoicePreference()); setServer(isNotebookVoiceServer() ? 'notebook' : 'groq'); };
     window.addEventListener(VOICE_PREFERENCE_EVENT, update);
     return () => window.removeEventListener(VOICE_PREFERENCE_EVENT, update);
   }, []);
@@ -23,15 +26,26 @@ export default function VoiceTestPanel({ disabled = false, onContinue }: { disab
   return <aside aria-label="Teste de voz" className="vel-intent-diagnostics vel-intent-embedded">
     <section className="vel-intent-panel">
       <header><span className="vel-intent-icon"><Mic size={22}/></span><div><strong>Teste de voz</strong><p>Compare os motores de transcrição no seu aparelho.</p></div></header>
+      {!LOCAL_NOTEBOOK_BUILD && <label className="vel-intent-feedback">Servidor de voz
+        <select aria-label="Servidor de voz" value={server} disabled={disabled} onChange={event => {
+          if (disabled) return;
+          try { selectVoiceServer(event.target.value as 'groq' | 'notebook'); writeVoicePreference('servidor'); setSelectionError(''); }
+          catch { setSelectionError('Não consegui guardar a escolha nesta aba. Permita o armazenamento para testar o notebook.'); }
+        }}>
+          <option value="groq">Groq</option><option value="notebook">Notebook · Whisper Turbo</option>
+        </select>
+      </label>}
+      {server === 'notebook' && <p>O notebook precisa permanecer ligado e conectado. Em produção, o teste exige acesso desenvolvedor válido; se expirar, envie o código novamente. Falhas não enviam o áudio ao Groq.</p>}
+      {selectionError && <p role="alert" className="vel-intent-error">{selectionError}</p>}
       <label className="vel-intent-feedback">Motor de transcrição
         <select aria-label="Motor de transcrição" disabled={disabled} value={preference} onChange={event => change(event.target.value as VoicePreference)}>
           <option value="local">{profile.label} · somente local</option>
-          <option value="misto">{profile.label} + Groq · misto</option>
-          <option value="servidor">Groq · servidor</option>
+          <option value="misto">{profile.label} + {voiceServerLabel()} · misto</option>
+          <option value="servidor">{voiceServerLabel()} · servidor</option>
         </select>
       </label>
       <p role="status">{preparing ? voice.progress === null ? 'Preparando o motor…' : `Baixando/preparando: ${voice.progress}%`
-        : active ? `Microfone ativo · ${voice.mode === 'local' ? profile.label : 'Groq'}` : 'Microfone desligado.'}</p>
+        : active ? `Microfone ativo · ${voice.mode === 'local' ? profile.label : voiceServerLabel()}` : 'Microfone desligado.'}</p>
       {preference !== 'servidor' && <p>Pesos {profile.label}: aproximadamente {Math.round(profile.weightBytes / 1_000_000)} MB. O download começa ao ligar o microfone.</p>}
       <div className="vel-intent-details"><dl>
         <dt>Última preparação{prepared ? ` (${prepared.profile})` : ''}</dt><dd>{prepared ? `${(prepared.elapsedMs / 1000).toFixed(2)} s${!prepared.success ? ' · falhou' : ''}` : '—'}</dd>
