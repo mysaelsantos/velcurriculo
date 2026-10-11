@@ -10,6 +10,7 @@
  */
 
 import { acousticRms, SteadyNoiseTracker } from './voiceActivity.js';
+import { VOICE_END_SILENCE_MS } from './voiceRuntimePolicy.js';
 
 export type SegmenterOptions = {
   sampleRate: number;
@@ -28,7 +29,7 @@ export type SegmenterOptions = {
 export const DEFAULT_SEGMENTER: SegmenterOptions = {
   sampleRate: 16000,
   preRollMs: 400,
-  silenceMs: 700,
+  silenceMs: VOICE_END_SILENCE_MS,
   minSpeechMs: 250,
   maxPhraseS: 15,
   vadMultiplier: 4,

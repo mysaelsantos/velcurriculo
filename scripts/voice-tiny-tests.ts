@@ -5,6 +5,8 @@ import { LocalBackend } from '../services/voice/localBackend';
 import { DictationSession } from '../services/voice/dictationSession';
 import { voiceMeasurements, voiceTestStatus, publishVoiceTestStatus, releaseVoiceTestStatus, subscribeVoiceTestStatus } from '../services/voice/diagnostics';
 import { VoiceError, type TranscriptionBackend, type DictationMode } from '../services/voice/types';
+import { isNotebookVoiceServer, selectVoiceServer, voiceServerLabel } from '../services/voice/serverLabel';
+import { nemotronLabProxy } from '../server/dev/nemotronLabProxy';
 
 const tests: Array<[string, () => unknown | Promise<unknown>]> = [];
 const test = (name: string, run: () => unknown | Promise<unknown>) => tests.push([name, run]);
@@ -33,39 +35,52 @@ test('Groq continua padrão, mesmo com GPU disponível', async () => {
   gpu(true); assert.equal(readVoicePreference(), 'servidor');
   assert.deepEqual(await resolveMode('servidor'), { mode: 'server', allowServerFallback: true });
 });
-test('URL explícita funciona mesmo com localStorage bloqueado', () => {
+test('URL local antiga não reativa Tiny, mesmo com armazenamento bloqueado', () => {
   denied = true; fakeUrl.search = '?voz=local&vozModelo=tiny-fp16';
-  assert.equal(readVoicePreference(), 'local'); assert.equal(readLocalVoiceProfile(), TINY_FP16); denied = false;
+  assert.equal(readVoicePreference(), 'servidor'); assert.equal(readLocalVoiceProfile(), TINY_FP16); denied = false;
 });
-test('misto é persistido e URL inválida não escolhe modelos arbitrários', () => {
+test('misto antigo e URL inválida mantêm somente o servidor', () => {
   fakeUrl.search = '?voz=misto&vozModelo=https://modelo.example';
-  assert.equal(readVoicePreference(), 'misto'); fakeUrl.search = '';
-  assert.equal(readVoicePreference(), 'misto'); assert.equal(readLocalVoiceProfile(), TINY_FP16);
+  stored.set('vel.voz', 'misto');
+  assert.equal(readVoicePreference(), 'servidor'); fakeUrl.search = '';
+  assert.equal(readVoicePreference(), 'servidor'); assert.equal(readLocalVoiceProfile(), TINY_FP16);
 });
-test('local Tiny exige FP16 e proíbe fallback', async () => {
+test('preferência local legada resolve Groq sem baixar pesos', async () => {
   gpu(true); const result = await resolveMode('local', TINY_FP16);
-  assert.equal(result.mode, 'local'); assert.equal(result.localProfile, TINY_FP16);
-  assert.equal(result.allowServerFallback, false); assert.ok(!result.unavailable);
+  assert.equal(result.mode, 'server'); assert.equal(result.localProfile, undefined);
+  assert.ok(!result.unavailable);
 });
 for (const [name, setup] of [
   ['sem GPU', () => gpu(false)], ['sem FP16', () => gpu(true, false)], ['adaptador fallback', () => gpu(true, true, true)],
   ['erro do driver', () => Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { gpu: { requestAdapter: async () => { throw Error('driver'); } } } })],
 ] as const) {
-  test(`${name}: local não vira Groq; misto pode usar Groq`, async () => {
+  test(`${name}: preferências antigas usam Groq sem consultar a GPU`, async () => {
     setup(); const local = await resolveMode('local', TINY_FP16);
-    assert.equal(local.mode, 'local'); assert.equal(local.unavailable, true); assert.equal(local.allowServerFallback, false);
+    assert.equal(local.mode, 'server'); assert.equal(local.unavailable, undefined);
     const mixed = await resolveMode('misto', TINY_FP16);
-    assert.equal(mixed.mode, 'server'); assert.match(mixed.notice!, /Groq.*misto/);
+    assert.equal(mixed.mode, 'server'); assert.equal(mixed.notice, undefined);
   });
 }
-test('misto com GPU começa local; Base legado não exige FP16', async () => {
-  gpu(true); assert.equal((await resolveMode('misto', TINY_FP16)).mode, 'local');
+test('GPU disponível e Base legado não reativam modelos locais', async () => {
+  gpu(true); assert.equal((await resolveMode('misto', TINY_FP16)).mode, 'server');
   gpu(true, false); assert.ok(!(await resolveMode('local', BASE_GPU)).unavailable);
 });
 test('trocar modo preserva parâmetros de UI e emite cancelamento sem reload', () => {
   fakeUrl.search = '?ui=vel&intentTest=1&voz=local'; writeVoicePreference('servidor');
   assert.equal(fakeUrl.searchParams.get('ui'), 'vel'); assert.equal(fakeUrl.searchParams.get('intentTest'), '1');
   assert.equal(readVoicePreference(), 'servidor'); assert.equal(events, 1);
+});
+
+test('seleções antigas não reativam notebook, nem proxy Nemotron com flag antiga', () => {
+  selectVoiceServer('notebook');
+  assert.equal(isNotebookVoiceServer(), false);
+  assert.equal(voiceServerLabel(), 'Groq');
+  writeVoicePreference('local');
+  assert.equal(readVoicePreference(), 'servidor');
+  assert.equal(fakeUrl.searchParams.has('vozModelo'), false);
+  const previous = process.env.VEL_NEMOTRON_LAB;
+  try { process.env.VEL_NEMOTRON_LAB = '1'; assert.deepEqual(nemotronLabProxy(), {}); }
+  finally { if (previous === undefined) delete process.env.VEL_NEMOTRON_LAB; else process.env.VEL_NEMOTRON_LAB = previous; }
 });
 
 test('backend envia Tiny, revisão fixa e FP16 ao worker; português e finais sem streaming', async () => {

@@ -1,8 +1,7 @@
 import type { DictationMode } from './types';
 import { BASE_GPU, TINY_FP16, type LocalVoiceProfile } from './localProfiles';
-import { voiceServerLabel } from './serverLabel';
 
-/** Servidor permanece o padrão. A escolha explícita é lembrada neste navegador. */
+/** Only Groq is active. Legacy preference types remain for offline experiments. */
 export type VoicePreference = 'servidor' | 'local' | 'misto';
 const STORAGE_KEY = 'vel.voz';
 const PROFILE_KEY = 'vel.voz.modelo';
@@ -22,8 +21,8 @@ function readChoice(key: string, parameter: string): string | null {
 }
 
 export function readVoicePreference(): VoicePreference {
-  const choice = readChoice(STORAGE_KEY, 'voz');
-  return validPreference(choice) ? choice : 'servidor';
+  // Old URLs and saved experimental choices must not reactivate local models.
+  return 'servidor';
 }
 
 export function readLocalVoiceProfile(): LocalVoiceProfile {
@@ -33,12 +32,11 @@ export function readLocalVoiceProfile(): LocalVoiceProfile {
 export function writeVoicePreference(preference: VoicePreference): void {
   // Remove a escolha anterior da URL sem recarregar ou perder o currículo em edição.
   const url = new URL(window.location.href);
-  url.searchParams.set('voz', preference);
-  url.searchParams.set('vozModelo', 'tiny-fp16');
+  url.searchParams.set('voz', 'servidor');
+  url.searchParams.delete('vozModelo');
   window.history.replaceState(window.history.state, '', url);
   try {
-    window.localStorage.setItem(STORAGE_KEY, preference);
-    window.localStorage.setItem(PROFILE_KEY, 'tiny-fp16');
+    window.localStorage.setItem(STORAGE_KEY, 'servidor');
   } catch { /* A URL continua sendo a fonte da preferência. */ }
   window.dispatchEvent(new Event(VOICE_PREFERENCE_EVENT));
 }
@@ -67,13 +65,6 @@ export type ResolvedVoiceMode = {
   unavailable?: boolean;
 };
 
-export async function resolveMode(preference: VoicePreference, profile = readLocalVoiceProfile()): Promise<ResolvedVoiceMode> {
-  if (preference === 'servidor') return { mode: 'server', allowServerFallback: true };
-  const support = await probeLocalSupport(profile.precision === 'fp16');
-  if (support.ok) return { mode: 'local', localProfile: profile, allowServerFallback: preference === 'misto' };
-  if (preference === 'misto') return { mode: 'server', allowServerFallback: true, notice: `${support.reason} Usando ${voiceServerLabel()} no modo misto.` };
-  return {
-    mode: 'local', localProfile: profile, allowServerFallback: false, unavailable: true,
-    notice: `${support.reason} Escolha voz=servidor ou voz=misto para usar ${voiceServerLabel()}.`,
-  };
+export async function resolveMode(_preference: VoicePreference, _profile?: LocalVoiceProfile): Promise<ResolvedVoiceMode> {
+  return { mode: 'server', allowServerFallback: true };
 }

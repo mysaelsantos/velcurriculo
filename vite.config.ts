@@ -3,6 +3,7 @@ import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { localVercelApiPlugin } from './server/dev/viteLocalApiPlugin';
 import { ortAssetsPlugin } from './server/dev/viteOrtAssetsPlugin';
+import { nemotronLabProxy } from './server/dev/nemotronLabProxy';
 
 // REMOVEMOS A CHAVE DE API DAQUI.
 // Ela não deve ser exposta no frontend.
@@ -41,7 +42,8 @@ export default defineConfig(({ mode }) => {
     return {
       server: {
         port: 3000,
-        host: '0.0.0.0',
+        host: process.env.VEL_NEMOTRON_LAB === '1' ? '127.0.0.1' : '0.0.0.0',
+        proxy: nemotronLabProxy(),
         allowedHosts: ['nav.velcurriculo.com.br', 'teste.velcurriculo.com.br'],
         /**
          * `artifacts/` fica fora do watcher.

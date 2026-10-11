@@ -5,16 +5,12 @@ import { getSafeErrorMessage } from './validation.js';
 import { wavStats } from '../../shared/voiceWav.js';
 import { fixDomainWords, looksLikeSubtitleJunk } from '../../shared/voiceText.js';
 import { VOICE_PROVIDER_TIMEOUT_MS } from '../../shared/voiceRequestPolicy.js';
-import { requireWorkspaceSession } from '../security/workspaceTools.js';
-import { protectRequest, safeRequestError } from '../http/requestSecurity.js';
 
 /**
  * Transcrição de áudio (voz → texto) por Whisper hospedado no Groq.
  *
- * Duas razões para existir no servidor, mesmo o ditado rodando no navegador quando dá:
- *  - aparelho sem WebGPU (ou que falha ao baixar o modelo local) cai aqui — medido: `whisper-base`
- *    em WASM de 1 thread não produz texto a tempo no celular;
- *  - qualidade: `large-v3-turbo` acerta "currículo"; `tiny`/`base` escrevem "corrículo".
+ * O site usa somente Groq: Tiny/Base e os servidores do notebook ficam fora do
+ * caminho ativo. A chave permanece no servidor; a captura e a segmentação são locais.
  *
  * Vive dentro de `api/enhance-text` (tarefa `transcribe_audio`) porque o projeto já usa as 12
  * funções do plano da Vercel. O áudio NÃO é gravado: passa pela memória e volta como texto.
@@ -73,7 +69,9 @@ export const segmentoSuspeito = (s: GroqSegment) => (
 );
 
 export async function transcribeAudio(input: TranscribeInput, deps: TranscribeDeps = {}): Promise<TranscribeResult> {
-  const provider = deps.provider ?? process.env.VEL_STT_PROVIDER ?? 'groq';
+  // Environment left by the notebook experiment cannot change the active site.
+  // Explicit dependency injection is retained for isolated transport tests.
+  const provider = deps.provider ?? 'groq';
   if (provider !== 'groq' && provider !== 'notebook') throw new TranscribeError('config', 'VEL_STT_PROVIDER invalido');
   const apiKey = deps.apiKey ?? process.env.GROQ_API_KEY ?? '';
   const notebookToken = deps.notebookToken ?? process.env.VEL_STT_NOTEBOOK_TOKEN ?? '';
@@ -146,17 +144,9 @@ const decodeBase64 = (value: string) => new Uint8Array(Buffer.from(value, 'base6
 
 export async function handleTranscribeAudio(req: VercelRequest, res: VercelResponse, deps: TranscribeDeps = {}) {
   const start = performance.now();
-  let effectiveDeps = deps;
+  const effectiveDeps = { ...deps, provider: 'groq' as const };
   if (req.body?.provider !== undefined) {
-    if (req.body.provider !== 'notebook') return res.status(400).json({ message: 'Motor de teste inválido.' });
-    try {
-      requireWorkspaceSession(req);
-      await protectRequest(req, 'stt-notebook', 60);
-    } catch (error) {
-      const safe = safeRequestError(error);
-      return res.status(safe.status).json({ message: safe.status === 403 ? 'O acesso desenvolvedor expirou ou está ausente. Envie o código novamente para testar o notebook.' : safe.message });
-    }
-    effectiveDeps = { ...deps, provider: 'notebook' };
+    if (req.body.provider !== 'groq') return res.status(400).json({ message: 'Somente a transcrição pelo Groq está ativa.' });
   }
   if (!tokenDeServicoValido(req)) {
     const permitido = await dentroDoLimite(ipDaRequisicao(req), limitePorHora(), 'stt');

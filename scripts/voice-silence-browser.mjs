@@ -15,20 +15,22 @@ try {
       if (url.origin !== origin) return route.abort();
       if (url.pathname === '/api/enhance-text') {
         const body = route.request().postDataJSON(); requests.push(body.task);
+        assert.equal(body.provider, undefined, 'old notebook preference leaked into the request');
         return route.fulfill({ contentType: 'application/json', body: JSON.stringify(body.task === 'transcribe_audio' ? { text: 'Minha idade é 24 anos.' } : { reply: '', edits: [] }) });
       }
       if (url.pathname.startsWith('/api/')) return route.fulfill({ contentType: 'application/json', body: '{}' });
       return route.continue();
     });
     await page.addInitScript(() => {
-      localStorage.setItem('vel.voz', 'servidor');
+      localStorage.setItem('vel.voz', 'local');
+      sessionStorage.setItem('vel.voz.servidor', 'notebook');
       const connection = new EventTarget(); Object.assign(connection, { saveData: true }); Object.defineProperty(navigator, 'connection', { configurable: true, value: connection });
       localStorage.setItem('vel:draft:v1', JSON.stringify({ t: Date.now(), resume: {
         personalInfo: { name: 'Ana Silva', jobTitle: 'Recepcionista', email: '', phone: '', address: '', age: '30', maritalStatus: '', cnh: '', linkedin: '', profilePicture: '' },
         summary: 'Atendimento ao público.', experiences: [], education: [], courses: [], languages: [], skills: [], style: { template: 'template-modern', color: '#0078e8', showQRCode: false },
       }, flow: { phase: 2, view: 'chat', step: 'contact', open: true, list: false, edit: false, dir: 1, done: ['name', 'role', 'bin', 'age'], msgs: [], bin: 'no', period: { start: { m: 1, y: 2022 }, end: { m: 10, y: 2026 }, current: true }, expIdx: 0, eduIdx: 0, rateShown: false } }));
     });
-    await page.goto(origin + '/?ui=vel', { waitUntil: 'networkidle' });
+    await page.goto(origin + '/?ui=vel&voz=local&vozModelo=tiny-fp16', { waitUntil: 'networkidle' });
     const restore = page.getByRole('button', { name: 'Continuar editando', exact: true }); if (await restore.isVisible()) await restore.click();
     await page.getByRole('button', { name: /^Conversa/ }).click();
     const composer = page.locator('.vel-composer-glass');

@@ -55,7 +55,7 @@ export default function VelWorkspaceCard({access,resume,onClose,onStartPixMock}:
   <div className="vel-workspace-options">{formats.map(({key,label,detail,Icon})=><OptionCard key={key} disabled={!!busy||expired} onClick={()=>void download(key)} icon={busy===key?<Loader2 size={22} color="#0056d6" className="vel-workspace-spinner"/>:<Icon size={22} color="#0056d6"/>} title={label} subtitle={detail} right={key!=='json'?<Download size={16} color="#8a94a6"/>:undefined}/>)}</div>
   <OptionCard disabled={!!busy||expired} title="Copiar link" subtitle="Enviar ao cliente para revisar e editar" icon={busy==='link'?<Loader2 size={22} color="#0056d6" className="vel-workspace-spinner"/>:<Link size={22} color="#0056d6"/>} onClick={()=>void copyLink()}/>
   <OptionCard disabled={!!busy||expired} title="Teste de interpretação" subtitle="Medir download, respostas e acertos" icon={<Activity size={22} color="#0056d6"/>} onClick={()=>{enableWorkspaceIntentTest(access.expiresAt);setTool('intent');}}/>
-  <OptionCard disabled={!!busy||expired} title="Teste de voz" subtitle="Comparar voz local, Groq e notebook" icon={<Mic size={22} color="#0056d6"/>} onClick={()=>setTool('voice')}/>
+  <OptionCard disabled={!!busy||expired} title="Teste de voz" subtitle="Medir a transcrição pelo Groq" icon={<Mic size={22} color="#0056d6"/>} onClick={()=>setTool('voice')}/>
   {onStartPixMock&&<OptionCard disabled={!!busy||expired} title="Simular Pix" subtitle="Gerar, expirar, pagar e testar o download" icon={<QrCode size={22} color="#0056d6"/>} onClick={onStartPixMock}/>}
   </>}
   {tool!=='tools'&&<button type="button" className="vel-workspace-back" onClick={()=>setTool('tools')}>Voltar às ferramentas</button>}

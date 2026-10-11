@@ -1,5 +1,6 @@
 import { rememberDownloadProof } from '../../services/paidDownloads';
 import { PAYMENT_CONFIRMATION_DURATION_MS } from '../../shared/paymentPresentation';
+import { ASSISTANT_REPLY_DELAY_MS } from '../../shared/voiceRuntimePolicy';
 import {tryWorkspaceEntry,type WorkspaceEntry} from '../../services/workspaceTools';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Education, Experience, QrLink, ResumeData } from '../../types';
@@ -385,7 +386,7 @@ export function useVelFlow(suspendPayments = false) {
       if (toastTimer.current) clearTimeout(toastTimer.current);
       toastTimer.current = later(() => {if(epoch===chatEpoch.current&&session===journal.current.session&&request===workspaceAttempt.current)setToast(null);}, 6000);
       after?.();
-    }, opts.delay || 900);
+    }, opts.delay ?? ASSISTANT_REPLY_DELAY_MS);
   }, [later]);
 
   const doFlash = useCallback((sec: string) => {

@@ -37,8 +37,8 @@ await transcribeAudio({ audio, mimeType: 'audio/wav' }, {
 });
 console.log('PASS notebook transport: private token, WAV payload, closed URL policy, failure without silent Groq fallback, original Groq multipart');
 
-// Production opt-in is authorized by the existing HttpOnly developer session,
-// never by a client URL, prompt, private token or provider name alone.
+// The experiment transport above is preserved for offline tests only.
+// No developer session or old environment can reactivate it through the site.
 process.env.NODE_ENV = 'test'; delete process.env.VERCEL;
 process.env.TRANSCRIBE_RATE_LIMIT_PER_HOUR = '0';
 const codeHash = createHash('sha256').update('controlled').digest('hex');
@@ -54,7 +54,7 @@ async function route(provider: unknown, session = '') {
   const req: any = {method:'POST',headers:{cookie:session},body:{audio:Buffer.from(audio).toString('base64'),mimeType:'audio/wav',...(provider === undefined ? {} : {provider})}};
   const res: any = {setHeader(){},status(value:number){status=value;return this;},json(value:unknown){data=value;return this;}};
   await handleTranscribeAudio(req,res,{provider:'groq',apiKey:'controlled',notebookToken:token,notebookUrl:'http://127.0.0.1:8765',fetch:async(url)=>{
-    providerCalls++; assert.equal(url,provider === 'notebook'?'http://127.0.0.1:8765/v1/audio/transcriptions':'https://api.groq.com/openai/v1/audio/transcriptions');
+    providerCalls++; assert.equal(url,'https://api.groq.com/openai/v1/audio/transcriptions');
     return Response.json({text:'Mude o nome para Marcos Santos.',duration:1});
   }});
   return {status,data,providerCalls};
@@ -62,9 +62,13 @@ async function route(provider: unknown, session = '') {
 const now = Math.floor(Date.now()/1000);
 assert.equal((await route(undefined)).providerCalls,1,'Public requests still use Groq');
 for (const session of ['',cookie(now-1),cookie(now+60)+'tampered']) {
-  const result = await route('notebook',session); assert.equal(result.status,403); assert.equal(result.providerCalls,0);
+  const result = await route('notebook',session); assert.equal(result.status,400); assert.equal(result.providerCalls,0);
 }
 assert.equal((await route('https://attacker.invalid',cookie(now+60))).status,400);
 const approved = await route('notebook',cookie(now+60));
-assert.equal(approved.status,200); assert.equal(approved.providerCalls,1);
-console.log('PASS notebook production opt-in: developer session required, expired/forged sessions rejected before provider, public Groq preserved');
+assert.equal(approved.status,400); assert.equal(approved.providerCalls,0);
+assert.equal((await route('groq')).providerCalls,1);
+process.env.VEL_STT_PROVIDER='notebook';
+assert.equal((await route(undefined)).providerCalls,1,'Stale notebook environment cannot reactivate experiment');
+delete process.env.VEL_STT_PROVIDER;
+console.log('PASS Groq-only route: notebook rejected even with developer session; stale environment ignored');

@@ -2,7 +2,15 @@
 
 Implementação: 9 de outubro de 2026.
 
-A barra mantém dois modos: o microfone dita no campo sem enviar, e o botão com ondas inicia a chamada contínua. Quando o campo contém texto além de espaços, esse segundo botão vira enviar. A pausa de 700 ms fecha a fala da chamada; a transcrição final entra automaticamente no mesmo `handleText` das mensagens digitadas. A captura permanece aberta durante a interpretação, execução, resposta e abertura de cards. Os microfones dos campos de resumo e experiência continuam como ditado e ficam indisponíveis durante a chamada para evitar duas capturas da mesma fala.
+A barra mantém dois modos: o microfone dita no campo sem enviar, e o botão com ondas inicia a chamada contínua. Quando o campo contém texto além de espaços, esse segundo botão vira enviar. A pausa de 500 ms fecha a fala da chamada; a transcrição final entra automaticamente no mesmo `handleText` das mensagens digitadas. A captura permanece aberta durante a interpretação, execução, resposta e abertura de cards. Os microfones dos campos de resumo e experiência continuam como ditado e ficam indisponíveis durante a chamada para evitar duas capturas da mesma fala.
+
+Atualização de 11/10/2026: somente Groq está ativo no site. Preferências locais/mistas antigas, parâmetros de URL, configuração de build do notebook e seleção por sessão não reativam os experimentos. A rota pública fixa Groq e rejeita pedidos ao notebook mesmo com sessão desenvolvedor. Os transportes experimentais permanecem preservados para testes isolados, sem proxy ou seleção na aplicação.
+
+A pausa passou de 700 para 500 ms: redução configurada de 200 ms, com resolução adicional de até um bloco de captura (64 ms a 16 kHz). A espera artificial padrão da resposta pronta passou de 900 para 120 ms; esperas explícitas de transições permanecem. Não há temporizador de transcrição parcial no backend remoto. Mantemos WAV PCM16 mono a 16 kHz, idioma `pt`, modelo Turbo e `verbose_json` para preservar filtros contra transcrições de ruído. Isso já segue a [orientação do Groq](https://console.groq.com/docs/speech-to-text). Nenhum ganho de rede/provedor foi medido com esses ajustes.
+
+Pausas internas abaixo de 500 ms são cobertas por regressão sintética. Pausas naturais maiores podem separar falas; a avaliação real de frases compostas e números no Android continua necessária. Não adotamos transcrição especulativa de janelas repetidas, que acrescentaria chamadas pagas e risco de execução incompleta. O Groq documenta cobrança mínima de 10 segundos por chamada. O card desenvolvedor mostra o limiar de pausa separado do tempo de transcrição. Os limites de segurança de silêncio, ruído, repetição, ordem, cancelamento e sessão continuam aplicados.
+
+Próximas medições: separar a pausa, preparação do WAV, requisição/resposta, `server_guard` (inclui o RPC de limite de uso), `server_provider` e resposta visível. Os tempos de rede e das regiões de Vercel/Supabase/Groq precisam ser medidos antes de alterar infraestrutura. A checagem de limite permanece ativa; não a removemos para ganhar velocidade. `Server-Timing` e o diagnóstico de processamento já registram as etapas de servidor. No localhost, `GROQ_API_KEY` precisa existir no ambiente privado; a chave Sensível da Vercel não pode ser exportada e não deve ser substituída pelo placeholder `[SENSITIVE]`.
 
 ## Fluxo e animação
 

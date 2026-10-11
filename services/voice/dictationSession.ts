@@ -68,7 +68,7 @@ export class DictationSession {
   private partialTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(private readonly options: SessionOptions) {
-    this.mode = options.mode;
+    this.mode = options.createBackend ? options.mode : 'server';
     this.cb = options.callbacks;
   }
 
@@ -168,7 +168,7 @@ export class DictationSession {
 
     this.ready = true;
     this.state('listening');
-    if (this.options.partials !== false) this.partialTimer = setInterval(() => this.maybeRequestPartial(), 350);
+    if (this.backend?.partial && this.options.partials !== false) this.partialTimer = setInterval(() => this.maybeRequestPartial(), 350);
   }
 
   /** Idempotente: duas frases falhando ao mesmo tempo trocam de backend uma única vez. */

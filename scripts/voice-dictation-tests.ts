@@ -245,6 +245,22 @@ test('segmentador: duas frases separadas por 1 s de silêncio saem separadas e e
   viva('frases separadas', frases.length, 2);
 });
 
+test('segmentador: fecha em 500 ms, mantém pausas internas menores e margens da palavra', () => {
+  for (const pause of [.2, .35, .45]) {
+    const seg = new Segmenter();
+    const events = feed(seg, cat(silence(.5), voiced(.6), silence(pause), voiced(.6), silence(.6)));
+    const closed = phrases(events);
+    ok(closed.length === 1, `pausa interna de ${pause}s dividiu o pedido`);
+    ok(closed[0].speechMs > 1000, 'a segunda parte da fala foi perdida');
+  }
+  const seg = new Segmenter();
+  feed(seg, cat(silence(.5), voiced(.6)));
+  ok(phrases(feed(seg, silence(.49))).length === 0, 'encerrou antes da pausa mínima');
+  const closed = phrases(feed(seg, silence(.08)));
+  ok(closed.length === 1, 'não encerrou em 500 ms mais um bloco de captura');
+  ok(closed[0].audio.length / 16000 >= .95, 'cortou as margens da fala');
+});
+
 test('segmentador: fala contínua é cortada no limite e o resto sai no flush', () => {
   const seg = new Segmenter();
   const events = feed(seg, voiced(20));
