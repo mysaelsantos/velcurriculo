@@ -46,14 +46,8 @@ export function resolveVelChatIntent(raw: string, resume: ResumeData, suggestion
   if (/^(?:ver|mostrar|mostre)(?: meu| o)? curriculo$/.test(t)) return { kind: 'view', view: 'cv' };
   if (/^(?:ver|mostrar|mostre)(?: a)? (?:conversa|chat)$/.test(t)) return { kind: 'view', view: 'chat' };
 
-  // A cor e o modelo têm valores fechados e podem ser aplicados sem depender do provedor.
+  // Visual edits use the same scoped rules as asynchronous interpretation below.
   const command = t.replace(/^(?:por favor,? )?(?:(?:eu )?(?:quero|queria|preciso|gostaria de)(?: de)? |(?:voce )?pode )/, '').replace(/ por favor$/, '').trim();
-  const color = command.match(/^(?:mude|mudar|troque|trocar|altere|alterar|coloque|colocar|deixe|deixar)(?: a)? cor(?: do (?:meu )?curriculo)? (?:para |pra |em |de )?(?:a |o )?(#[0-9a-f]{6}|azul escuro|verde claro|azul|verde|roxo|rosa|cinza|vermelho|laranja|preto)$/i)
-    || command.match(/^cor (?:a |o )?(#[0-9a-f]{6}|azul escuro|verde claro|azul|verde|roxo|rosa|cinza|vermelho|laranja|preto)$/i)
-    || command.match(/^(?:mude|mudar|troque|trocar|deixe|deixar|coloque|colocar)(?: o| meu| o meu)? curriculo (?:para |pra |em |na cor )?(?:a |o )?(#[0-9a-f]{6}|azul escuro|verde claro|azul|verde|roxo|rosa|cinza|vermelho|laranja|preto)$/i);
-  if (color) return { kind: 'edits', edits: [{ op: 'style', color: COLORS[color[1]] || color[1] }] };
-  const template = command.match(/^(?:(?:mude|mudar|troque|trocar|use|usar|coloque|colocar)(?: o)? )?modelo(?: do (?:meu )?curriculo)? (?:para |pra |em )?(classico|moderno|minimalista)$/);
-  if (template) return { kind: 'edits', edits: [{ op: 'style', template: ({ classico: 'classic', moderno: 'modern', minimalista: 'minimalist' } as const)[template[1] as 'classico' | 'moderno' | 'minimalista'] }] };
   if (/^(?:remova|remover|tire|tirar|exclua|excluir)(?: a minha| minha| a)? foto(?: do curriculo)?$/.test(command)) return { kind: 'edits', edits: [{ op: 'photo_remove' }] };
 
   if (/^(?:comecar do zero|novo curriculo|como comecar)$/.test(command)) return { kind: 'open', open: { step: 'start', mode: 'card', label: 'Como começar' } };

@@ -2,6 +2,7 @@ import type { ResumeData } from '../../../types.js';
 import type { VelEdit, VelClearCollection } from '../../../shared/velChatEdits.js';
 import { normalize, type DialogueContext, type Segment } from './index.js';
 import { mostRecentId, relativeMonth } from './dates.js';
+import { parseVelAge } from '../../../shared/velAge.js';
 
 export type NaturalOptions={dialogue?:DialogueContext;requestedAt?:number;intake?:string};
 const result=(text:string,target:string,operations:VelEdit[]):Segment<VelEdit>=>({text,target,kind:'edit',operations,evidence:'rule'});
@@ -64,8 +65,16 @@ function implicitCollection(text:string,resume:ResumeData,options:NaturalOptions
 /** Explicit collection/subfield rules. They never infer metadata for a new item. */
 export function interpretNatural(text:string,resume:ResumeData,options:NaturalOptions={}):Segment<VelEdit>|undefined {
   const maritalValues='(?:solteir[oa]|casad[oa]|divorciad[oa]|vi[uú]v[oa])';
+  const maritalAssertion=text.match(new RegExp(`^(?:eu )?(?:sou|estou)\\s+(${maritalValues})$`,'iu'));
   const marital=text.match(new RegExp(`^(?:troque|trocar|troca|mude|mudar|muda|altere|alterar|atualize|atualizar)\\s+(?:(?:(?:o |meu |o meu |a |minha |a minha )?(?:estado civil|status(?: civil| de relacionamento)?|situa[cç][aã]o (?:conjugal|de relacionamento)))\\s+)?(?:de\\s+(${maritalValues})\\s+)?(?:para|pra|por)\\s+(${maritalValues})$`,'iu'));
-  if(marital){const values:Record<string,string>={solteiro:'Solteiro(a)',solteira:'Solteiro(a)',casado:'Casado(a)',casada:'Casado(a)',divorciado:'Divorciado(a)',divorciada:'Divorciado(a)',viuvo:'Viúvo(a)',viuva:'Viúvo(a)'};return result(text,'maritalStatus',[{op:'set',field:'maritalStatus',value:values[normalize(marital[2])]}]);}
+  if(marital||maritalAssertion){const values:Record<string,string>={solteiro:'Solteiro(a)',solteira:'Solteiro(a)',casado:'Casado(a)',casada:'Casado(a)',divorciado:'Divorciado(a)',divorciada:'Divorciado(a)',viuvo:'Viúvo(a)',viuva:'Viúvo(a)'};return result(text,'maritalStatus',[{op:'set',field:'maritalStatus',value:values[normalize(marital?.[2]||maritalAssertion![1])]}]);}
+  const ageAssertion=text.match(/^(?:eu )?estou com\s+(.+?)(?:\s+de idade)?$/iu);
+  const ageChange=text.match(/^(?:mude|troque|altere|atualize)\s+(?:(?:a |minha |a minha )?idade)\s+de\s+(.+?)\s+(?:para|pra|por)\s+(.+)$/iu);
+  if((ageAssertion&&/\s+anos?(?: de idade)?$/iu.test(text))||ageChange){
+    const age=parseVelAge(ageChange?.[2]||ageAssertion![1]);
+    if(!age||(ageChange&&!parseVelAge(ageChange[1])))return {...pending(text,'age','Informe uma idade inteira entre 14 e 99 anos.'),issue:'invalid_value'};
+    return result(text,'age',[{op:'set',field:'age',value:age}]);
+  }
   const removeSkill='(?:remova|remover|retire|retirar|tire|tirar|apague|apagar|exclua|excluir)';
   const skillLabel='(?:habilidades?|compet[eê]ncias?|aptid(?:ão|ao|ões|oes))(?: e compet[eê]ncias?)?';
   const skillRemoval=text.match(new RegExp(`^${removeSkill}\\s+(?:(?:a |minha |a minha )?${skillLabel})\\s+(.+)$`,'iu'))
@@ -100,6 +109,14 @@ export function interpretNatural(text:string,resume:ResumeData,options:NaturalOp
   }
   const language=text.match(/^(?:meu |minha )?(ingl[eê]s|espanhol|franc[eê]s|alem[aã]o|portugu[eê]s)\s+[eé]\s+(b[aá]sico|intermedi[aá]rio|avan[cç]ado|fluente)$/iu);
   if(language){const names:Record<string,string>={ingles:'Inglês',espanhol:'Espanhol',frances:'Francês',alemao:'Alemão',portugues:'Português'},levels:Record<string,'Básico'|'Intermediário'|'Avançado'|'Fluente'>={basico:'Básico',intermediario:'Intermediário',avancado:'Avançado',fluente:'Fluente'};return result(text,'languages',[{op:'language',language:names[normalize(language[1])],level:levels[normalize(language[2])]}]);}
+  const languageLevel=text.match(/^(?:mude|troque|altere|atualize|ajuste|defina)\s+(?:(?:o |a |meu |minha |o meu |a minha )?(?:(?:n[ií]vel|profici[eê]ncia) (?:do|de) (?:meu )?)?(?:idioma )?)(ingl[eê]s|espanhol|franc[eê]s|alem[aã]o|portugu[eê]s|italiano|japon[eê]s|mandarim|libras|[aá]rabe)\s+(?:para|pra|por|como|em)\s+(?:o )?(?:n[ií]vel )?(b[aá]sico|intermedi[aá]rio|avan[cç]ado|fluente)$/iu)
+    ||text.match(/^(?:o |a |meu |minha |o meu |a minha )?(?:n[ií]vel|profici[eê]ncia) (?:do|de) (?:meu )?(ingl[eê]s|espanhol|franc[eê]s|alem[aã]o|portugu[eê]s|italiano|japon[eê]s|mandarim|libras|[aá]rabe)\s+[eé]\s+(?:o )?(?:n[ií]vel )?(b[aá]sico|intermedi[aá]rio|avan[cç]ado|fluente)$/iu);
+  if(languageLevel){
+    const matches=resume.languages.filter(item=>normalize(item.language)===normalize(languageLevel[1]));
+    if(matches.length!==1)return {...pending(text,'languages',matches.length?'Encontrei mais de um item desse idioma. Escolha qual deseja alterar.':'Esse idioma não está no currículo. Informe se deseja adicioná-lo.'),issue:'ambiguous_target'};
+    const levels:Record<string,'Básico'|'Intermediário'|'Avançado'|'Fluente'>={basico:'Básico',intermediario:'Intermediário',avancado:'Avançado',fluente:'Fluente'};
+    return {...result(text,'languages',[{op:'language',language:matches[0].language,level:levels[normalize(languageLevel[2])]}]),subfield:'languages.proficiency'};
+  }
   const copy=n.match(/^(?:copie|copiar|use|coloque) (?:o )?(?:mesmo )?(telefone|whatsapp|zap)(?: (?:para|no|como)| (?:do|de)) (?:o )?(telefone|whatsapp|zap)$/);
   const same=n.match(/^(?:meu )?(whatsapp|zap|telefone) (?:e|deve ser|fica) (?:o )?mesmo (?:do|que o) (telefone|whatsapp|zap)$/);
   if(copy||same){const from=copy?.[1]||same![2],to=copy?.[2]||same![1],source=from==='telefone'?'phone':'whatsappPhone',target=to==='telefone'?'phone':'whatsappPhone',value=resume.personalInfo[source];return value?result(text,target,[{op:'set',field:target,value}]):pending(text,target,'O número de origem está vazio. Informe o telefone completo com DDD.');}

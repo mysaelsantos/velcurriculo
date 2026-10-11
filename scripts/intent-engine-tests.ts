@@ -238,7 +238,7 @@ assert.equal((await interpret(request,{bank,embed:async()=>{throw new Error('Sim
 const wrongFieldBank={version:VEL_CATALOG_VERSION,model:'test-only',dimension:2,entries:[{id:'skills',vectors:[[1,0]],negatives:[[0,1]],threshold:.8,margin:.1}]};
 for(const message of ['Troque o template para vintage','Atualize a tonalidade para invisível']){
  const guarded=await interpret({...request,message},{bank:wrongFieldBank,embed:async()=>[[1,0]]});
- assert.equal(guarded.segments[0].target,'style',message);assert.equal(guarded.segments[0].kind,'open',message);assert.equal(guarded.segments[0].operations.length,0,message);
+ assert.equal(guarded.segments[0].target,'style',message);assert.equal(guarded.segments[0].kind,'clarify',message);assert.equal(guarded.segments[0].issue,'invalid_value',message);assert.equal(guarded.segments[0].operations.length,0,message);
 }checks++;console.log('PASS subcampo explícito não vira habilidades, mesmo com ranking favorável ao campo errado');
 const controller=new AbortController();controller.abort();let calls=0;
 assert.equal((await interpret(request,{bank,signal:controller.signal,embed:async()=>{calls++;return [[1,0]];}})).segments[0].operations.length,0);assert.equal(calls,0);checks++;

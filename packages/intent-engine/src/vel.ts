@@ -32,6 +32,7 @@ const remove = '(?:remova|remove|remover|retire|retirar|tire|tira|tirar|exclua|e
 const resumeFieldQualifier = '(?:(?:do|no) (?:meu )?curriculo|(?:neste|nesse) curriculo|que (?:aparece|esta) no (?:meu )?curriculo|(?:dos|nos) (?:meus )?dados pessoais)';
 const qrAction = '(?:ative|ativa|ativar|ligue|liga|ligar|mostre|mostra|mostrar|exiba|exibe|exibir|habilite|habilita|habilitar|desative|desativa|desativar|desligue|desliga|desligar|oculte|oculta|ocultar|esconda|esconde|esconder|desabilite|desabilita|desabilitar|remova|remove|remover|apague|apaga|apagar|tire|tira|tirar)';
 export const velColors: Record<string,string> = { azul:'#0078e8','azul escuro':'#002e9e',verde:'#065f46','verde claro':'#22c55e',roxo:'#7c3aed',rosa:'#db2777',cinza:'#374151',vermelho:'#dc2626',laranja:'#f97316',preto:'#0f1729' };
+const velTemplates:Record<string,'classic'|'modern'|'minimalist'>={classico:'classic',moderno:'modern',minimalista:'minimalist'};
 const trimRequest = trimIntentRequest;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function generationTarget(text: string): 'summary' | 'experiences' | undefined {
@@ -116,6 +117,10 @@ function nameSpellingHint(value:string):boolean {
 function textValue(d: Descriptor, raw: string, value: string): Segment<VelEdit> {
   if(d.id==='name'&&nameSpellingHint(value))return clarify(raw,d.id,'Como devo escrever o nome completo? Digite a grafia exata, sem as instruções sobre letras.','invalid_value');
   value = literalValue(value);
+  // Grammar around closed numeric values is not part of the value. Never use
+  // these transformations for names, addresses, free text or URLs.
+  if(d.id==='age')value=value.replace(/^de\s+/iu,'');
+  if(d.validator==='phone')value=value.replace(/^(?:o\s+(?:n[uú]mero\s+)?|n[uú]mero\s+)(?=[\d(+])/iu,'');
   if (d.id === 'age') {
     const age = parseVelAge(value);
     return age ? edit(raw, d.id, [{ op: 'set', field: 'age', value: age }]) : clarify(raw, d.id, 'Informe uma idade inteira entre 14 e 99 anos.','invalid_value');
@@ -130,6 +135,38 @@ function textValue(d: Descriptor, raw: string, value: string): Segment<VelEdit> 
     value = options[key] || value;
   }
   return edit(raw, d.id, [{ op: 'set', field: d.id as 'name', value }]);
+}
+function styleValue(raw:string,field:string,value:string):Segment<VelEdit> {
+  const header=normalize(field).replace(/^(?:o|a|meu|minha|o meu|a minha) /,'').replace(/^campo /,'')
+    .replace(/ (?:do|no) (?:meu )?curriculo$/,'');
+  const colorField=/^(?:cor|cor principal|tonalidade)$/.test(header);
+  const templateField=/^(?:modelo|template|layout)$/.test(header);
+  const visualField=/^(?:visual|estilo|curriculo)$/.test(header);
+  if(!colorField&&!templateField&&!visualField)return clarify(raw,'style','Não identifiquei qual parte do visual deseja alterar. Informe a cor ou o modelo do currículo.','ambiguous_target');
+  const n=normalize(literalValue(value));
+  const color=n.replace(/^(?:a |o )?(?:cor |tom )?/,'');
+  const template=n.replace(/^(?:o |a )?(?:(?:modelo|template|layout) )?/,'');
+  if(!templateField&&(velColors[color]||/^#[0-9a-f]{6}$/.test(color)))return {...edit(raw,'style',[{op:'style',color:velColors[color]||color}]),subfield:'style.color'};
+  if(!colorField&&velTemplates[template])return {...edit(raw,'style',[{op:'style',template:velTemplates[template]}]),subfield:'style.template'};
+  return clarify(raw,'style',colorField?'Informe uma cor disponível ou um código hexadecimal como #0078e8.':templateField?'Os modelos disponíveis são Clássico, Moderno e Minimalista.':'Informe a cor ou um dos modelos Clássico, Moderno e Minimalista.','invalid_value');
+}
+/** Explicit visual fields retain their identity, even when another value fits. */
+function styleRequest(raw:string):Segment<VelEdit>|undefined {
+  const source=trimRequest(raw),assignment=readAssignment(source);
+  if(/ (?:as|nas|das|minhas|as minhas) (?:habilidades|competencias|aptidoes)$/.test(normalize(source)))return;
+  const t=normalize(source),fields='(?:cor principal|cor|tonalidade|modelo|template|layout|visual|estilo)';
+  const replacement=t.match(new RegExp(`^${action} (?:(?:o|a|meu|minha|o meu|a minha) )?(${fields})(?: do (?:meu )?curriculo)? de (.+?) (?:para|pra|por) (.+)$`));
+  if(replacement){
+    const previous=styleValue(raw,replacement[1],replacement[2]),next=styleValue(raw,replacement[1],replacement[3]);
+    if(previous.kind!=='edit')return previous;
+    if(next.kind==='edit'&&previous.subfield!==next.subfield)return clarify(raw,'style','Informe se deseja alterar a cor ou o modelo.','ambiguous_target');
+    return next;
+  }
+  if(assignment&&/^(?:o |a |meu |minha |o meu |a minha )?(?:campo )?(?:cor|tonalidade|modelo|template|layout|visual|estilo)\b/.test(normalize(assignment.field)))return styleValue(raw,assignment.field,assignment.value);
+  const compact=t.match(new RegExp(`^(?:${action} (?:(?:o|a|meu|minha|o meu|a minha) )?)?(${fields})(?: do (?:meu )?curriculo)? (.+)$`));
+  if(compact)return styleValue(raw,compact[1],compact[2].replace(/^(?:para|pra|como|em|de|por) /,''));
+  const resumeStyle=t.match(new RegExp(`^${action} (?:(?:o|meu|o meu) )?curriculo (?:(na cor|no modelo|com a cor|com o modelo) |(?:para|pra|em) )?(.+)$`));
+  if(resumeStyle)return styleValue(raw,resumeStyle[1]?.includes('cor')?'cor':resumeStyle[1]?.includes('modelo')?'modelo':'visual',resumeStyle[2]);
 }
 function scalarAssignment(raw:string,qualifiedOnly=false,replacementOnly=false):Segment<VelEdit>|undefined {
   const source=trimRequest(raw),qualifier=qualifiedOnly?` ${resumeFieldQualifier}`:`(?: ${resumeFieldQualifier})?`;
@@ -200,13 +237,7 @@ function descriptorValue(d:Descriptor,raw:string,value:string,field:string,resum
     return textValue(d,raw,value);
   }
   const n=normalize(value);
-  if(d.id==='style') {
-    const color=n.replace(/^(?:a )?cor /,'').replace(/^(?:a|o) /,'');
-    if(velColors[color] || /^#[0-9a-f]{6}$/.test(color))return edit(raw,'style',[{op:'style',color:velColors[color] || color}]);
-    const template=n.replace(/^(?:o )?modelo /,'');
-    const templates:Record<string,'classic'|'modern'|'minimalist'>={classico:'classic',moderno:'modern',minimalista:'minimalist'};
-    if(templates[template])return edit(raw,'style',[{op:'style',template:templates[template]}]);
-  }
+  if(d.id==='style')return styleValue(raw,field,value);
   if(d.id==='languages') { const spec=languageSpec(value);return spec?edit(raw,d.id,[{op:'language',...spec}]):clarify(raw,d.id,'Informe idioma e nível Básico, Intermediário, Avançado ou Fluente.'); }
   if(d.id==='skills')return edit(raw,d.id,[{op:'skills',add:value.split(/[,;]/).map(v=>v.trim()).filter(Boolean),remove:[]}]);
   if(d.id==='courses')return edit(raw,d.id,[{op:'course_add',name:value,institution:'',year:''}]);
@@ -255,10 +286,6 @@ function interpretLegacySegment(raw: string, resume: ResumeData): Segment<VelEdi
     if (enabled && !value) return segment(raw, 'open', whatsapp ? 'whatsappPhone' : 'linkedin', [], whatsapp ? 'Informe o número do WhatsApp com DDD para ativar seu QR Code.' : 'Informe seu perfil do LinkedIn para ativar seu QR Code.');
     return { ...edit(raw, 'style', [{ op: 'style', ...(whatsapp ? { showQRCode: enabled } : { showLinkedinQr: enabled }) }]), subfield: whatsapp ? 'style.showQRCode' : 'style.showLinkedinQr' };
   }
-  const color = t.match(new RegExp(`^${action} (?:a )?cor(?: do (?:meu )?curriculo)? (?:para |pra |como |em |de )?(?:a |o )?(#[0-9a-f]{6}|azul escuro|verde claro|azul|verde|roxo|rosa|cinza|vermelho|laranja|preto)$`));
-  if (color) return edit(raw,'style',[{op:'style',color:velColors[color[1]] || color[1]}]);
-  const template=t.match(/^(?:(?:mude|troque|use|coloque) (?:o )?)?modelo(?: do (?:meu )?curriculo)? (?:para |pra |como |em )?(classico|moderno|minimalista)$/);
-  if(template) return edit(raw,'style',[{op:'style',template:({classico:'classic',moderno:'modern',minimalista:'minimalist'} as const)[template[1] as 'classico']}]);
   if (/^(?:eu )?nao (?:tenho|possuo) (?:cnh|habilitacao|carteira de motorista)$/.test(t)) return edit(raw, 'cnh', [{ op: 'set', field: 'cnh', value: 'Não possuo' }]);
   let v = capture(source, /^(?:eu )?tenho (.+)$/);
   if (v && / anos?$/.test(normalize(v))) return textValue(velCatalog.find(d => d.id === 'age')!, raw, v);
@@ -400,7 +427,10 @@ function needLanguageLevel(s:Segment<VelEdit>,resume:ResumeData):Segment<VelEdit
 export function interpretVelSegment(raw:string,resume:ResumeData,options:NaturalOptions={}):Segment<VelEdit> {
   if(resolveVelGreetingReply(raw))return segment(raw,'conversation');
   const analysis=analyzeMessage(raw,velEditableFields);
+  if(/^(?:eu )?(?:sou|estou)\b/iu.test(trimRequest(raw))&&/\?\s*$/.test(raw))return segment(raw,'conversation');
   if(analysis.condition||analysis.reason)return clarify(raw,analysis.field,analysis.reason,'condition');
+  const header=unquoted(analysis.text).split(/\s+(?:para|pra|por|como|em|é|eh)\s+|[:=]/iu)[0];
+  if(/\b(?:do|da) (?:meu|minha) (?:irmao|irma|pai|mae|amigo|amiga|filho|filha|colega|marido|esposa|chefe)\b|^(?:meu|minha) (?:irmao|irma|pai|mae|amigo|amiga|filho|filha|colega|marido|esposa|chefe)\b/.test(normalize(header)))return segment(raw,'conversation');
   if(analysis.correction&&/(?:,\s*(?:mas\s+)?é\s+|\s+mas\s+[eé]\s+)/iu.test(unquoted(readAssignment(analysis.text)?.value||'')))return clarify(raw,analysis.field,'Há mais de um valor afirmado. Qual devo usar?','condition');
   const denied=analysis.text.match(/^(.*?)\s+n[aã]o\s+[eé]\s+(.+)$/iu);
   if(denied){
@@ -416,6 +446,8 @@ export function interpretVelSegment(raw:string,resume:ResumeData,options:Natural
   if(generation)return segment(raw,'generate',generation);
   const qualified=analysis.negated?undefined:scalarAssignment(analysis.literalText,true)||scalarAssignment(analysis.literalText,false,true);
   if(qualified){qualified.text=raw;return qualified;}
+  const visual=analysis.negated?undefined:styleRequest(analysis.text);
+  if(visual){visual.text=raw;return visual;}
   const natural=interpretNatural(analysis.literalText,resume,options);
   if(natural){if(natural.pending?.targetIds)natural.pending.fingerprint=fingerprint(resume,natural.pending);return natural.kind==='edit'?{...natural,...edit(raw,natural.target!,natural.operations)}:natural;}
   if(analysis.negated)return segment(raw,'ignore',analysis.field,[],'Nenhuma alteração foi feita.');
@@ -522,7 +554,8 @@ export async function interpret(request: InterpretRequest<ResumeData>, options: 
   if(!continuation&&correction&&dialogue.lastTargets?.length===1&&velCatalog.find(d=>d.id===dialogue.lastTargets![0]&&['text','email','phone','age','enum','url'].includes(d.extractor)))segments=[textValue(velCatalog.find(d=>d.id===dialogue.lastTargets![0])!,request.message,trimRequest(correction[1]))];
   else if(!continuation&&correction&&dialogue.lastTargets?.length===1&&dialogue.lastTargets[0].includes('.')){
     const [parent,field]=dialogue.lastTargets[0].split('.');
-    if(['courses','education','experiences'].includes(parent)){
+    if(parent==='style'&&['color','template'].includes(field))segments=[styleValue(request.message,field==='color'?'cor':'modelo',trimRequest(correction[1]))];
+    else if(['courses','education','experiences'].includes(parent)){
       const collection=parent as 'courses'|'education'|'experiences',id=dialogue.selected?.[parent];
       segments=id&&request.context[collection].some(item=>item.id===id)?[{...edit(request.message,parent,[{op:parent==='courses'?'course_update':parent==='education'?'education_update':'experience_update',id,changes:{[field]:trimRequest(correction[1])}} as VelEdit]),subfield:dialogue.lastTargets[0]}]:[clarify(request.message,parent,'Escolha novamente o item que deseja corrigir.')];
     }else segments=[clarify(request.message,parent,'Informe o campo que deseja corrigir.')];

@@ -45,7 +45,7 @@ const spokenActions: Record<string,string> = {
 };
 export const spokenActionPattern = Object.keys(spokenActions).concat(['mantém','incluísse','excluísse','substituísse']).join('|');
 export const requestPrefixPattern = '(?:(?:por favor|por gentileza|gentileza|favor)[,:\\s]+|(?:eu )?(?:quero|queria|preciso|gostaria)(?: de)? que (?:(?:você|voce|vc) )?|(?:eu )?(?:quero|queria|preciso|gostaria de)\\s+|(?:(?:você|voce|vc) )?(?:pode|poderia|consegue|conseguiria)\\s+)';
-const commandAfterGreeting=new RegExp(`^(?:oi|ol[aá]|opa|bom dia|boa tarde|boa noite)[,!]?\\s+(?=${requestPrefixPattern}{0,4}(?:n[aã]o\\s+)?(?:${assignWords.join('|')}|${spokenActionPattern}|remova|remover|retire|retirar|tire|tirar|apague|apagar|exclua|excluir|substitua|copie|mantenha|ative|desative|escreva|gere|melhore|reescreva|revise)\\b)`,'iu');
+const commandAfterGreeting=new RegExp(`^(?:oi{1,3}|ol[aá]|opa|e a[ií]|bom dia|boa tarde|boa noite)(?:[, ]+vel)?[,!.?…]*\\s+(?=${requestPrefixPattern}{0,4}(?:n[aã]o\\s+)?(?:${assignWords.join('|')}|${spokenActionPattern}|remova|remover|retire|retirar|tire|tirar|apague|apagar|exclua|excluir|substitua|copie|mantenha|ative|desative|escreva|gere|melhore|reescreva|revise|meu|minha|me chamo|tenho|sou|estou)\\b)`,'iu');
 export const stripCommandGreeting=(message:string)=>message.trim().replace(commandAfterGreeting,'');
 /** Only command/field text may be approximated. Literal values are never passed here. */
 export function damerauLevenshtein(a: string, b: string): number {
@@ -117,6 +117,7 @@ export function analyzeMessage(message:string, descriptors:Descriptor[]=[]):Mess
   if(negatedTail)text=text.slice(0,negatedTail.index).trim();
   result.negated=new RegExp('^(?:'+negativeInstruction+'|nunca)\\b','iu').test(text);
   result.explicit=/^(?:ativ\w+|desativ\w+|lig\w+|deslig\w+|ocult\w+|mostr\w+|exib\w+|escond\w+|habilit\w+|desabilit\w+|col\w+|alter\w+|mud\w+|tro\w+|atual\w+|def\w+|preen\w+|ajust\w+|reg\w+|adic\w+|incl\w+|corr\w+|bot\w+|pon\w+|use|deixe|salv\w+|insir\w+|rem\w+|ret\w+|tir\w+|excl\w+|apag\w+|limp\w+|substit\w+|copi\w+|manten\w+|manter|meu|minha|me chamo|tenho)\b/.test(normalize(text));
+  result.explicit ||= /^(?:eu )?(?:sou|estou) (?:solteir[oa]|casad[oa]|divorciad[oa]|viuv[oa]|com .+ anos?(?: de idade)?)$/.test(normalize(text));
   const normalized=normalize(text);
   result.action=/^(?:rem|ret|tir|excl|apag|limp)/.test(normalized)?'remove':/^substit/.test(normalized)?'replace':/^copi/.test(normalized)?'copy':/^(?:manten|manter)/.test(normalized)?'keep':result.explicit?'assign':undefined;
   // Locate the assignment boundary before correcting approved aliases.

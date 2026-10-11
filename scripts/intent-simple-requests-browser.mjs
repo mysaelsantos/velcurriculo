@@ -5,7 +5,7 @@ import {collapseComposer} from './intent-browser-helpers.mjs';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE_PATH?pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href:'playwright');
 const origin=process.env.INTENT_TEST_ORIGIN||'http://127.0.0.1:3020';
 const browser=await chromium.launch({channel:'chrome',headless:true});
-const base={personalInfo:{name:'Ana Silva',jobTitle:'Caixa',email:'',phone:'11987654321',address:'',age:'30',maritalStatus:'Casado(a)',cnh:'',linkedin:'',profilePicture:''},summary:'',experiences:[],education:[],courses:[],languages:[],skills:['Excel'],style:{template:'template-modern',color:'#065f46',showQRCode:false}};
+const base={personalInfo:{name:'Ana Silva',jobTitle:'Caixa',email:'',phone:'11987654321',address:'',age:'30',maritalStatus:'Casado(a)',cnh:'',linkedin:'',profilePicture:''},summary:'',experiences:[],education:[],courses:[],languages:[{id:'l1',language:'Inglês',proficiency:'Básico'}],skills:['Excel'],style:{template:'template-modern',color:'#065f46',showQRCode:false}};
 try{for(const width of [390,1440]){
  const page=await browser.newPage({viewport:{width,height:900}}),errors=[];let aiCalls=0;
  page.on('pageerror',e=>errors.push(e.message));
@@ -39,6 +39,25 @@ try{for(const width of [390,1440]){
  d=await send('24');assert.equal(d.resume.personalInfo.age,'24');
  d=await send('Bom dia, troque meu status de relacionamento para casada');assert.equal(d.resume.personalInfo.maritalStatus,'Casado(a)');
  assert.equal(d.flow.msgs.at(-1).action?.label,'Desfazer');
+ d=await send('Use o layout minimalista.');assert.equal(d.resume.style.template,'template-minimalist');assert.equal(d.resume.style.color,'#0078e8');
+ assert.equal(d.flow.msgs.at(-1).action?.label,'Desfazer');assert.equal(await page.locator('.vel-composer-glass').getAttribute('data-collapsed'),'true');
+ // Undo must restore only the template and preserve the previously chosen color.
+ await page.getByRole('button',{name:'Desfazer',exact:true}).last().click();
+ await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.style.template==='template-modern');
+ d=await read();assert.equal(d.resume.style.color,'#0078e8');
+ d=await send('Mude o template para o clássico.');assert.equal(d.resume.style.template,'template-classic');
+ d=await send('Não, é moderno.');assert.equal(d.resume.style.template,'template-modern');assert.equal(d.resume.style.color,'#0078e8');
+ d=await send('Estou com 25 anos.');assert.equal(d.resume.personalInfo.age,'25');assert.equal(d.resume.personalInfo.name,'Ana Silva');
+ d=await send('Sou solteiro.');assert.equal(d.resume.personalInfo.maritalStatus,'Solteiro(a)');assert.equal(d.resume.personalInfo.jobTitle,'Caixa');
+ d=await send('Mude o número do meu WhatsApp para 21987654321.');assert.equal(d.resume.personalInfo.whatsappPhone,'21987654321');assert.equal(d.resume.personalInfo.phone,'11987654321');
+ d=await send('Mude o idioma inglês para intermediário.');assert.deepEqual(d.resume.languages,[{id:'l1',language:'Inglês',proficiency:'Intermediário'}]);
+ const beforeSocial=structuredClone(d.resume);
+ for(const message of ['Oi, Vel!','Oii, tudo bem?','Olá, tudo bem contigo?','Obrigado!','Tudo ótimo!']){
+  d=await send(message);assert.deepEqual(d.resume,beforeSocial);assert.equal(d.flow.msgs.at(-1).action,undefined);assert.equal(await page.locator('.vel-composer-glass').getAttribute('data-collapsed'),'true');
+ }
+ for(const message of ['Mude o modelo para azul.','Mude a cor para clássico.']){
+  d=await send(message);assert.deepEqual(d.resume,beforeSocial);assert(/modelos disponíveis|cor disponível/.test(d.flow.msgs.at(-1).text));
+ }
  assert.equal(aiCalls,0,'Clear commands and greetings must work with AI unavailable');assert.deepEqual(errors,[]);
  mkdirSync('artifacts/intent-engine/browser',{recursive:true});
  writeFileSync(`artifacts/intent-engine/browser/simple-${width}.json`,JSON.stringify({origin,width,aiCalls,errors,messages:d.flow.msgs.length,passed:true},null,2));

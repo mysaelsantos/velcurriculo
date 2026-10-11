@@ -117,9 +117,12 @@ try {
     // update the real resume before any "sim", preserving the same capture.
     for (const [message, fieldName, expected] of [
       ['Coloca minha idade como 23 anos.', 'age', '23'],
+      ['Eu estou com 24 anos.', 'age', '24'],
       ['Eu quero que você mude meu nome para Marcos Santos, pode ser?', 'name', 'Marcos Santos'],
       ['Queria que você trocasse o estado civil para casada.', 'maritalStatus', 'Casado(a)'],
       ['Troque o status de relacionamento para solteiro.', 'maritalStatus', 'Solteiro(a)'],
+      ['Eu sou divorciado.', 'maritalStatus', 'Divorciado(a)'],
+      ['Use o layout minimalista.', 'template', 'template-minimalist'],
       ['Mude a cor do currículo para a Azul.', 'color', '#0078e8'],
       ['Eu gostaria que você removesse a habilidade Photoshop.', 'skills', ['Excel']],
     ]) {
@@ -127,7 +130,7 @@ try {
       await page.evaluate(text => window.voiceCallbacks.onUtterance(text), message);
       await page.waitForFunction(({fieldName, expected, messagesBefore}) => {
         const draft = JSON.parse(localStorage.getItem('vel:draft:v1'));
-        const value = fieldName === 'skills' ? draft.resume.skills : fieldName === 'color' ? draft.resume.style.color : draft.resume.personalInfo[fieldName];
+        const value = fieldName === 'skills' ? draft.resume.skills : ['color','template'].includes(fieldName) ? draft.resume.style[fieldName] : draft.resume.personalInfo[fieldName];
         return JSON.stringify(value) === JSON.stringify(expected) && draft.flow.msgs.length >= messagesBefore + 2 && draft.flow.msgs.at(-1).role === 'asst';
       }, {fieldName, expected, messagesBefore});
       const response = await page.evaluate(() => JSON.parse(localStorage.getItem('vel:draft:v1')).flow.msgs.at(-1));
