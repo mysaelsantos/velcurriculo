@@ -189,7 +189,7 @@ try {
     assert.equal(await page.locator('.vel-action-toast-position[data-visible="true"]').count(),0);
     await page.waitForFunction(()=>getComputedStyle(document.querySelector('.vel-call-loading-ring')).opacity==='1');
     assert.equal(await controls.locator('.vel-call-loading-ring rect').evaluate(el=>getComputedStyle(el).animationDuration),'2.8s');
-    assert.equal(await controls.locator('.vel-call-loading-ring rect').evaluate(el=>getComputedStyle(el).strokeWidth),'1.4px');
+    assert.equal(await controls.locator('.vel-call-loading-ring rect').evaluate(el=>getComputedStyle(el).strokeWidth),'2px');
     await page.screenshot({path:new URL(`loading-contour-${viewport.width}.png`,output).pathname.replace(/^\/(\w:)/,'$1')});
     const originalViewport=page.viewportSize();await page.setViewportSize({width:viewport.width,height:520});await page.waitForTimeout(100);
     assert.equal(await page.locator('.vel-action-toast-position[data-visible="true"]').count(),0,'No floating thinking pill on a short viewport');
