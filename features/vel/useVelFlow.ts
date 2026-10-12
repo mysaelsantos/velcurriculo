@@ -783,7 +783,7 @@ export function useVelFlow(suspendPayments = false) {
         personalInfo: { ...resumeRef.current.personalInfo, ...(result.resume.personalInfo || {}) },
         style: resumeRef.current.style,
       };
-      const networks=applyImportedSocials(merged,result.socials||[],createId);merged=networks.resume;
+      const networks=applyImportedSocials(merged,result.socials||[],createId,resumeRef.current);merged=networks.resume;
       const importError=validateResumeImport(merged);
       if(importError)throw new Error(`Não apliquei a importação: ${importError}`);
       setResume(merged,'import',[

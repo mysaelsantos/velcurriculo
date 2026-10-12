@@ -440,11 +440,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (!sourceText.trim()) throw new Error('OCR_EMPTY');
     // Hyperlinks can exist even in a PDF whose visible text needs OCR.
-    const documentLinks=Array.isArray(req.body?.documentLinks)?req.body.documentLinks.slice(0,64).filter((v:unknown):v is string=>typeof v==='string'&&v.length<=2048&&/^https?:\/\//i.test(v)&&!/[\s<>]/.test(v)):[];
-    if(documentLinks.length)sourceText=documentLinks.join('\n')+'\n'+sourceText;
-
-    const extraction = await phase('extract',()=>extractStructuredDataWithDeepSeek(sourceText, mode, orcamento));
-    const socials=mode==='full_resume'?detectImportedSocials(sourceText):[];
+    const documentLinks:string[]=Array.isArray(req.body?.documentLinks)?req.body.documentLinks.slice(0,64).filter((v:unknown):v is string=>typeof v==='string'&&v.length<=2048&&/^https?:\/\//i.test(v)&&!/[\s<>]/.test(v)):[];
+    // Visible résumé text gets priority. Auxiliary URLs must not consume the
+    // extraction window; social detection still reads each bounded link separately.
+    let extractionText=sourceText.slice(0,60000),linkBudget=Math.min(8192,60000-extractionText.length);
+    for(const link of [...new Set(documentLinks)])if(link.length+1<=linkBudget){extractionText+='\n'+link;linkBudget-=link.length+1;}
+    const extraction = await phase('extract',()=>extractStructuredDataWithDeepSeek(extractionText, mode, orcamento));
+    const socials=mode==='full_resume'?detectImportedSocials(sourceText,documentLinks):[];
     if(mode==='full_resume'){
       const result=extraction.result as SanitizedResumeData;
       const linkedin=socials.find(s=>s.platform==='linkedin'&&s.url);

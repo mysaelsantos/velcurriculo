@@ -42,3 +42,17 @@ O card é compartilhado pela Vel e pelo editor clássico. A transição da impor
 ## Limites
 
 Estas evidências não certificam a leitura de todo arquivo ou reconhecimento de todo ícone pelo OCR. Um currículo com somente a imagem de um QR, sem URL/usuário textual ou hyperlink, exigiria uma etapa de decodificação ainda não incluída. Não se verifica se a conta existe ou pertence à pessoa. Um `@` de plataforma não catalogada precisa do link completo na opção Outra plataforma; não se inventa uma regra de URL para uma rede desconhecida.
+
+## Revisão adicional e correções
+
+A revisão reproduziu contra o commit `f251f37` quatro falhas: `Habilidades: GitHub Python` criava o perfil GitHub/Python; `Não tenho Instagram @marcos` ativava Instagram; dois links adjacentes separados por vírgula viravam um destino único; um telefone importado podia fazer surgir um quinto QR nativo, recusando a importação inteira. Também reproduziu a perda dos campos Word `fldSimple` e de instruções de hyperlink divididas em vários `instrText`.
+
+As correções verificam o contexto do rótulo, bloqueiam as declarações negativas e preservam a ordem das evidências. Reconhecem contatos coordenados por `e`, espaços ou separadores. Vírgulas só dividem URLs quando introduzem outro URL explícito; caracteres finais de caminhos fornecidos não são removidos indiscriminadamente. `instagram.companion` permanece um usuário, em vez de ser confundido com domínio. Perfis de um único segmento passam pela mesma validação de grafia dos usuários; links de repositórios e conteúdo com vários segmentos permanecem links. Portas incomuns nas plataformas conhecidas exigem correção. Essas verificações não consultam existência ou propriedade de contas.
+
+Durante a importação, o limite considera a quantidade completa de extras e contatos nativos. Contatos que só passam a ter QR depois da importação são apresentados para escolha quando não houver espaço, preservando os extras e IDs existentes. Os contatos continuam importados. Colisões de IDs não podem gerar duas redes com o mesmo identificador, inclusive no editor clássico. Nenhuma normalização em segundo plano de currículos antigos foi acrescentada.
+
+Word lê os campos simples e agrupa instruções apenas dentro de cada campo complexo, respeitando início, separador, fim e campos aninhados. Instruções incompletas e esquemas não web não geram destinos. A documentação primária confirma essas duas representações: [SimpleField](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.simplefield?view=openxml-3.0.1) e [FieldChar](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.fieldchar?view=openxml-3.0.1).
+
+Links auxiliares enviados após OCR não precedem mais o texto visível na janela de extração: recebem até 8.192 caracteres do espaço restante. A detecção local lê os destinos separadamente, dentro dos limites existentes, inclusive quando não cabem no prompt. Nenhuma chamada de IA adicional foi criada.
+
+Validação da revisão: 202 casos de importação (41 novos), contratos de IA incluindo excesso de links, 600 casos de robustez, 35 frases de coleções, 2.424 verificações de QR, layout textual de PDF, oito casos de upload, tipos e build. Navegador Vel em 390/1440 px: ambiguidade, plataforma conhecida, excedentes, novo contato com quatro extras, troca da seleção e isolamento de sessão; editor clássico e seis cenários de regressão de importação. As respostas dos provedores foram simuladas; os testes não certificam OCR de arquivos arbitrários nem Android físico.

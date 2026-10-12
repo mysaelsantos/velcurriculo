@@ -1707,7 +1707,7 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
                 ...extractedData,
                 style: resumeDataRef.current.style,
             };
-            const networks=applyImportedSocials(importedResumeData,socials||[],()=>crypto.randomUUID());importedResumeData=networks.resume;
+            const networks=applyImportedSocials(importedResumeData,socials||[],()=>crypto.randomUUID(),resumeDataRef.current);importedResumeData=networks.resume;
             commitResumeData(importedResumeData);
             setClassicImportSocials(networks.pending.length?{session:String(socialImportEpoch.current),open:true,items:networks.pending}:null);
 

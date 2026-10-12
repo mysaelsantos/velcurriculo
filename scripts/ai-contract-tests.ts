@@ -1367,6 +1367,15 @@ test('PDF que precisa de OCR preserva hyperlinks locais e ignora destinos nao we
  ok(res.statusCode===200,'PDF com OCR deve importar');ok(calls===2,'Hyperlinks nao exigem IA adicional');ok(body._meta.socials.length===1,'Somente hyperlink web valido deve ser considerado');ok(body._meta.socials[0].url==='https://github.com/marcos','Destino invisivel deve ser preservado');
 });
 
+test('links auxiliares nao podem retirar o texto visivel da janela de extracao',async()=>{
+ let prompt='';globalThis.fetch=async(_url,init)=>{prompt=String((init as any)?.body||'');return deepSeekResponse(JSON.stringify({personalInfo:{name:'Pessoa de Teste'},summary:'Perfil de teste',experiences:[],education:[],courses:[],languages:[],skills:[]}));};
+ const documentLinks=Array.from({length:64},(_,i)=>`https://example.com/${i}/`+'a'.repeat(1800));documentLinks[63]='https://github.com/marcos';
+ const payload='Nome: Pessoa de Teste\nResumo: Perfil de teste\nMARCADOR_DO_TEXTO_VISIVEL\n'+'Texto do currículo. '.repeat(3000);
+ const res=await call(analyzeHandler,{payload,mimeType:'text/plain',mode:'full_resume',documentLinks}),body=res.body as any;
+ ok(res.statusCode===200,'Arquivo com muitos links deve importar');ok(prompt.includes('MARCADOR_DO_TEXTO_VISIVEL'),'Links nao podem ocupar toda a janela');
+ ok(body._meta.socials.some((s:any)=>s.url==='https://github.com/marcos'),'Deteccao local preserva destinos mesmo fora da janela de extracao');
+});
+
 let failed = 0;
 
 try {

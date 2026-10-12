@@ -6,6 +6,7 @@ import {QR_PLATFORMS} from '../shared/qrPlatforms.js';
 import {getResumeQrEntries} from '../shared/qrContract.js';
 import {emptyResume} from '../features/vel/velModel.js';
 import {orderedPdfText} from '../shared/importPdfPages.js';
+import {validateResumeImport} from '../packages/intent-engine/src/execution.js';
 let count=0,ids=0;const id=()=>`test-${ids++}`;
 for(const [platform,raw,url]of [
  ['instagram','@marcossantos','https://instagram.com/marcossantos'],['github','@marcos-santos','https://github.com/marcos-santos'],['linkedin','@marcos-santos','https://linkedin.com/in/marcos-santos'],
@@ -59,4 +60,43 @@ const saved=chosen.pending.find(s=>s.resumeId);assert(saved);const restored=sele
 for(const keys of [['missing'],['linkedin','linkedin'],[...getResumeQrEntries(changed).map(e=>e.id),'pending:'+full.pending[0].id]]){const bad=selectImportedSocials(changed,full.pending,keys,id);assert(bad.issue);assert.deepEqual(bad.resume,changed);count++;}
 let cleanups=0;
 const text=await orderedPdfText({numPages:1,getPage:async()=>({getTextContent:async()=>({items:[{str:'GitHub',transform:[1,0,0,1,0,0],width:30}]}),getAnnotations:async()=>[{url:'https://github.com/marcos'},{url:'javascript:alert(1)'}],cleanup:()=>cleanups++})});assert(text.includes('https://github.com/marcos'));assert(!text.includes('javascript'));assert.equal(cleanups,1);count++;
+// Reviewed regressions: contact evidence, literal destinations and source order.
+for(const sentence of ['Não tenho Instagram @marcos','Não uso GitHub @marcos','Não incluir Instagram https://instagram.com/marcos','Sem conta no Instagram @marcos','Habilidades: GitHub Python','Experiência com Instagram marketing','Conhecimento: Instagram @marcos','Competências: GitHub Python']){
+ assert.deepEqual(detectImportedSocials(sentence),[],sentence);count++;
+}
+for(const separator of [',',';',' e ',' | ','\n',' ']){
+ const result=detectImportedSocials(`Instagram: @ana.silva${separator}GitHub: @marcos`);
+ assert.deepEqual(result.map(s=>s.platform),['instagram','github'],separator);assert.equal(result[0].url,'https://instagram.com/ana.silva');count++;
+}
+for(const separator of [',',';','\n',' ']){
+ assert.deepEqual(detectImportedSocials(`https://github.com/marcos${separator}https://instagram.com/ana`).map(s=>s.url),['https://github.com/marcos','https://instagram.com/ana']);count++;
+}
+assert.equal(resolveImportedSocial('instagram','instagram.companion').url,'https://instagram.com/instagram.companion');count++;
+for(const raw of ['https://example.com/versao.','https://example.com/a,b','https://example.com/a;']){assert.equal(resolveImportedSocial('site',raw).url,raw);assert.equal(detectImportedSocials(raw)[0].raw,raw);count++;}
+assert.equal(detectImportedSocials('(https://github.com/marcos)')[0].url,'https://github.com/marcos');count++;
+assert.equal(detectImportedSocials('https://github.com/marcos/projeto')[0].url,'https://github.com/marcos/projeto');count++;
+for(const [platform,raw]of [['github','https://github.com/abc_def'],['instagram','https://instagram.com/abc-def'],['github','https://github.com:3000/marcos'],['x','https://x.com/abcdefghijklmnop'],['github','https://github.com/a--b']] as const){assert(!resolveImportedSocial(platform,raw).url);count++;}
+assert.equal(detectImportedSocials('x'.repeat(60000),['https://github.com/marcos','javascript:alert(1)'])[0].url,'https://github.com/marcos');count++;
+assert.equal(detectImportedSocials('GitHub: @marcos',['https://github.com/marcos']).length,1);count++;
+// Contact fields can awaken enabled native QRs before social operations run.
+for(const native of ['whatsapp','linkedin','both'] as const){
+ const previous=emptyResume();previous.personalInfo.name='Pessoa de Teste';previous.style.showQRCode=true;previous.style.showLinkedinQr=true;
+ previous.qrLinks=['github','instagram','x','tiktok'].map((platform,i)=>({id:'old-'+i,platform,url:resolveImportedSocial(platform,'@marcos').url!}));
+ const snapshot=structuredClone(previous),merged=structuredClone(previous);
+ if(native!=='linkedin')merged.personalInfo.phone='31987654321';
+ if(native!=='whatsapp')merged.personalInfo.linkedin='https://linkedin.com/in/marcos';
+ assert(validateResumeImport(merged),'Baseline merged import must reproduce the capacity failure');
+ const applied=applyImportedSocials(merged,detectImportedSocials('LinkedIn: @marcos'),id,previous);
+ assert(!validateResumeImport(applied.resume));assert.deepEqual(applied.resume.qrLinks,previous.qrLinks);assert.equal(getResumeQrEntries(applied.resume).length,4);assert.deepEqual(previous,snapshot);
+ assert(applied.pending.some(s=>s.platform=== (native==='linkedin'?'linkedin':'whatsapp')));count++;
+}
+const collision=emptyResume();collision.qrLinks=[{id:'same-id',platform:'github',url:'https://github.com/marcos'}];
+const colliding=addImportedSocial(collision,{id:'social',resumeId:'same-id',platform:'instagram',raw:'@ana'},'new-id');assert(colliding.issue);assert.deepEqual(colliding.resume,collision);count++;
+// Word fields: simple, fragmented complex, nested, missing-end and non-URL instructions.
+const wordFixture=(xml:string)=>{const data=zipSync({'word/document.xml':strToU8(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${xml}</w:document>`)});return docxHyperlinks(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength));};
+assert.deepEqual(wordFixture('<w:fldSimple w:instr="HYPERLINK &quot;https://github.com/marcos&quot;"/>'),['https://github.com/marcos']);count++;
+const begin='<w:fldChar w:fldCharType="begin"/>',end='<w:fldChar w:fldCharType="end"/>',separate='<w:fldChar w:fldCharType="separate"/>';
+assert.deepEqual(wordFixture(begin+'<w:instrText> HYPER</w:instrText><w:instrText>LINK "https://github.</w:instrText><w:instrText>com/marcos"</w:instrText>'+separate+'<w:t>Perfil</w:t>'+end),['https://github.com/marcos']);count++;
+assert.deepEqual(wordFixture(begin+'<w:instrText> HYPERLINK "https://github.com/marcos"</w:instrText>'+separate+begin+'<w:instrText> DATE </w:instrText>'+end+end),['https://github.com/marcos']);count++;
+for(const xml of [begin+'<w:instrText>HYPERLINK "https://github.com/marcos"</w:instrText>','<w:fldSimple w:instr="HYPERLINK &quot;javascript:alert(1)&quot;"/>',begin+'<w:instrText>HYPER</w:instrText>'+end+begin+'<w:instrText>LINK "https://github.com/marcos"</w:instrText>'+end]){assert.deepEqual(wordFixture(xml),[]);count++;}
 console.log(`PASS ${count} import social cases: source evidence, platform URLs, unknown @, deduplication, four-QR capacity, inactive legacy data, hidden links and critical negatives`);
