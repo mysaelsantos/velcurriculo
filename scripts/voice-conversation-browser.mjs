@@ -166,10 +166,13 @@ try {
     const toast=page.locator('.vel-action-toast');await toast.getByRole('button',{name:'Desfazer',exact:true}).waitFor();
     await toast.getByRole('button',{name:'Abrir conversa',exact:true}).locator('span').evaluate(el=>{el.textContent='Qual é o valor correto? Informe somente o valor ou um comando completo.';});
     const toastBox=await toast.boundingBox();assert(toastBox.x>=0&&toastBox.x+toastBox.width<=viewport.width,'Multiline pill stays on screen');
-    assert.equal(await toast.evaluate(el=>getComputedStyle(el).borderRadius),'999px');
+    await page.waitForFunction(()=>document.querySelector('.vel-action-toast')?.dataset.multiline==='true');
+    assert.equal(await toast.evaluate(el=>getComputedStyle(el).borderRadius),'20px');
     assert.equal(await page.locator('.vel-action-toast-blur .gradual-blur-inner > div').count(),5);
     assert(await toast.evaluate(el=>Number(getComputedStyle(el).zIndex)>Number(getComputedStyle(el.parentElement.querySelector('.vel-action-toast-blur')).zIndex)),'Feedback stays above its blur');
     await page.screenshot({path:new URL(`glass-pills-${viewport.width}.png`,output).pathname.replace(/^\/(\w:)/,'$1')});
+    await toast.getByRole('button',{name:'Abrir conversa',exact:true}).locator('span').evaluate(el=>{el.textContent='Idade alterada.';});
+    await page.waitForFunction(()=>document.querySelector('.vel-action-toast')?.dataset.multiline==='false');assert.equal(await toast.evaluate(el=>getComputedStyle(el).borderRadius),'999px');
     await toast.getByRole('button',{name:'Desfazer',exact:true}).click();await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.age==='24');
     await toast.getByRole('button',{name:'Abrir conversa',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.vel-preview-viewport').dataset.active==='false');
     // Uma ação abre um card; o controle continua visível fora da barra recolhida.

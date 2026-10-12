@@ -417,6 +417,8 @@ function VelScreen({ active }: { active: boolean }) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   const headerLogoRef = useRef<SVGSVGElement>(null);
+  const toastMessageRef=useRef<HTMLButtonElement>(null);
+  const [toastMultiline,setToastMultiline]=useState(false);
   const [drawer, setDrawer] = useState(false);
   const [rootH, setRootH] = useState(760);
   const [rootW, setRootW] = useState(390);
@@ -621,6 +623,16 @@ function VelScreen({ active }: { active: boolean }) {
   const hidePlaceholder = inputFocused || voiceActive || callActive || input.length > 0;
   const ph = useRotatingPlaceholder(p2 ? PLACEHOLDERS_P2 : flow.step === 'name' ? PLACEHOLDERS_P1_NAME : PLACEHOLDERS_P1, hidePlaceholder);
   const showToast = !!v.toast && flow.view === 'cv' && !flow.open;
+  useLayoutEffect(()=>{
+    const message=toastMessageRef.current;
+    if(!showToast||!message){setToastMultiline(false);return;}
+    const measure=()=>{
+      const lineHeight=parseFloat(getComputedStyle(message).lineHeight);
+      setToastMultiline(Number.isFinite(lineHeight)&&message.clientHeight>lineHeight*1.5);
+    };
+    measure();const observer=new ResizeObserver(measure);observer.observe(message);
+    return()=>observer.disconnect();
+  },[showToast,v.toast?.text,v.toast?.typing]);
   const blocked = !v.workspace && (v.typing || (flow.step === 'pix' && v.pixState === 'checking'));
 
   /** Toque numa parte do currículo: abre o card dela já em modo edição (ver `velEditTarget`). */
@@ -821,8 +833,8 @@ function VelScreen({ active }: { active: boolean }) {
               <div className="vel-action-toast-position">
                 <div className="vel-action-toast-wrap">
                   <div className="vel-action-toast-blur" aria-hidden="true"><GradualBlur target="parent" position="top" height="100%" strength={1.5} divCount={5} curve="bezier" exponential={true} opacity={1} /></div>
-                  <div className="vel-action-toast">
-                    <button type="button" className="vel-action-toast-message" aria-label="Abrir conversa" onClick={() => selectView('chat')}>
+                  <div className="vel-action-toast" data-multiline={toastMultiline}>
+                    <button ref={toastMessageRef} type="button" className="vel-action-toast-message" aria-label="Abrir conversa" onClick={() => selectView('chat')}>
                       {v.toast?.typing && <Dots />}
                       {v.toast?.text && <span>{v.toast.text}</span>}
                     </button>
