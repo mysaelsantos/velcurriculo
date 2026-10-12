@@ -33,6 +33,8 @@ for(const [platform,raw]of [
  ['instagram','@nome-invalido'],['github','@nome_invalido'],['github','a--b'],['x','abcdefghijklmnop'],['discord','@marcossantos'],['site','@marcossantos'],['stackoverflow','@marcossantos'],['linkedin','Marcos Santos'],
 ] as const){assert(!resolveImportedSocial(platform,raw).url,platform+raw);count++;}
 const repeated=detectImportedSocials('GitHub: @marcos\nhttps://github.com/marcos\nInstagram: @marcos\nLinkedIn: @marcos');assert.equal(repeated.length,3);count++;
+for(const source of ['Mastodon: https://mastodon.social/@marcos','Bluesky: https://bsky.app/profile/marcos.bsky.social','https://rede-na-lista.example/marcos']){const s=detectImportedSocials(source);assert.equal(s.length,1);assert.equal(s[0].platform,undefined);count++;}
+for(const source of ['Instagram: https://github.com/marcos','LinkedIn: https://lnkd.in/exemplo']){const s=detectImportedSocials(source);assert.equal(s.length,1);assert(s[0].issue);assert.equal(s[0].url,undefined);count++;}
 const r=emptyResume();const first=applyImportedSocials(r,repeated,id);assert.equal(first.activated,3);assert.equal(first.pending.length,0);assert.equal(first.resume.style.showLinkedinQr,true);assert.equal(first.resume.personalInfo.linkedin,'https://linkedin.com/in/marcos');assert.equal(first.resume.qrLinks?.length,2);assert.deepEqual(r,emptyResume());count++;
 const second=applyImportedSocials(first.resume,repeated,id);assert.deepEqual(second.resume,first.resume);assert.equal(second.activated,0);count++;
 const none=applyImportedSocials(r,[],id);assert.deepEqual(none.resume,r);assert(!Object.hasOwn(none.resume,'qrLinks'));count++;

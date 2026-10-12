@@ -1391,7 +1391,7 @@ export function ImportedSocialCard({v}:{v:Pick<VelFlow,'resume'|'importSocials'|
     const built=platform?resolveImportedSocial(platform,input||unresolved.raw):null;
     const choose=(id:string)=>{const result=resolveImportedSocial(id,unresolved.raw);setPlatform(id);setError('');if(result.url){const issue=v.resolveImportSocial(unresolved.id,id);if(issue)setError(issue);}};
     return <div style={col(14)} data-import-social-card="unknown">
-      <StepTitle title={unresolved.platform?'Confira o link da rede':'Qual é a plataforma desse @?'} meta={sub(unresolved.platform?unresolved.issue||'Confira o link completo.':`Identifiquei ${unresolved.raw}, mas não identifiquei a plataforma. Escolha uma abaixo.`)} />
+      <StepTitle title={unresolved.platform?'Confira o link da rede':unresolved.raw.startsWith('@')?'Qual é a plataforma desse @?':'Qual é a plataforma desse link?'} meta={sub(unresolved.platform?unresolved.issue||'Confira o link completo.':`Identifiquei ${unresolved.raw}, mas não identifiquei a plataforma. Escolha uma abaixo.`)} />
       <input className="vel-input" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Buscar plataforma" aria-label="Buscar plataforma do @" style={inputStyle()} />
       <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:6,maxHeight:230,overflowY:'auto'}}>
         {results.map(p=><button key={p.id} className="vel-press-sm" onClick={()=>choose(p.id)} style={{...pill(platform===p.id),padding:'12px 8px',fontSize:12}}>{p.name}</button>)}

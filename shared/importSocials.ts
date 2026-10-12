@@ -53,11 +53,15 @@ export function detectImportedSocials(source:string):ImportedSocial[] {
  };
  for(const line of source.slice(0,60000).split(/\r?\n/)){
   const spans:Array<[number,number]>=[];
-  for(const m of line.matchAll(/(?:https?:\/\/|www\.)[^\s<>"“”]+|(?:[a-zA-Z0-9-]+\.)+(?:com|net|org|io|me|ee|tv|so|site)(?:\.[a-z]{2})?\/[^\s<>"“”]+/g)){
+  for(const m of line.matchAll(/(?:https?:\/\/|www\.)[^\s<>"“”]+|(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,63}\/[^\s<>"“”]+/g)){
    const raw=m[0].replace(/[),.;\]]+$/,'');const safe=safeWebLink(raw),platform=socialPlatform(safe);
    spans.push([m.index!,m.index!+m[0].length]);
-   if(platform)add(raw,platform);
+   const labeled=line.slice(0,m.index).match(new RegExp(`(?:^|[|,;])\\s*(${labelPattern})\\s*[:=–—-]?\\s*$`,'i'));
+   const declared=labeled?aliases.get(labeled[1].toLowerCase()):undefined;
+   if(declared)add(raw,declared);
+   else if(platform)add(raw,platform);
    else if(/(?:portf[oó]lio|meu site|site pessoal|blog pessoal|outra rede|outra plataforma)\s*[:=-]?\s*$/i.test(line.slice(0,m.index)))add(raw,'site');
+   else if(safe)add(raw);
   }
   for(const m of line.matchAll(/(?:^|[\s|,;])(?:whatsapp|whats app|zap)\s*[:=–—-]?\s*(\+?(?:\(\d{2}\)|\d)[\d\s().-]{8,24})(?=$|[|,;])/giu)){
    const start=m.index!+m[0].lastIndexOf(m[1]);if(spans.some(([a,b])=>start>=a&&start<b))continue;add(m[1].trim(),'whatsapp');spans.push([start,start+m[1].length]);

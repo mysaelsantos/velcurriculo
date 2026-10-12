@@ -1351,7 +1351,7 @@ test('erro de transporte no OCR vira 5xx, nao 422 nem 500 generico', async () =>
 });
 
 test('redes da importacao usam evidencia do texto, sem chamadas extras nem usuarios inventados',async()=>{
- let calls=0;globalThis.fetch=async()=>{calls++;return deepSeekResponse(JSON.stringify({personalInfo:{name:'Pessoa de Teste',linkedin:'https://linkedin.com/in/inventado'},summary:'Perfil de teste',experiences:[],education:[],courses:[],languages:[],skills:[]}));};
+ let calls=0;globalThis.fetch=async()=>{calls++;return deepSeekResponse(JSON.stringify({personalInfo:{name:'Pessoa de Teste',linkedin:'Pessoa'},summary:'Perfil de teste',experiences:[],education:[],courses:[],languages:[],skills:[]}));};
  const res=await call(analyzeHandler,{payload:'Nome: Pessoa de Teste\nResumo: Perfil de teste\nGitHub: @marcos\nInstagram: @marcos\n@semrede\nEmail: marcos@example.com',mimeType:'text/plain',mode:'full_resume'});
  const body=res.body as any;ok(res.statusCode===200,'Importacao com redes deve continuar valida');ok(calls===1,'Resolver redes nao pode criar chamadas ao provedor');ok(body.personalInfo.linkedin==='','LinkedIn inventado e ausente na fonte nao pode virar QR');
  ok(body._meta.socials.length===3,'Email nao pode virar usuario de rede');ok(body._meta.socials[0].url==='https://github.com/marcos','GitHub deve ter URL propria');ok(!body._meta.socials[2].platform,'@ desconhecido precisa de plataforma');

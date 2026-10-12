@@ -32,7 +32,7 @@ O card é compartilhado pela Vel e pelo editor clássico. A transição da impor
 
 ## Validação
 
-- 156 casos do resolvedor: plataformas, aliases, URLs, `@`, deduplicação, negativo, quatro ativos, seleção, IDs, valores manuais independentes, metadados inválidos e hyperlinks.
+- 161 casos do resolvedor: plataformas, aliases, URLs, `@`, deduplicação, negativo, quatro ativos, seleção, IDs, valores manuais independentes, metadados inválidos e hyperlinks. Links de redes fora do catálogo são preservados como pendências; rótulo e domínio divergentes não autorizam um QR. LinkedIn só é preenchido quando existe evidência identificada na fonte, evitando converter o nome da pessoa em usuário sugerido pelo modelo.
 - Contratos de IA: texto, imagem após OCR e PDF que precisa de OCR com hyperlinks locais; provedores simulados. A conversão não acrescenta chamadas ao provedor.
 - Interface Vel em 390/1440 px: plataforma conhecida escolhida, Outra plataforma, links ativos e excedentes, troca dos quatro, reabertura das alternativas e sessão nova. Importação de arquivo real preparada no navegador; resposta do provedor simulada.
 - Editor clássico: importação, ativação da rede conhecida e escolha da plataforma do `@`.
