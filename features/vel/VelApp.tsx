@@ -818,14 +818,18 @@ function VelScreen({ active }: { active: boolean }) {
         <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 9, display: 'flex', justifyContent: 'center', padding: keyboardOpen ? `0 ${desktop ? 24 : 12}px ${KB_PAD}px` : `0 ${desktop ? 24 : 12}px calc(${desktop ? 24 : 10}px + env(safe-area-inset-bottom))`, pointerEvents: 'none', visibility: v.intro ? 'hidden' : 'visible' }}>
           <div data-view-swipe-ignore style={{ position: 'relative', width: '100%', maxWidth: desktop ? 520 : 460, pointerEvents: 'auto' }}>
             {showToast && (
-              <div style={{ position: 'absolute', left: 0, right: 0, bottom: 'calc(100% + 12px)', zIndex: 2, display: 'flex', justifyContent: 'center' }}>
-                <div onClick={() => { v.setFlow(f => ({ ...f, view: 'chat' })); v.setUnread(0); v.setToast(null); }} style={{ maxWidth: '100%', boxSizing: 'border-box', background: '#fff', borderRadius: 20, boxShadow: '0 0 0 1px #e6e9ee,0 10px 30px rgba(15,23,41,.12)', padding: '10px 10px 10px 14px', display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', animation: 'vin .35s cubic-bezier(.2,.8,.2,1) both' }}>
-                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: BLUE, flex: 'none' }} />
-                  {v.toast?.typing && <Dots />}
-                  {v.toast?.text && <span style={{ fontSize: 13, lineHeight: 1.4, color: '#0f1729' }}>{v.toast.text}</span>}
+              <div className="vel-action-toast-position">
+                <div className="vel-action-toast-wrap">
+                  <div className="vel-action-toast-blur" aria-hidden="true"><GradualBlur target="parent" position="top" height="100%" strength={2} divCount={5} curve="bezier" exponential={true} opacity={1} /></div>
+                  <div className="vel-action-toast">
+                    <button type="button" className="vel-action-toast-message" aria-label="Abrir conversa" onClick={() => selectView('chat')}>
+                      {v.toast?.typing && <Dots />}
+                      {v.toast?.text && <span>{v.toast.text}</span>}
+                    </button>
                   {v.toast?.action && (
-                    <button onClick={e => { e.stopPropagation(); v.runAction(v.toast?.action); }} className="vel-hover-blue" style={{ flex: 'none', height: 34, border: 'none', borderRadius: 999, background: '#eff6ff', color: BLUE, padding: '0 12px', fontSize: 12.5, fontWeight: 500, cursor: 'pointer', whiteSpace: 'nowrap' }}>{v.toast.action.label}</button>
+                    <button onClick={() => v.runAction(v.toast?.action)} className="vel-action-toast-action vel-hover-blue">{v.toast.action.label}</button>
                   )}
+                  </div>
                 </div>
               </div>
             )}

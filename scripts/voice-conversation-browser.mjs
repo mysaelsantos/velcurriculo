@@ -82,6 +82,11 @@ try {
     assert.equal(await page.getByRole('textbox', { name: 'Mensagem para a Vel' }).count(), 0, 'chamada manteve barra acessível');
     assert.equal(await composer.getAttribute('data-call-active'), 'true');
     await page.waitForTimeout(500);
+    const controls=page.getByRole('group',{name:'Controles da conversa por voz'});
+    const pillBox=await controls.boundingBox();assert.equal(pillBox.width,96);assert.equal(pillBox.height,48);
+    const glass=await controls.evaluate(el=>getComputedStyle(el).backdropFilter);assert(glass.includes('blur'),'Voice controls need glass');
+    const buttons=await controls.getByRole('button').evaluateAll(els=>els.map(el=>el.getBoundingClientRect().toJSON()));
+    assert.equal(buttons[0].width,48);assert.equal(buttons[1].x,buttons[0].right,'Voice buttons share one pill');
     const hiddenBar = await composer.evaluate(el => ({ y: new DOMMatrixReadOnly(getComputedStyle(el).transform).m42, opacity: getComputedStyle(el).opacity }));
     assert.ok(hiddenBar.y > 0 && Number(hiddenBar.opacity) === 0, 'barra não desceu ao entrar em chamada');
     await page.getByRole('button', { name: 'Silenciar microfone da chamada' }).click();
@@ -155,6 +160,18 @@ try {
     assert.equal(aiRequests[0].mode, 'generate');
     assert.equal(aiRequests[0].generation.target, 'summary');
     assert.equal(await page.evaluate(() => window.voiceStarts), 1, 'Direct edits restarted the microphone');
+    // Presentation of action feedback: real edit, working undo and keyboard-accessible conversation link.
+    await page.getByRole('button',{name:'Currículo',exact:true}).click();
+    await page.evaluate(()=>window.voiceCallbacks.onUtterance('Coloque a idade como 26 anos'));
+    const toast=page.locator('.vel-action-toast');await toast.getByRole('button',{name:'Desfazer',exact:true}).waitFor();
+    await toast.getByRole('button',{name:'Abrir conversa',exact:true}).locator('span').evaluate(el=>{el.textContent='Qual é o valor correto? Informe somente o valor ou um comando completo.';});
+    const toastBox=await toast.boundingBox();assert(toastBox.x>=0&&toastBox.x+toastBox.width<=viewport.width,'Multiline pill stays on screen');
+    assert.equal(await toast.evaluate(el=>getComputedStyle(el).borderRadius),'999px');
+    assert.equal(await page.locator('.vel-action-toast-blur .gradual-blur-inner > div').count(),5);
+    assert(await toast.evaluate(el=>Number(getComputedStyle(el).zIndex)>Number(getComputedStyle(el.parentElement.querySelector('.vel-action-toast-blur')).zIndex)),'Feedback stays above its blur');
+    await page.screenshot({path:new URL(`glass-pills-${viewport.width}.png`,output).pathname.replace(/^\/(\w:)/,'$1')});
+    await toast.getByRole('button',{name:'Desfazer',exact:true}).click();await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.age==='24');
+    await toast.getByRole('button',{name:'Abrir conversa',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.vel-preview-viewport').dataset.active==='false');
     // Uma ação abre um card; o controle continua visível fora da barra recolhida.
     await page.evaluate(() => window.voiceCallbacks.onUtterance('Editar resumo'));
     await page.waitForFunction(() => document.querySelector('.vel-composer-glass')?.getAttribute('data-collapsed') === 'false');

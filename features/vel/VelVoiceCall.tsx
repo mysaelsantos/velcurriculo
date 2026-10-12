@@ -70,6 +70,7 @@ export default function VelVoiceCall({ value, onSend, onUtterance, busy, dictati
     </div>
     <div className="vel-call-controls" aria-hidden={!active || undefined} {...(!active ? { inert: '' } : {})}>
       <div className="vel-call-light"><VelVoiceBackdrop levelRef={levelRef} active={active} processing={active && (busy || voice.transcribing)} call /></div>
+      <div className="vel-call-pill vel-glass-pill" role="group" aria-label="Controles da conversa por voz">
       <button type="button" className="vel-call-control vel-press" aria-label={voice.muted ? 'Ativar microfone da chamada' : 'Silenciar microfone da chamada'}
         aria-pressed={voice.muted} title={voice.muted ? 'Ativar microfone' : 'Silenciar microfone'} onClick={voice.toggleMuted} disabled={preparing}>
         <span className="vel-call-action-icons" aria-hidden="true">
@@ -81,6 +82,7 @@ export default function VelVoiceCall({ value, onSend, onUtterance, busy, dictati
       <button type="button" className="vel-call-control vel-call-end vel-press" aria-label="Encerrar conversa por voz" title="Encerrar conversa por voz" onClick={voice.stop}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
       </button>
+      </div>
     </div>
     <span className={isNotebookVoiceServer() && (active || voice.notice) ? 'vel-call-test-status' : 'vel-call-status-sr'} role="status" aria-live="polite">{voice.notice ?? voice.status}</span>
   </div>;

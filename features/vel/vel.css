@@ -186,12 +186,28 @@
 .vel-call-action[data-send="true"] { color: #fff; background: #0056d6; }
 .vel-call-action:disabled { cursor: default; opacity: .45; }
 .vel-call-action-icons { position: relative; width: 24px; height: 24px; display: block; }
-.vel-call-controls { position: absolute; bottom: 12px; left: 0; right: 0; display: flex; align-items: center; justify-content: center; gap: 16px; pointer-events: none; opacity: 0; transform: translateY(18px) scale(.96); transition: bottom .5s cubic-bezier(.32,.72,0,1), opacity .22s ease, transform .42s cubic-bezier(.32,.72,0,1); }
+.vel-call-controls { position: absolute; bottom: 12px; left: 0; right: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; opacity: 0; transform: translateY(18px) scale(.96); transition: bottom .5s cubic-bezier(.32,.72,0,1), opacity .22s ease, transform .42s cubic-bezier(.32,.72,0,1); }
 .vel-voice-call[data-active="true"] .vel-call-controls { opacity: 1; transform: translateY(0) scale(1); pointer-events: auto; transition-delay: 0s, .09s, .07s; }
 .vel-voice-call[data-expanded="true"] .vel-call-controls { bottom: calc(100% + 10px); }
 .vel-call-control { position: relative; z-index: 1; width: 48px; height: 48px; box-shadow: 0 3px 14px rgba(15,23,41,.07); transition: color .2s ease, background .2s ease; }
 .vel-call-control[aria-pressed="true"] { background: #e6e9ee; color: #5f6b7f; }
 .vel-call-control:disabled { cursor: default; }
+.vel-glass-pill { border-radius: 999px; background: rgba(255,255,255,.64); -webkit-backdrop-filter: blur(36px) saturate(1.25); backdrop-filter: blur(36px) saturate(1.25); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.8), 0 4px 18px rgba(15,23,41,.08); }
+.vel-call-pill { position: relative; z-index: 1; display: flex; width: 96px; height: 48px; flex: none; overflow: hidden; }
+.vel-call-pill .vel-call-control { flex: none; background: transparent; box-shadow: none; }
+.vel-call-pill .vel-call-control[aria-pressed="true"] { background: rgba(15,23,41,.08); }
+.vel-call-pill .vel-call-control:active:not(:disabled) { background: rgba(15,23,41,.06); }
+.vel-call-pill .vel-call-control:focus-visible { outline: 2px solid #0056d6; outline-offset: -3px; }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .vel-glass-pill { background: rgba(255,255,255,.94); }
+}
+.vel-action-toast-position { position: absolute; left: 0; right: 0; bottom: calc(100% + 12px); z-index: 5; display: flex; justify-content: center; pointer-events: none; }
+.vel-action-toast-wrap { position: relative; isolation: isolate; max-width: 100%; min-width: 0; animation: vin .35s cubic-bezier(.2,.8,.2,1) both; }
+.vel-action-toast-blur { position: absolute; inset: -32px -12px -24px; z-index: 0; pointer-events: none; }
+.vel-action-toast { position: relative; z-index: 1; min-width: 0; max-width: 100%; box-sizing: border-box; border-radius: 999px; background: #fff; box-shadow: 0 0 0 .5px #e6e9ee,0 10px 30px rgba(15,23,41,.12); padding: 12px 20px; display: flex; align-items: center; gap: 10px; pointer-events: auto; }
+.vel-action-toast-message { min-width: 0; flex: 1; display: flex; align-items: center; border: 0; background: transparent; padding: 0; color: #0f1729; font-size: 13px; line-height: 1.5; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.vel-action-toast-action { flex: none; min-height: 36px; border: 0; border-radius: 999px; background: #eff6ff; color: #0056d6; padding: 0 12px; font-size: 12.5px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.vel-action-toast button:focus-visible { outline: 2px solid #0056d6; outline-offset: 3px; }
 .vel-call-end { color: #d92d20; }
 .vel-call-mute-slash { position: absolute; inset: 0; opacity: 0; transform: scale(.8); transition: opacity .18s ease, transform .22s ease; }
 .vel-call-mute-slash[data-active="true"] { opacity: 1; transform: scale(1); }
