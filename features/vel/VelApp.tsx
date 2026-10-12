@@ -8,6 +8,7 @@ import { StepBody, StepList, useStepMeta, type StepMeta } from './VelSteps';
 import VelIntro, { VelLogo } from './VelIntro';
 import VelResumePreview from './VelResumePreview';
 import VelViewToggle from './VelViewToggle';
+import VelActionToast from './VelActionToast';
 import {useVelViewSwipe,hasSwipeDialog} from '../../hooks/useVelViewSwipe';
 import {viewAfterSwipe,type SwipeDirection} from '../../shared/horizontalSwipe';
 import { ConfirmProvider, useConfirm } from './VelSortable';
@@ -417,8 +418,6 @@ function VelScreen({ active }: { active: boolean }) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   const headerLogoRef = useRef<SVGSVGElement>(null);
-  const toastMessageRef=useRef<HTMLButtonElement>(null);
-  const [toastMultiline,setToastMultiline]=useState(false);
   const [drawer, setDrawer] = useState(false);
   const [rootH, setRootH] = useState(760);
   const [rootW, setRootW] = useState(390);
@@ -623,16 +622,6 @@ function VelScreen({ active }: { active: boolean }) {
   const hidePlaceholder = inputFocused || voiceActive || callActive || input.length > 0;
   const ph = useRotatingPlaceholder(p2 ? PLACEHOLDERS_P2 : flow.step === 'name' ? PLACEHOLDERS_P1_NAME : PLACEHOLDERS_P1, hidePlaceholder);
   const showToast = !!v.toast && flow.view === 'cv' && !flow.open;
-  useLayoutEffect(()=>{
-    const message=toastMessageRef.current;
-    if(!showToast||!message){setToastMultiline(false);return;}
-    const measure=()=>{
-      const lineHeight=parseFloat(getComputedStyle(message).lineHeight);
-      setToastMultiline(Number.isFinite(lineHeight)&&message.clientHeight>lineHeight*1.5);
-    };
-    measure();const observer=new ResizeObserver(measure);observer.observe(message);
-    return()=>observer.disconnect();
-  },[showToast,v.toast?.text,v.toast?.typing]);
   const blocked = !v.workspace && (v.typing || (flow.step === 'pix' && v.pixState === 'checking'));
 
   /** Toque numa parte do currículo: abre o card dela já em modo edição (ver `velEditTarget`). */
@@ -829,22 +818,7 @@ function VelScreen({ active }: { active: boolean }) {
         {/* Painel inferior. Fica acima do cabeçalho (zIndex 8): quando sobe, ele e o blur cobrem o seletor e o logo, em vez de o seletor aparecer por cima do card. */}
         <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 9, display: 'flex', justifyContent: 'center', padding: keyboardOpen ? `0 ${desktop ? 24 : 12}px ${KB_PAD}px` : `0 ${desktop ? 24 : 12}px calc(${desktop ? 24 : 10}px + env(safe-area-inset-bottom))`, pointerEvents: 'none', visibility: v.intro ? 'hidden' : 'visible' }}>
           <div data-view-swipe-ignore style={{ position: 'relative', width: '100%', maxWidth: desktop ? 520 : 460, pointerEvents: 'auto' }}>
-            {showToast && (
-              <div className="vel-action-toast-position">
-                <div className="vel-action-toast-wrap">
-                  <div className="vel-action-toast-blur" aria-hidden="true"><GradualBlur target="parent" position="top" height="100%" strength={1.5} divCount={5} curve="bezier" exponential={true} opacity={1} /></div>
-                  <div className="vel-action-toast" data-multiline={toastMultiline}>
-                    <button ref={toastMessageRef} type="button" className="vel-action-toast-message" aria-label="Abrir conversa" onClick={() => selectView('chat')}>
-                      {v.toast?.typing && <Dots />}
-                      {v.toast?.text && <span>{v.toast.text}</span>}
-                    </button>
-                  {v.toast?.action && (
-                    <button onClick={() => v.runAction(v.toast?.action)} className="vel-action-toast-action vel-hover-blue">{v.toast.action.label}</button>
-                  )}
-                  </div>
-                </div>
-              </div>
-            )}
+            <VelActionToast key={v.voiceContext} toast={v.toast} active={showToast} onOpen={() => selectView('chat')} onAction={v.runAction} />
 
             {/*
               Blur atrás do painel, saindo da borda de cima: borra o fundo (currículo/conversa)

@@ -71,6 +71,7 @@
     "voice:notebook:stop": "powershell -NoProfile -ExecutionPolicy Bypass -File packages/voice-server/stop.ps1",
     "test:voice:browser": "node scripts/voice-presentation-browser.mjs",
     "test:voice:conversation": "node scripts/voice-conversation-browser.mjs",
+    "test:vel:action-toast": "node scripts/vel-action-toast-browser.mjs",
     "test:voice:silence": "node scripts/voice-silence-browser.mjs",
     "test:upload": "tsx scripts/import-file-validation-tests.ts",
     "test:pdf:text-layout": "tsx scripts/pdf-text-layout-tests.ts",
