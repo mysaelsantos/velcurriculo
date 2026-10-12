@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Education, Experience, QrLink, ResumeData } from '../../types';
 import { getImportFileValidationError } from '../../services/importFileValidation';
 import { montarRessalvasDaImportacao } from '../../shared/importWarnings';
+import {applyImportedSocials,addImportedSocial,resolveImportedSocial,selectImportedSocials,type ImportedSocial} from '../../shared/importSocials';
 import { MAX_PROFESSIONAL_EXPERIENCES } from '../../shared/resumeLimits';
 import {COMMERCIAL_NOTICE_VERSION,type CommercialResumeOrigin} from '../../shared/commercialResume';
 import {
@@ -152,6 +153,7 @@ export function useVelFlow(suspendPayments = false) {
   const [picker, setPicker] = useState(false);
   const [cropping, setCropping] = useState(false);
   const [qrEditor, setQrEditor] = useState<QrEditor>(emptyQrEditor);
+  const [importSocialState,setImportSocialState]=useState<{session:string;open:boolean;items:ImportedSocial[]}|null>(null);
   useEffect(() => {
     if (!flow.open || flow.step !== 'qr' || flow.list) setQrEditor(emptyQrEditor());
   }, [flow.open, flow.step, flow.list]);
@@ -622,9 +624,9 @@ export function useVelFlow(suspendPayments = false) {
   }, []);
   const clearFocus = useCallback(() => setFocus(null), []);
 
-  const toPhase2 = useCallback((done: FormStep[], bin: Bin) => {
+  const toPhase2 = useCallback((done: FormStep[], bin: Bin,importStep?:StepKey) => {
     later(() => {
-      setFlow(f => ({ ...f, phase: 2, view: 'cv', open: false, step: pending(done, bin)[0] || 'pay' }));
+      setFlow(f => ({ ...f, phase: 2, view: 'cv', open: false, step: importStep||pending(done, bin)[0] || 'pay' }));
       setToast(null);
       setUnread(0);
     }, 900);
@@ -775,12 +777,13 @@ export function useVelFlow(suspendPayments = false) {
       const result = await analyzeResumePDF(file);
       if(!current())return;
       if(revision!==journal.current.revision){setImportState(null);setImportErr({kind,message:'Você editou o currículo durante a importação. Confira o arquivo e importe novamente.'});return;}
-      const merged: ResumeData = {
+      let merged: ResumeData = {
         ...resumeRef.current,
         ...result.resume,
         personalInfo: { ...resumeRef.current.personalInfo, ...(result.resume.personalInfo || {}) },
         style: resumeRef.current.style,
       };
+      const networks=applyImportedSocials(merged,result.socials||[],createId);merged=networks.resume;
       const importError=validateResumeImport(merged);
       if(importError)throw new Error(`Não apliquei a importação: ${importError}`);
       setResume(merged,'import',[
@@ -788,6 +791,7 @@ export function useVelFlow(suspendPayments = false) {
         ...Object.keys(merged.style).map(key=>['style',key]),
         ...(['experiences','education','courses','languages','qrLinks'] as const).flatMap(key=>(merged[key]||[]).flatMap(item=>Object.keys(item).map(field=>[key,`@${item.id}`,field]))),
       ]);
+      setImportSocialState(networks.pending.length?{session,open:true,items:networks.pending}:null);
       delete dialogue.current.pending;delete dialogue.current.queued;delete dialogue.current.lastTargets;delete dialogue.current.selected;delete dialogue.current.focus;
       const bin: Bin = merged.experiences.length ? 'yes' : null;
       const covered = stepsCoveredBy(merged);
@@ -806,7 +810,7 @@ export function useVelFlow(suspendPayments = false) {
         ? `Li o seu ${kind === 'ai' ? 'currículo' : 'documento'}${firstName ? `, ${firstName},` : ''} e já preenchi ${filled.join(', ')}. Confira e complete o que faltar.${caveats.length ? ` ${caveats.join(' ')}` : ''}`
         : 'Não consegui extrair dados úteis desse arquivo. Vamos preencher juntos, é rapidinho.';
       asst(text, { action: { label: 'Ver currículo', view: 'cv' }, delay: 700 }, () => {
-        toPhase2(covered, bin);
+        toPhase2(covered, bin,networks.pending.length?'qr':undefined);
         later(() => {
           if(!current())return;
           setImportState(null);
@@ -819,6 +823,24 @@ export function useVelFlow(suspendPayments = false) {
       setImportErr({ kind, message: errorText(error, 'Falha ao ler o arquivo. Tente outro formato ou comece do zero.') });
     }
   }, [asst, importFile, importState, later, toPhase2, user]);
+
+  const importSocials=importSocialState?.session===journal.current.session?importSocialState:null;
+  const resolveImportSocial=useCallback((id:string,platform:string,input?:string)=>{
+    if(!importSocialState||importSocialState.session!==journal.current.session)return 'Esse pedido pertence a outro currículo.';
+    const item=importSocialState.items.find(s=>s.id===id);if(!item)return 'Essa referência não está mais disponível.';
+    const raw=input||item.raw,resolved=resolveImportedSocial(platform,raw);if(!resolved.url)return resolved.issue||'Confira o link.';
+    const candidate={...item,raw,platform,url:resolved.url,issue:undefined};
+    const added=addImportedSocial(resumeRef.current,candidate,createId());
+    if(added.added){const invalid=validateResumeImport(added.resume);if(invalid)return invalid;setResume(added.resume,'manual');}
+    setImportSocialState(state=>state?.session===journal.current.session?{...state,items:added.issue?state.items.map(s=>s.id===id?{...candidate,issue:added.issue}:s):state.items.filter(s=>s.id!==id)}:null);
+    return undefined;
+  },[importSocialState]);
+  const selectImportSocials=useCallback((keys:string[])=>{
+    if(!importSocialState||importSocialState.session!==journal.current.session)return 'Esse pedido pertence a outro currículo.';
+    const result=selectImportedSocials(resumeRef.current,importSocialState.items,keys,createId);if(result.issue)return result.issue;
+    const invalid=validateResumeImport(result.resume);if(invalid)return invalid;
+    setResume(result.resume,'manual');setImportSocialState(state=>state?{...state,items:result.pending}:null);return undefined;
+  },[importSocialState]);
 
   /* ---------------- texto livre na conversa ---------------- */
 
@@ -1306,6 +1328,7 @@ export function useVelFlow(suspendPayments = false) {
     resume, flow, setFlow, order, pending, typing, processingText, voiceContext: chatEpoch.current, toast, setToast, unread, setUnread, flash, intro, resumeOffer, history,workspace,setWorkspace,developerAccess,openDeveloper,
     picker, setPicker, cropping, setCropping, periodTab, setPeriodTab, qrEditor, setQrEditor, finishQrLink,
     importFile, importErr, importState, chooseImportFile, runImport, setImportErr,
+    importSocials,resolveImportSocial,selectImportSocials,setImportSocialState,
     agree, setAgree, terms, setTerms, checkoutDocument, setCheckoutDocument, nudge, coupon, setCoupon, appliedCoupon, couponMsg, couponBusy, applyCoupon,
     pix, pixState, pixNote, startPix, checkPix, price, isPaid,
     dl, download, downloadAvailable, canOpenDownload, openDownload, rating, setRating, rateTags, setRateTags, rateText, setRateText, finishRate,

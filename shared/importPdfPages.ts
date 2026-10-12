@@ -1,6 +1,7 @@
 import {formatPdfTextItems} from '../services/pdfTextLayout.js';
 export interface ImportPdfPage {
   getTextContent():Promise<{items:unknown[]}>;
+  getAnnotations?(params?:{intent:string}):Promise<Array<{url?:string;unsafeUrl?:string}>>;
   cleanup():unknown;
 }
 export interface ImportPdfDocument {numPages:number;getPage(page:number):Promise<ImportPdfPage>}
@@ -11,7 +12,9 @@ export async function orderedPdfText(pdf:ImportPdfDocument,signal?:AbortSignal,c
     signal?.throwIfAborted();
     const batch=await Promise.allSettled(Array.from({length:Math.min(width,count-start+1)},async(_,i)=>{
       signal?.throwIfAborted();const page=await pdf.getPage(start+i);
-      try{const content=await page.getTextContent();signal?.throwIfAborted();return formatPdfTextItems(content.items as any[]);}
+      try{const [content,annotations]=await Promise.all([page.getTextContent(),page.getAnnotations?.({intent:'display'}).catch(()=>[])||Promise.resolve([])]);signal?.throwIfAborted();
+        const links=[...new Set(annotations.map(a=>a.url||a.unsafeUrl||'').filter(url=>/^https?:\/\//i.test(url)&&url.length<=2048&&!/[\s<>]/.test(url)))].slice(0,64);
+        return formatPdfTextItems(content.items as any[])+(links.length?'\n[Links do documento]\n'+links.join('\n')+'\n[/Links do documento]\n':'');}
       finally{page.cleanup();}
     }));
     signal?.throwIfAborted();

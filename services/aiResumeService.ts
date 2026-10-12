@@ -14,12 +14,14 @@ import {
   getSupportedImageMimeType,
 } from './importFileValidation';
 import { extrairAvisosDeMeta, type ImportWarnings } from '../shared/importWarnings';
+import {readImportedSocials,type ImportedSocial} from '../shared/importSocials';
 
 
 export type AnalyzeResumeMode = 'full_resume' | 'work_experience_only';
 export type AnalyzePayload = {
   payload: string | string[];
   mimeType: string;
+  documentLinks?:string[];
 };
 
 type WorkExperienceImport = Omit<Experience, 'id' | 'description'> & { description?: string };
@@ -142,7 +144,9 @@ const extractTextFromDocx = async (file: File,signal?:AbortSignal): Promise<stri
   try {
     const result = await module.default.extractRawText({ arrayBuffer });
     signal?.throwIfAborted();
-    return result.value;
+    const {docxHyperlinks}=await import('../shared/importDocxLinks');
+    const links=docxHyperlinks(arrayBuffer);signal?.throwIfAborted();
+    return result.value+(links.length?'\nLinks do documento:\n'+links.join('\n'):'');
   } catch {
     signal?.throwIfAborted();
     throw new Error('Nao foi possivel ler o arquivo Word. Tente salvar como PDF.');
@@ -195,15 +199,17 @@ export const buildAnalyzePayload = async (file: File,signal?:AbortSignal): Promi
   signal?.throwIfAborted();
   let payload: string | string[] = '';
   let mimeType = 'text/plain';
+  let documentLinks:string[]|undefined;
   const validationError = getImportFileValidationError(file, { maxBytes: MAX_IMPORT_FILE_BYTES });
   if (validationError) throw new Error(validationError);
   const fileKind = getImportFileKind(file);
 
   if (fileKind === 'pdf') {
     const extractedText = await extractTextFromPDF(file,signal);
-    const isImagePdf = extractedText.trim().length < 100;
+    const isImagePdf = extractedText.replace(/\n\[Links do documento\][\s\S]*?\[\/Links do documento\]\n/g,'').trim().length < 100;
 
     if (isImagePdf) {
+      documentLinks=[...new Set([...extractedText.matchAll(/\n\[Links do documento\]\n([\s\S]*?)\n\[\/Links do documento\]/g)].flatMap(m=>m[1].split('\n')))].slice(0,64);
       payload = await readFileAsBase64(file,signal);
       mimeType = PDF_MIME_TYPE;
     } else {
@@ -222,7 +228,7 @@ export const buildAnalyzePayload = async (file: File,signal?:AbortSignal): Promi
       : 'Formato de arquivo nao suportado. Use PDF, DOCX, JPG, PNG ou WEBP.');
   }
 
-  signal?.throwIfAborted();return { payload, mimeType };
+  signal?.throwIfAborted();return { payload, mimeType,...(documentLinks?.length?{documentLinks}:{}) };
 };
 
 const sendAnalyzeRequest = async (file: File, mode: AnalyzeResumeMode) => {
@@ -230,9 +236,9 @@ const sendAnalyzeRequest = async (file: File, mode: AnalyzeResumeMode) => {
   const kind=getImportFileKind(file),metric=startProcessing('import',kind==='pdf'?'pdf':kind==='docx'?'docx':'image',file.size);
   let outcome:'ok'|'error'|'aborted'='error';
   try{
-  const { payload, mimeType } = await metric.phase('prepare',()=>buildAnalyzePayload(file,signal));
+  const { payload, mimeType,documentLinks } = await metric.phase('prepare',()=>buildAnalyzePayload(file,signal));
   signal.throwIfAborted();
-  const requestBody = JSON.stringify({ payload, mimeType, mode });
+  const requestBody = JSON.stringify({ payload, mimeType, mode,...(documentLinks?.length?{documentLinks}:{}) });
   const requestBytes = new TextEncoder().encode(requestBody).length;
 
   if (requestBytes > SAFE_FUNCTION_PAYLOAD_BYTES) {
@@ -260,6 +266,7 @@ const sendAnalyzeRequest = async (file: File, mode: AnalyzeResumeMode) => {
 
 export type ImportedResume = {
   resume: Partial<ResumeData>;
+  socials: ImportedSocial[];
   /** Experiencias descartadas por exceder `MAX_PROFESSIONAL_EXPERIENCES`. */
   droppedExperiences: number;
 } & ImportWarnings;
@@ -281,6 +288,7 @@ export const analyzeResumePDF = async (
   const recebidas = Array.isArray(cleanData.experiences) ? cleanData.experiences.length : 0;
   return {
     resume: normalized,
+    socials: readImportedSocials(_meta),
     droppedExperiences: Math.max(0, recebidas - MAX_PROFESSIONAL_EXPERIENCES),
     ...extrairAvisosDeMeta(_meta),
   };

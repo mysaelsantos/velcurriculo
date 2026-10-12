@@ -22,6 +22,7 @@ import { GripIcon, SortableList, moveItem, useConfirm, type DragHandleProps } fr
 import { MAX_PROFESSIONAL_EXPERIENCES } from '../../shared/resumeLimits';
 import { buildWhatsappQrUrl, getResumeQrEntries } from '../../shared/qrContract';
 import { MAX_QR_TOTAL, QR_LINK_MAX_URL, QR_SITE_GLOBE_MARKUP, buildQrLinkUrl, getQrPlatform, searchQrPlatforms } from '../../shared/qrPlatforms';
+import {resolveImportedSocial} from '../../shared/importSocials';
 import { QR_GLYPHS } from '../../shared/qrPlatformGlyphs';
 import { noDashes } from '../../shared/velText';
 import { isAiSessionBlockedError } from '../../services/velAiSession';
@@ -112,6 +113,7 @@ export function useStepMeta(v: VelFlow): StepMeta {
     case 'langs': return { ok: resume.languages.length > 0 && resume.languages.every(l=>LANG_LEVELS.includes(l.proficiency as typeof LANG_LEVELS[number])), sec: 'Não falo outro idioma', ...sub(resume.languages.length ? resume.languages.map(l => l.language).join(', ') : 'Toque para adicionar'), go: commit('langs') };
     case 'skills': return { ok: resume.skills.length > 0, sec: 'Pular', ...sub(resume.skills.length ? `${resume.skills.length} adicionadas` : 'Toque nas sugestões ou digite'), go: commit('skills') };
     case 'qr': {
+      if(v.importSocials?.open)return {auto:true,...sub('')};
       const { view, platformId, editId, text } = v.qrEditor;
       const filled = view === 'form' && !!text.trim();
       const built = filled ? buildQrLinkUrl(platformId || '', text) : null;
@@ -1258,6 +1260,8 @@ function StepQr({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   const built = platform && text.trim() ? buildQrLinkUrl(platform.id, text) : null;
   const setStyle = (patch: Partial<typeof style>) => v.patchResume(r => ({ ...r, style: { ...r.style, ...patch } }),Object.keys(patch).map(k=>['style',k]));
 
+  if(v.importSocials?.open)return <ImportedSocialCard key={v.importSocials.session} v={v} />;
+
   if (view === 'pick') {
     return (
       <div style={col(12)}>
@@ -1319,6 +1323,7 @@ function StepQr({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   return (
     <div style={col(12)}>
       <StepTitle title={QR_STEP_LABEL} meta={meta} />
+      {!!v.importSocials?.items.length&&<button className="vel-press-sm" style={{...pill(false),color:BLUE}} onClick={()=>v.setImportSocialState(state=>state?{...state,open:true}:null)}>Redes identificadas no arquivo ({v.importSocials.items.length})</button>}
       <div style={col(8)}>
         <Toggle label="WhatsApp" sub={whatsappReady ? undefined : 'Adicione seu telefone em Contato'} disabled={!whatsappReady} on={whatsappReady && style.showQRCode} onChange={on => setStyle({ showQRCode: on })} />
         <Toggle label="LinkedIn" on={linkedinEnabled} onChange={on => { setLinkedinEnabled(on); setStyle({ showLinkedinQr: on }); }} />
@@ -1365,6 +1370,51 @@ function StepQr({ v, meta }: { v: VelFlow; meta: StepMeta }) {
       )}
     </div>
   );
+}
+
+/** Only import ambiguities live here; ordinary QR editing keeps its existing card. */
+export function ImportedSocialCard({v}:{v:Pick<VelFlow,'resume'|'importSocials'|'resolveImportSocial'|'selectImportSocials'|'setImportSocialState'>}) {
+  const state=v.importSocials;
+  const unresolved=state?.items.find(item=>!item.platform||!item.url);
+  const [platform,setPlatform]=useState(''),[input,setInput]=useState(''),[error,setError]=useState(''),[query,setQuery]=useState('');
+  const entries=getResumeQrEntries(v.resume);
+  const [selected,setSelected]=useState<string[]>(()=>entries.map(e=>e.id));
+  const entryVersion=entries.map(e=>e.id+':'+e.value).join('|');
+  useEffect(()=>{setSelected(entries.map(e=>e.id));},[unresolved?.id,entryVersion]);
+  useEffect(()=>{setPlatform(unresolved?.platform||'');setInput('');setError('');setQuery('');},[unresolved?.id]);
+  if(!state)return null;
+  const close=()=>{v.setImportSocialState(s=>s?{...s,open:false}:null);};
+  if(unresolved){
+    const fixed=[{id:'linkedin',name:'LinkedIn'},{id:'whatsapp',name:'WhatsApp'}].filter(p=>!query||p.name.toLowerCase().includes(query.toLowerCase().replace(/\s+/g,'')));
+    const results=[...fixed,...searchQrPlatforms(query).filter(p=>p.id!=='site'),{id:'site',name:'Outra plataforma'}];
+    const picked=platform==='linkedin'?'LinkedIn':platform==='whatsapp'?'WhatsApp':platform==='site'?'Outra plataforma':getQrPlatform(platform)?.name;
+    const built=platform?resolveImportedSocial(platform,input||unresolved.raw):null;
+    const choose=(id:string)=>{const result=resolveImportedSocial(id,unresolved.raw);setPlatform(id);setError('');if(result.url){const issue=v.resolveImportSocial(unresolved.id,id);if(issue)setError(issue);}};
+    return <div style={col(14)} data-import-social-card="unknown">
+      <StepTitle title={unresolved.platform?'Confira o link da rede':'Qual é a plataforma desse @?'} meta={sub(unresolved.platform?unresolved.issue||'Confira o link completo.':`Identifiquei ${unresolved.raw}, mas não identifiquei a plataforma. Escolha uma abaixo.`)} />
+      <input className="vel-input" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Buscar plataforma" aria-label="Buscar plataforma do @" style={inputStyle()} />
+      <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:6,maxHeight:230,overflowY:'auto'}}>
+        {results.map(p=><button key={p.id} className="vel-press-sm" onClick={()=>choose(p.id)} style={{...pill(platform===p.id),padding:'12px 8px',fontSize:12}}>{p.name}</button>)}
+      </div>
+      {picked&&<>
+        <span style={{fontSize:14,color:MUTED}}>{picked}: {unresolved.raw}</span>
+        {!resolveImportedSocial(platform,unresolved.raw).url&&<input className="vel-input" value={input} onChange={e=>{setInput(e.target.value);setError('');}} placeholder="Cole o link completo do perfil" aria-label="Link da plataforma identificada" style={inputStyle()} />}
+        {(error||built?.issue)&&<span role="alert" style={{fontSize:13,color:ERR}}>{error||built?.issue}</span>}
+        {!!input&&<button className="vel-press-sm" style={pill(true)} disabled={!built?.url} onClick={()=>{const issue=v.resolveImportSocial(unresolved.id,platform,input);if(issue)setError(issue);}}>Usar este link</button>}
+      </>}
+      <button style={linkBtn()} onClick={()=>v.setImportSocialState(s=>s?{...s,items:s.items.filter(i=>i.id!==unresolved.id)}:null)}>Não usar este @</button>
+    </div>;
+  }
+  const options=[...entries.map(e=>({id:e.id,name:e.label,url:e.value})),...state.items.filter(s=>s.url).map(s=>({id:'pending:'+s.id,name:s.platform==='linkedin'?'LinkedIn':s.platform==='whatsapp'?'WhatsApp':getQrPlatform(s.platform)?.name||'Outra plataforma',url:s.url!}))];
+  if(!state.items.length)return <div style={col(14)} data-import-social-card="complete"><StepTitle title="Redes prontas" meta={sub('Os QR Codes identificados estão ativos no currículo.')} /><button style={pill(true)} onClick={close}>Pronto</button></div>;
+  return <div style={col(14)} data-import-social-card="overflow">
+    <StepTitle title="Quais QR Codes deseja mostrar?" meta={sub(`Quatro QR Codes podem ficar ativos. As demais redes identificadas estão abaixo para você escolher.`)} />
+    {options.map(o=><label key={o.id} style={{display:'flex',alignItems:'center',gap:12,padding:12,borderRadius:16,background:'#f7f8fa'}}><input type="checkbox" checked={selected.includes(o.id)} aria-label={`Mostrar ${o.name}: ${o.url}`} onChange={e=>{setError('');setSelected(s=>e.target.checked?[...s,o.id]:s.filter(id=>id!==o.id));}} /><span style={{minWidth:0,...col(3)}}><span>{o.name}</span><span style={{fontSize:12,color:MUTED,overflowWrap:'anywhere'}}>{o.url}</span></span></label>)}
+    {error&&<span role="alert" style={{color:ERR,fontSize:13}}>{error}</span>}
+    <button style={pill(true)} disabled={selected.length>MAX_QR_TOTAL} onClick={()=>{const issue=v.selectImportSocials(selected);if(issue)setError(issue);else close();}}>Mostrar {selected.length} QR Codes</button>
+    {selected.length>MAX_QR_TOTAL&&<span role="alert" style={{color:ERR,fontSize:13}}>Escolha até quatro QR Codes.</span>}
+    <button style={linkBtn()} onClick={close}>Manter os QR Codes atuais</button>
+  </div>;
 }
 
 /* --- Visual: modelo + cor (com seletor HSV do protótipo) --- */

@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';import {pathToFileURL} from 'node:url';
+const {chromium}=await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href),origin=process.env.INTENT_TEST_ORIGIN||'http://127.0.0.1:3020';
+const browser=await chromium.launch({channel:'chrome',headless:true});
+try{const page=await browser.newPage({viewport:{width:390,height:900}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+await page.route('**/*',r=>{const u=new URL(r.request().url());if(u.origin!==new URL(origin).origin)return r.abort();if(u.pathname==='/api/analyze-resume-pdf')return r.fulfill({status:200,contentType:'application/json',body:JSON.stringify({personalInfo:{name:'Marcos Teste',jobTitle:'Analista',phone:'',linkedin:'',email:'',address:'',age:'',maritalStatus:'',cnh:'',profilePicture:''},summary:'Profissional com experiência em atendimento e vendas.',experiences:[],education:[],courses:[],languages:[],skills:[],_meta:{socials:[{raw:'@marcos',platform:'github'},{raw:'@semrede'}]}})});if(u.pathname.startsWith('/api/'))return r.fulfill({status:503,body:'{}'});return r.continue();});
+await page.goto(origin+'/?ui=classic',{waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Começar agora',exact:true}).click();await page.getByRole('button',{name:/Importar com IA/}).click();
+const png=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=c.height=20;return c.toDataURL('image/png').split(',')[1];});
+await page.locator('[data-modal-scroll-allowed] input[type=file]').setInputFiles({name:'teste.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+await page.getByRole('button',{name:'Analisar arquivo',exact:true}).click();
+const card=page.locator('[data-import-social-card="unknown"]');await card.getByText('Qual é a plataforma desse @?',{exact:true}).waitFor();await card.getByRole('button',{name:'Instagram',exact:true}).click();await page.locator('[data-import-social-card="complete"]').waitFor();assert.deepEqual(errors,[]);console.log('PASS classic import social card: automatic known link and chosen platform');await page.close();}finally{await browser.close();}

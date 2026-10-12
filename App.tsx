@@ -3,6 +3,8 @@ import {tryWorkspaceEntry,type WorkspaceEntry} from './services/workspaceTools';
 import { downloadPaidResume, rememberDownloadProof } from './services/paidDownloads';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 const WorkspaceCard=React.lazy(()=>import('./features/vel/VelWorkspaceCard'));
+const ImportedSocialCard=React.lazy(()=>import('./features/vel/VelSteps').then(m=>({default:m.ImportedSocialCard})));
+import {applyImportedSocials,addImportedSocial,resolveImportedSocial,selectImportedSocials,type ImportedSocial} from './shared/importSocials';
 import ReactDOM from 'react-dom/client';
 import {
     ArrowRight,
@@ -870,6 +872,8 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
 
     // --- NOVO: ESTADOS DO MODAL DE IMPORTAÇÃO ---
     const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+    const socialImportEpoch=useRef(0);
+    const [classicImportSocials,setClassicImportSocials]=useState<{session:string;open:boolean;items:ImportedSocial[]}|null>(null);
     const [isAnalyzingFile, setIsAnalyzingFile] = useState(false);
 
     // --- ESTADOS DOS MODAIS POS-IMPORTACAO ---
@@ -1277,6 +1281,7 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
     };
 
     const resetAiReviewState = () => {
+        socialImportEpoch.current++;setClassicImportSocials(null);
         fullReviewInFlightSnapshotRef.current = null;
         setAiSuggestions([]);
         setAiProfile(null);
@@ -1288,6 +1293,7 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
     };
 
     const isAnyModalOpen = isImportModalOpen
+        || !!classicImportSocials?.open
         || isContinueModalOpen
         || isMyResumesModalOpen
         || isBugReportModalOpen
@@ -1677,6 +1683,7 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
         resetAiReviewState();
         try {
             // Chama o serviço inteligente que detecta PDF/DOCX/Imagem
+            const importEpoch=socialImportEpoch.current,originalSnapshot=JSON.stringify(resumeDataRef.current);
             const { analyzeResumePDF } = await import('./services/aiResumeService');
             const {
                 resume: extractedData,
@@ -1684,7 +1691,10 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
                 warnings: avisosDaIA,
                 droppedClicheSkills,
                 strippedDescriptions,
+                socials,
             } = await analyzeResumePDF(file);
+            if(importEpoch!==socialImportEpoch.current)return;
+            if(originalSnapshot!==JSON.stringify(resumeDataRef.current))throw new Error('Você editou o currículo durante a importação. Importe novamente para preservar suas alterações.');
 
             // VALIDAÇÃO INTELIGENTE: Verifica se pelo menos dados básicos foram extraídos
             const hasName = extractedData.personalInfo?.name && extractedData.personalInfo.name.trim().length > 2;
@@ -1692,12 +1702,14 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
             const hasEducation = extractedData.education && extractedData.education.length > 0;
             const hasUsefulData = hasName || hasExperiences || hasEducation;
 
-            const importedResumeData: ResumeData = {
+            let importedResumeData: ResumeData = {
                 ...resumeDataRef.current,
                 ...extractedData,
                 style: resumeDataRef.current.style,
             };
+            const networks=applyImportedSocials(importedResumeData,socials||[],()=>crypto.randomUUID());importedResumeData=networks.resume;
             commitResumeData(importedResumeData);
+            setClassicImportSocials(networks.pending.length?{session:String(socialImportEpoch.current),open:true,items:networks.pending}:null);
 
             /**
              * Um unico aviso agregado.
@@ -3317,6 +3329,22 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
             />
 
             {/* MODAIS PÓS-IMPORTAÇÃO: DESCRIÇÕES + RESUMO */}
+            {classicImportSocials?.open&&!descEnhanceModal&&!summaryEnhanceModal&&<div role="dialog" aria-modal="true" aria-label="Redes identificadas no currículo" style={{position:'fixed',inset:0,zIndex:2000,background:'rgba(15,23,42,.35)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}><div style={{background:'#fff',borderRadius:28,padding:24,width:'min(460px,100%)',maxHeight:'85vh',overflowY:'auto'}}><React.Suspense fallback={<span>Carregando redes…</span>}><ImportedSocialCard v={{
+                resume:resumeData,importSocials:classicImportSocials,setImportSocialState:setClassicImportSocials,
+                resolveImportSocial:(id,platform,input)=>{
+                    if(classicImportSocials.session!==String(socialImportEpoch.current))return 'Esse pedido pertence a outro currículo.';
+                    const item=classicImportSocials.items.find(s=>s.id===id);if(!item)return 'Essa referência mudou.';
+                    const raw=input||item.raw,resolved=resolveImportedSocial(platform,raw);if(!resolved.url)return resolved.issue;
+                    const candidate={...item,raw,platform,url:resolved.url,issue:undefined},result=addImportedSocial(resumeDataRef.current,candidate,crypto.randomUUID());
+                    if(result.added)commitResumeData(result.resume);
+                    setClassicImportSocials(s=>s?{...s,items:result.issue?s.items.map(x=>x.id===id?{...candidate,issue:result.issue}:x):s.items.filter(x=>x.id!==id)}:null);return undefined;
+                },
+                selectImportSocials:keys=>{
+                    if(classicImportSocials.session!==String(socialImportEpoch.current))return 'Esse pedido pertence a outro currículo.';
+                    const result=selectImportedSocials(resumeDataRef.current,classicImportSocials.items,keys,()=>crypto.randomUUID());if(result.issue)return result.issue;
+                    commitResumeData(result.resume);setClassicImportSocials(s=>s?{...s,items:result.pending}:null);return undefined;
+                },
+            }} /></React.Suspense></div></div>}
             {descEnhanceModal && (
                 <DescriptionEnhanceModal
                     isOpen={descEnhanceModal.isOpen}

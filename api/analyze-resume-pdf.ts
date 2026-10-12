@@ -3,6 +3,7 @@ import { logServerError } from '../server/http/safeLogging.js';
 import type { VercelRequest, VercelResponse } from '../server/http/vercelTypes.js';
 import { dentroDoLimite, ipDaRequisicao, tokenDeServicoValido } from '../server/http/protection.js';
 import { ANALYZE_SERVER_MAX_BODY_BYTES } from '../shared/analyzeLimits.js';
+import {detectImportedSocials,resolveImportedSocial} from '../shared/importSocials.js';
 import { cleanPrompt, generateTextWithAI, generateVisionWithGemini, isProviderFailure } from '../server/ai/client.js';
 import { buildExtractionMessages, OCR_VISUAL_PROMPT, type AnalyzeResumeMode } from '../server/ai/prompts.js';
 import {
@@ -433,14 +434,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const orcamento = Date.now() + ANALYZE_TIME_BUDGET_MS;
     const safeMimeType = getSupportedMimeType(mimeType);
-    const sourceText = safeMimeType === TEXT_MIME_TYPE
+    let sourceText = safeMimeType === TEXT_MIME_TYPE
       ? String(payload || '')
       : await phase('ocr',()=>transcribeVisibleTextWithGemini(payload, safeMimeType, orcamento));
 
     if (!sourceText.trim()) throw new Error('OCR_EMPTY');
+    // Hyperlinks can exist even in a PDF whose visible text needs OCR.
+    const documentLinks=Array.isArray(req.body?.documentLinks)?req.body.documentLinks.slice(0,64).filter((v:unknown):v is string=>typeof v==='string'&&v.length<=2048&&/^https?:\/\//i.test(v)&&!/[\s<>]/.test(v)):[];
+    if(documentLinks.length)sourceText=documentLinks.join('\n')+'\n'+sourceText;
 
     const extraction = await phase('extract',()=>extractStructuredDataWithDeepSeek(sourceText, mode, orcamento));
+    const socials=mode==='full_resume'?detectImportedSocials(sourceText):[];
+    if(mode==='full_resume'){
+      const result=extraction.result as SanitizedResumeData;
+      const linkedin=socials.find(s=>s.platform==='linkedin'&&s.url);
+      if(linkedin?.url)result.personalInfo.linkedin=linkedin.url;
+      else if(result.personalInfo.linkedin){const raw=result.personalInfo.linkedin,normalized=resolveImportedSocial('linkedin',raw);result.personalInfo.linkedin=sourceText.includes(raw)?normalized.url||'':'';}
+    }
     const _meta = {
+      socials,
       ...buildExtractionMeta(extraction.result, mode),
       /**
        * Avisos e perdas ficam visiveis no resultado. Antes, uma skill descartada por ser
