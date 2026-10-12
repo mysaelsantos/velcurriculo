@@ -32,6 +32,7 @@ export default function VelVoiceCall({ value, onSend, onUtterance, busy, dictati
   const active = voice.state === 'preparing' || voice.state === 'listening';
   const hasText = !!value.trim();
   const preparing = voice.state === 'preparing';
+  const processing = active && (preparing || busy || voice.transcribing || voice.processing);
   const diagnosticsOwner = useRef(Symbol('voice-call'));
   useLayoutEffect(() => {
     publishVoiceTestStatus(diagnosticsOwner.current, {
@@ -70,7 +71,8 @@ export default function VelVoiceCall({ value, onSend, onUtterance, busy, dictati
     </div>
     <div className="vel-call-controls" aria-hidden={!active || undefined} {...(!active ? { inert: '' } : {})}>
       <div className="vel-call-light"><VelVoiceBackdrop levelRef={levelRef} active={active} processing={active && (busy || voice.transcribing)} call /></div>
-      <div className="vel-call-pill vel-glass-pill" role="group" aria-label="Controles da conversa por voz">
+      <div className="vel-call-pill vel-glass-pill" data-processing={processing} role="group" aria-label="Controles da conversa por voz">
+      <svg className="vel-call-loading-ring" viewBox="0 0 88 44" fill="none" aria-hidden="true"><rect x="1" y="1" width="86" height="42" rx="21" pathLength="100" /></svg>
       <button type="button" className="vel-call-control vel-press" aria-label={voice.muted ? 'Ativar microfone da chamada' : 'Silenciar microfone da chamada'}
         aria-pressed={voice.muted} title={voice.muted ? 'Ativar microfone' : 'Silenciar microfone'} onClick={voice.toggleMuted} disabled={preparing}>
         <span className="vel-call-action-icons" aria-hidden="true">

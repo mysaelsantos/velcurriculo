@@ -621,7 +621,7 @@ function VelScreen({ active }: { active: boolean }) {
   const doneN = v.order.filter(k => flow.done.includes(k)).length;
   const hidePlaceholder = inputFocused || voiceActive || callActive || input.length > 0;
   const ph = useRotatingPlaceholder(p2 ? PLACEHOLDERS_P2 : flow.step === 'name' ? PLACEHOLDERS_P1_NAME : PLACEHOLDERS_P1, hidePlaceholder);
-  const showToast = !!v.toast && flow.view === 'cv' && !flow.open;
+  const showToast = !!v.toast && flow.view === 'cv' && !flow.open && !(callActive && v.toast.typing);
   const blocked = !v.workspace && (v.typing || (flow.step === 'pix' && v.pixState === 'checking'));
 
   /** Toque numa parte do currículo: abre o card dela já em modo edição (ver `velEditTarget`). */
@@ -742,7 +742,7 @@ function VelScreen({ active }: { active: boolean }) {
           </div>
         </div>
         {p2 && (
-          <div className="vel-view-toggle" style={{ display: 'flex', justifyContent: 'center', marginTop: desktop ? -48 : toggleGap, padding: '0 0 10px', animation: 'vin .4s ease both' }}>
+          <div className="vel-view-toggle" style={{ display: 'flex', justifyContent: 'center', marginTop: desktop ? -48 : toggleGap, padding: '0 0 10px' }}>
             <VelViewToggle view={flow.view} count={v.unread || flow.msgs.length} unread={!!v.unread} onSelect={selectView} />
           </div>
         )}

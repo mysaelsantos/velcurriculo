@@ -12,12 +12,14 @@ try {
     const page = await browser.newPage({ viewport });
     const errors = [];
     const aiRequests = [];
+    let holdGeneration=false,releaseGeneration;
     page.on('pageerror', error => errors.push(error.message));
-    await page.route('**/*', route => {
+    await page.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
       if (url.pathname === '/api/enhance-text') {
         aiRequests.push(route.request().postDataJSON());
+        if(holdGeneration)await new Promise(resolve=>{releaseGeneration=resolve;});
         return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ reply: 'Revisei o resumo.', edits: [{op:'set',field:'summary',value:'Profissional com experiência em atendimento ao público.'}], suggestions: [], open: null }) });
       }
       if (url.pathname.startsWith('/api/')) return route.fulfill({ contentType: 'application/json', body: '{}' });
@@ -89,6 +91,13 @@ try {
     const glass=await controls.evaluate(el=>getComputedStyle(el).backdropFilter);assert(glass.includes('blur'),'Voice controls need glass');
     const buttons=await controls.getByRole('button').evaluateAll(els=>els.map(el=>el.getBoundingClientRect().toJSON()));
     assert.equal(buttons[0].width,44);assert.equal(buttons[0].height,44);assert.equal(buttons[1].x,buttons[0].right,'Voice buttons share one pill');
+    await page.evaluate(()=>window.voiceCallbacks.onText({phrases:[],tentative:'',pending:1}));
+    await page.waitForFunction(()=>document.querySelector('.vel-call-pill').dataset.processing==='true');
+    assert.equal(await controls.locator('.vel-call-loading-ring rect').evaluate(el=>getComputedStyle(el).animationName),'vel-call-loading');
+    const dash=await controls.locator('.vel-call-loading-ring rect').evaluate(el=>getComputedStyle(el).strokeDashoffset);await page.waitForTimeout(80);
+    assert.notEqual(await controls.locator('.vel-call-loading-ring rect').evaluate(el=>getComputedStyle(el).strokeDashoffset),dash,'Contour travels around the pill');
+    await page.evaluate(()=>window.voiceCallbacks.onText({phrases:[],tentative:'',pending:0}));
+    await page.waitForFunction(()=>document.querySelector('.vel-call-pill').dataset.processing==='false');
     const hiddenBar = await composer.evaluate(el => ({ y: new DOMMatrixReadOnly(getComputedStyle(el).transform).m42, opacity: getComputedStyle(el).opacity }));
     assert.ok(hiddenBar.y > 0 && Number(hiddenBar.opacity) === 0, 'barra não desceu ao entrar em chamada');
     await page.getByRole('button', { name: 'Silenciar microfone da chamada' }).click();
@@ -159,7 +168,18 @@ try {
     assert.equal(aiRequests.length,0,'Cumprimento chamou IA');
     // Mixed use goes directly to scoped generation; the mock verifies routing,
     // not the quality of a live provider's generated text.
+    await page.getByRole('button',{name:'Currículo',exact:true}).click();
+    holdGeneration=true;
     await page.evaluate(() => window.voiceCallbacks.onUtterance('Eu quero que você revise meu resumo profissional.'));
+    await page.waitForFunction(()=>document.querySelector('.vel-call-pill').dataset.processing==='true');
+    await page.waitForTimeout(350);
+    assert.equal(await page.locator('.vel-action-toast-dots').count(),0,'Call processing must not create a floating thinking pill');
+    assert.equal(await page.locator('.vel-action-toast-position[data-visible="true"]').count(),0);
+    assert.equal(await controls.locator('.vel-call-loading-ring').evaluate(el=>getComputedStyle(el).opacity),'1');
+    await page.screenshot({path:new URL(`loading-contour-${viewport.width}.png`,output).pathname.replace(/^\/(\w:)/,'$1')});
+    const originalViewport=page.viewportSize();await page.setViewportSize({width:viewport.width,height:520});await page.waitForTimeout(100);
+    assert.equal(await page.locator('.vel-action-toast-position[data-visible="true"]').count(),0,'No floating thinking pill on a short viewport');
+    await page.setViewportSize(originalViewport);holdGeneration=false;releaseGeneration();
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('vel:draft:v1')).resume.summary === 'Profissional com experiência em atendimento ao público.');
     assert.equal(aiRequests.length, 1);
     assert.equal(aiRequests[0].mode, 'generate');
@@ -205,6 +225,8 @@ try {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.getByRole('button', { name: 'Iniciar conversa por voz' }).click();
     await stop.waitFor();
+    await page.evaluate(()=>window.voiceCallbacks.onText({phrases:[],tentative:'',pending:1}));await page.waitForFunction(()=>document.querySelector('.vel-call-pill').dataset.processing==='true');
+    assert.equal(await page.locator('.vel-call-loading-ring rect').evaluate(el=>getComputedStyle(el).animationName),'none','Reduced motion keeps a static contour');
     const reduced = await composer.evaluate(el => getComputedStyle(el).transitionDuration);
     assert.ok(reduced.split(',').every(duration => parseFloat(duration) <= 0.001), 'movimento reduzido não foi respeitado');
     await stop.click();

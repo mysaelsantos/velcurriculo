@@ -26,9 +26,11 @@ try {
       (await import('/scripts/vel-view-toggle-fixture.mjs')).mountViewToggleFixture();
     });
     const group = page.getByRole('group', { name: 'Visualização do currículo' });
-    await group.waitFor(); await aligned(page);
+    await group.waitFor(); await aligned(page); await page.waitForTimeout(450);
     assert.equal((await group.boundingBox()).height, 44);
     assert.equal((await group.boundingBox()).width, 232);
+    assert.equal(await page.locator('.vel-view-toggle').evaluate(el=>getComputedStyle(el).animationFillMode),'none');
+    await page.screenshot({path:`artifacts/vel-view-toggle/glass-${width}-${reducedMotion}.png`});
     const cv = group.getByRole('button', { name: 'Currículo', exact: true });
     const chat = group.getByRole('button', { name: 'Conversa 43', exact: true });
     assert.equal((await cv.boundingBox()).height, 36, 'Currículo keeps its approved inner height');
