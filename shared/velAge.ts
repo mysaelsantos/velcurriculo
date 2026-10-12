@@ -14,3 +14,13 @@ export function parseVelAge(raw: unknown): string | null {
   }
   return Number.isInteger(n) && n >= 14 && n <= 99 ? String(n) : null;
 }
+
+/** Import-only normalization: keep the complete age value, never truncate or
+ * infer it from a birth year, duration or unrelated numbers in the document. */
+export function normalizeImportedAge(raw: unknown): string {
+  if(typeof raw!=='string'&&typeof raw!=='number')return '';
+  let value=String(raw).replace(/\s+/g,' ').trim().replace(/^idade\s*[:=]\s*/i,'')
+    .replace(/\s*(?:anos?\s*)+(?:de\s+idade)?$/i,'').trim();
+  if(/^\d+$/.test(value))value=String(Number(value));
+  return parseVelAge(value)??'';
+}

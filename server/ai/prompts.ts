@@ -25,7 +25,7 @@ export const RESUME_FIELD_CONTRACT = `Contrato oficial do formulario VelCurricul
     "phone": "Telefone principal",
     "whatsappPhone": "Segundo telefone ou WhatsApp, quando existir",
     "address": "Cidade, bairro, estado ou endereco resumido",
-    "age": "Idade em anos, somente numero/texto curto",
+    "age": "Somente o numero inteiro da idade como string, ex: 23. Nunca incluir anos ou outras palavras; vazio se nao houver idade explicita",
     "maritalStatus": "Estado civil",
     "cnh": "Categoria da CNH ou Nao possuo",
     "linkedin": "URL ou usuario do LinkedIn",

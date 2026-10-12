@@ -34,6 +34,7 @@
     "test:intent-coordination": "tsx scripts/intent-coordination-tests.ts",
     "test:intent-spoken-values": "tsx scripts/intent-spoken-values-tests.ts",
     "test:import-socials": "tsx scripts/import-socials-tests.ts",
+    "test:import-age": "tsx scripts/import-age-tests.ts",
     "test:import-socials:browser": "node scripts/import-socials-browser.mjs",
     "test:import-socials:classic": "node scripts/import-socials-classic-browser.mjs",
     "test:intent-audit": "tsx scripts/intent-audit-tests.ts",

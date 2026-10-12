@@ -1376,6 +1376,12 @@ test('links auxiliares nao podem retirar o texto visivel da janela de extracao',
  ok(body._meta.socials.some((s:any)=>s.url==='https://github.com/marcos'),'Deteccao local preserva destinos mesmo fora da janela de extracao');
 });
 
+test('idade importada perde palavras e unidades duplicadas sem alterar os outros dados',async()=>{
+ globalThis.fetch=async()=>deepSeekResponse(JSON.stringify({personalInfo:{name:'Pessoa de Teste',age:'23 anos anos'},summary:'Perfil de teste',experiences:[],education:[],courses:[],languages:[],skills:[]}));
+ const res=await call(analyzeHandler,{payload:'Nome: Pessoa de Teste\nIdade: 23 anos\nResumo: Perfil de teste',mimeType:'text/plain',mode:'full_resume'}),body=res.body as any;
+ ok(res.statusCode===200,'Idade com sufixo nao bloqueia a importacao');ok(body.personalInfo.age==='23','Campo deve guardar apenas o numero');ok(body.personalInfo.name==='Pessoa de Teste','Demais dados permanecem');
+});
+
 let failed = 0;
 
 try {

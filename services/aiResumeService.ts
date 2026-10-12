@@ -15,6 +15,7 @@ import {
 } from './importFileValidation';
 import { extrairAvisosDeMeta, type ImportWarnings } from '../shared/importWarnings';
 import {readImportedSocials,type ImportedSocial} from '../shared/importSocials';
+import {normalizeImportedAge} from '../shared/velAge';
 
 
 export type AnalyzeResumeMode = 'full_resume' | 'work_experience_only';
@@ -95,6 +96,7 @@ const readFileAsBase64 = async (file: Blob,signal?:AbortSignal): Promise<string>
 
 const withClientIds = (data: Partial<ResumeData>): Partial<ResumeData> => ({
   ...data,
+  ...(data.personalInfo?{personalInfo:{...data.personalInfo,age:normalizeImportedAge(data.personalInfo.age)}}:{}),
   experiences: Array.isArray(data.experiences)
     ? data.experiences.map((experience) => ({
         id: experience.id || createClientId('exp'),

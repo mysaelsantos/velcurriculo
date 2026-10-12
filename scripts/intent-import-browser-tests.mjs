@@ -4,10 +4,11 @@ import {collapseComposer,mockDeveloperAccess,openIntentPanel} from './intent-bro
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE_PATH?pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href:'playwright');
 const origin=process.env.INTENT_TEST_ORIGIN||'http://127.0.0.1:3019';
 const browser=await chromium.launch({channel:'chrome',headless:true});
-try{for(const scenario of (process.env.INTENT_IMPORT_SCENARIOS?.split(',')||['valid','inverted-dates','unknown-dates','duplicate-id','manual-concurrent','new-session'])){
+try{for(const scenario of (process.env.INTENT_IMPORT_SCENARIOS?.split(',')||['valid','age-units','inverted-dates','unknown-dates','duplicate-id','manual-concurrent','new-session'])){
  const page=await browser.newPage({viewport:{width:1440,height:900}});let release;const errors=[];let analyses=0;
  page.on('pageerror',error=>errors.push(error.message));
  const imported={personalInfo:{name:'Beatriz Importada',jobTitle:'Recepcionista',age:'24'},summary:'Atendimento ao público.',experiences:[],education:[],courses:[{id:'c1',name:'Excel',institution:'Escola A',completionDate:'2024'}],languages:[{id:'l1',language:'Espanhol',proficiency:'Intermediário'}],skills:[]};
+ if(scenario==='age-units')imported.personalInfo.age='23 anos anos';
  if(scenario==='duplicate-id')imported.courses.push({...imported.courses[0],name:'Word'});
  if(scenario==='inverted-dates')imported.experiences.push({id:'e1',company:'Empresa',jobTitle:'Caixa',location:'',description:'Atendimento.',startDate:'2024',endDate:'2022'});
  if(scenario==='unknown-dates'){imported.courses[0].completionDate='Segundo semestre de 2024';imported.education.push({id:'d1',degree:'Ensino médio',institution:'Escola',startDate:'Em andamento',endDate:''});}
@@ -35,9 +36,10 @@ try{for(const scenario of (process.env.INTENT_IMPORT_SCENARIOS?.split(',')||['va
   release();
  }
  await response;
- if(scenario==='valid'){
+ if(scenario==='valid'||scenario==='age-units'){
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1'))?.resume.personalInfo.name==='Beatriz Importada');
   const result=(await read()).resume;assert.equal(result.courses[0].id,'c1');assert.equal(result.languages[0].proficiency,'Intermediário');assert.deepEqual(result.style,before.style);assert(!Object.hasOwn(result,'qrLinks'));
+  assert.equal(result.personalInfo.age,scenario==='age-units'?'23':'24');
   // Wait for the import's scheduled transition before entering developer mode.
   await page.waitForFunction(()=>{const flow=JSON.parse(localStorage.getItem('vel:draft:v1'))?.flow;return flow?.view==='cv'&&flow.step==='bin';});
   const panel=await openIntentPanel(page);await panel.locator('[data-processing-diagnostics] summary').click();

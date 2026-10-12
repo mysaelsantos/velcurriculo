@@ -1,5 +1,6 @@
 import type { Course, Education, Experience, Language, PersonalInfo, ResumeData } from '../../types.js';
 import { MAX_PROFESSIONAL_EXPERIENCES } from '../../shared/resumeLimits.js';
+import { normalizeImportedAge } from '../../shared/velAge.js';
 
 type AnyRecord = Record<string, unknown>;
 export type SanitizedExperience = Omit<Experience, 'id'>;
@@ -422,8 +423,10 @@ export function sanitizeResumeData(value: unknown, stats?: SanitizeStats): Sanit
       linkedin: ['linkedin', 'linkedIn', 'linkedinUrl'],
       profilePicture: ['profilePicture'],
     };
-    acc[key] = firstString(personalInfoRecord, aliases[key] || [key], key === 'profilePicture' ? 12000 : 160)
-      || firstString(record, aliases[key] || [key], key === 'profilePicture' ? 12000 : 160);
+    const maxLength=key==='age'?Number.MAX_SAFE_INTEGER:key==='profilePicture'?12000:160;
+    const value=firstString(personalInfoRecord, aliases[key] || [key], maxLength)
+      || firstString(record, aliases[key] || [key], maxLength);
+    acc[key]=key==='age'?normalizeImportedAge(value):value;
     return acc;
   }, {} as PersonalInfo);
 
