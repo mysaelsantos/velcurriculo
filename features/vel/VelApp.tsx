@@ -8,6 +8,8 @@ import { StepBody, StepList, useStepMeta, type StepMeta } from './VelSteps';
 import VelIntro, { VelLogo } from './VelIntro';
 import VelResumePreview from './VelResumePreview';
 import VelViewToggle from './VelViewToggle';
+import {useVelViewSwipe,hasSwipeDialog} from '../../hooks/useVelViewSwipe';
+import {viewAfterSwipe,type SwipeDirection} from '../../shared/horizontalSwipe';
 import { ConfirmProvider, useConfirm } from './VelSortable';
 import GradualBlur from './GradualBlur';
 import VoiceInput, { VoiceConversationActive } from './VoiceInput';
@@ -562,6 +564,17 @@ function VelScreen({ active }: { active: boolean }) {
 
   const p2 = flow.phase === 2;
   const desktop = rootW >= 768;
+  const selectView=(view:'cv'|'chat')=>{
+    v.setFlow(f=>({...f,view}));
+    if(view==='chat'){v.setUnread(0);v.setToast(null);}
+  };
+  const touchLayout=!desktop||(rootW<1024&&window.matchMedia('(pointer: coarse)').matches);
+  const viewSwipeEnabled=active&&p2&&touchLayout&&!v.intro&&!v.resumeOffer&&!drawer&&!information&&!keyboardOpen&&!inputFocused&&!v.workspace&&!v.cropping&&!v.picker&&v.importState!=='busy';
+  const onViewSwipe=(direction:SwipeDirection)=>{
+    if(!viewSwipeEnabled||hasSwipeDialog())return;
+    const view=viewAfterSwipe(flow.view,direction);if(view)selectView(view);
+  };
+  useVelViewSwipe(rootRef,{enabled:viewSwipeEnabled,view:flow.view,context:v.resume,onSwipe:onViewSwipe});
   const toggleGap = desktop ? 0 : 10;
   const sideSteps = !v.intro && rootW >= 1200 && viewport.height >= 600;
   useEffect(() => {
@@ -704,7 +717,7 @@ function VelScreen({ active }: { active: boolean }) {
   const ctaLabel = meta.label || (flow.edit ? 'Salvar' : 'Continuar');
 
   return (
-    <div className="vel-root" ref={rootRef} style={{ position: 'fixed', left: 0, right: 0, top: viewport.top, height: viewport.height, display: 'flex', flexDirection: 'column', background: v.intro ? '#fff' : '#eef0f4', overflow: 'clip', transition: 'background .5s ease' }}>
+    <div className="vel-root" ref={rootRef} data-view-swipe-enabled={viewSwipeEnabled} style={{ position: 'fixed', left: 0, right: 0, top: viewport.top, height: viewport.height, display: 'flex', flexDirection: 'column', background: v.intro ? '#fff' : '#eef0f4', overflow: 'clip', transition: 'background .5s ease' }}>
 
       {/* Os botões de 44px já ganham 5px na linha de 54px; mais 5px igualam os 10px laterais. */}
       <div ref={headerRef} style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 8, pointerEvents: 'none', paddingTop: desktop ? 'calc(16px + env(safe-area-inset-top))' : 'calc(5px + env(safe-area-inset-top))' }}>
@@ -729,10 +742,7 @@ function VelScreen({ active }: { active: boolean }) {
         </div>
         {p2 && (
           <div className="vel-view-toggle" style={{ display: 'flex', justifyContent: 'center', marginTop: desktop ? -48 : toggleGap, padding: '0 0 10px', animation: 'vin .4s ease both' }}>
-            <VelViewToggle view={flow.view} count={v.unread || flow.msgs.length} unread={!!v.unread} onSelect={view => {
-              v.setFlow(f => ({ ...f, view }));
-              if (view === 'chat') { v.setUnread(0); v.setToast(null); }
-            }} />
+            <VelViewToggle view={flow.view} count={v.unread || flow.msgs.length} unread={!!v.unread} onSelect={selectView} />
           </div>
         )}
       </div>
@@ -790,7 +800,7 @@ function VelScreen({ active }: { active: boolean }) {
             a folha e não devem cortar sua sombra nem o deslocamento durante o swipe. */}
         {(p2 || flow.view === 'cv') && (
           <div className="vel-preview-viewport vel-view-layer" data-active={flow.view === 'cv'} data-scrollable={previewScrollable} aria-hidden={flow.view !== 'cv'} {...(flow.view !== 'cv' ? { inert: '' } : {})} style={{ position: 'absolute', top: previewTop - previewScrollPadding, left: desktop ? 64 : 0, right: desktop ? 64 : 0, bottom: previewBottom, padding: desktop ? 0 : `${previewScrollPadding}px 16px`, boxSizing: 'border-box' }}>
-            <VelResumePreview resume={v.resume} isPaid={v.isPaid} showFillHints={v.pending().length > 0} keyboardOpen={previewScrollable} onEditTarget={editFromPreview} editEnabled={flow.view === 'cv' && v.canEditFromPreview} />
+            <VelResumePreview resume={v.resume} isPaid={v.isPaid} showFillHints={v.pending().length > 0} keyboardOpen={previewScrollable} onEditTarget={editFromPreview} editEnabled={flow.view === 'cv' && v.canEditFromPreview} onEdgeSwipe={viewSwipeEnabled&&flow.view==='cv'?onViewSwipe:undefined} />
           </div>
         )}
 
@@ -806,7 +816,7 @@ function VelScreen({ active }: { active: boolean }) {
 
         {/* Painel inferior. Fica acima do cabeçalho (zIndex 8): quando sobe, ele e o blur cobrem o seletor e o logo, em vez de o seletor aparecer por cima do card. */}
         <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 9, display: 'flex', justifyContent: 'center', padding: keyboardOpen ? `0 ${desktop ? 24 : 12}px ${KB_PAD}px` : `0 ${desktop ? 24 : 12}px calc(${desktop ? 24 : 10}px + env(safe-area-inset-bottom))`, pointerEvents: 'none', visibility: v.intro ? 'hidden' : 'visible' }}>
-          <div style={{ position: 'relative', width: '100%', maxWidth: desktop ? 520 : 460, pointerEvents: 'auto' }}>
+          <div data-view-swipe-ignore style={{ position: 'relative', width: '100%', maxWidth: desktop ? 520 : 460, pointerEvents: 'auto' }}>
             {showToast && (
               <div style={{ position: 'absolute', left: 0, right: 0, bottom: 'calc(100% + 12px)', zIndex: 2, display: 'flex', justifyContent: 'center' }}>
                 <div onClick={() => { v.setFlow(f => ({ ...f, view: 'chat' })); v.setUnread(0); v.setToast(null); }} style={{ maxWidth: '100%', boxSizing: 'border-box', background: '#fff', borderRadius: 20, boxShadow: '0 0 0 1px #e6e9ee,0 10px 30px rgba(15,23,41,.12)', padding: '10px 10px 10px 14px', display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', animation: 'vin .35s cubic-bezier(.2,.8,.2,1) both' }}>

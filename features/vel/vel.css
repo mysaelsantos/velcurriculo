@@ -98,6 +98,12 @@
 /* A folha inteira cabe entre o cabeçalho e a barra. Com o teclado aberto, a prévia rola. */
 .vel-view-layer { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .22s ease, visibility 0s linear .22s; }
 .vel-view-layer[data-active="true"] { opacity: 1; visibility: visible; pointer-events: auto; transition-delay: 0s; }
+@media (max-width: 767px) {
+  .vel-root, .vel-view-layer { touch-action: pan-y pinch-zoom; }
+}
+@media (max-width: 1023px) and (pointer: coarse) {
+  .vel-root, .vel-view-layer { touch-action: pan-y pinch-zoom; }
+}
 .vel-preview-viewport { overscroll-behavior: none; overflow: visible; }
 /* O scroll ocupa toda a largura da tela; o padding enquadra sem recortar nas margens.
    O respiro vertical deixa a sombra terminar antes dos limites do scroll. */

@@ -1,0 +1,11 @@
+# Gestos horizontais da Vel
+
+Currículo fica à esquerda de Conversa, acompanhando o seletor. Fora da folha, swipe para a esquerda abre Conversa; para a direita retorna ao Currículo. Dentro da folha, as páginas têm prioridade. Depois da última página, um novo swipe para a esquerda abre Conversa. Currículo de uma página pode abrir Conversa diretamente pelo mesmo gesto. Voltar mantém a página escolhida e o canvas montado.
+
+O gesto só fica disponível depois que o seletor e o preview aparecem. Campos, botões, links, cards, menus, diálogos, teclado, seleção de texto, gestos verticais, multitoque e cancelamentos não trocam abas. Os 20 px externos são reservados aos gestos do navegador na navegação de tela. O caminho de página continua permitindo toque e mouse, sem delegar o mouse à troca de abas. Celular em paisagem é contemplado até 1.023 px com ponteiro primário de toque; a troca automática de abas não é ativada no desktop de 1.440 px.
+
+A seleção usa a mesma ação do toggle para limpar os avisos e o contador de mensagens ao abrir Conversa. Cada gesto acompanha a visualização e o currículo da partida; mudança de contexto impede aplicar um gesto antigo. Rolagem e zoom usam `pan-y pinch-zoom`. Apenas a navegação de tela registra `touchmove` não passivo, cancelando o comportamento padrão depois de reconhecer intenção horizontal; não cancela rolagem vertical nem zoom. Referências: [MDN touch-action](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/touch-action) e [MDN addEventListener](https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/addEventListener).
+
+A paginação passou a decidir pela distância efetiva do dedo, sem depender do deslocamento visual limitado ou de um render React entre eventos. Gesto de dois dedos também cancela a seleção de campos e o temporizador do escudo de impressão.
+
+Validação: toque real enviado via CDP ao Chrome emulado em 320 e 390 px, com múltiplas páginas e uma página; prioridade, bordas, retorno à página selecionada, gestos rápidos, vertical, cancelamento, multitoque, campos, card de pagamento, menu, fluxo inicial, paisagem e desktop. Regressão do preview (canvas, enquadramento, teclado e paginação), toggle em três larguras com movimento reduzido e teclado, 1.825 verificações de alvos e tipos. Android e Safari físicos dependem da validação em aparelhos.

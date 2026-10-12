@@ -143,6 +143,8 @@ export default function PreviewTargetLayer({ frameRef, hostRef, page, enabled, b
 
     // Rolagem vertical ou gesto tomado pelo navegador: não é toque.
     const onCancel = () => { down = null; };
+    // A second finger may land outside this frame; a pinch is never an edit tap.
+    const onAdditionalPointer=(e:PointerEvent)=>{if(e.pointerType==='touch'&&!e.isPrimary){down=null;hide();}};
     const onLeave = () => { if (!down) hide(); };
 
     frame.addEventListener('pointerdown', onDown);
@@ -150,12 +152,14 @@ export default function PreviewTargetLayer({ frameRef, hostRef, page, enabled, b
     frame.addEventListener('pointerup', onUp);
     frame.addEventListener('pointercancel', onCancel);
     frame.addEventListener('pointerleave', onLeave);
+    window.addEventListener('pointerdown',onAdditionalPointer);
     return () => {
       frame.removeEventListener('pointerdown', onDown);
       frame.removeEventListener('pointermove', onMove);
       frame.removeEventListener('pointerup', onUp);
       frame.removeEventListener('pointercancel', onCancel);
       frame.removeEventListener('pointerleave', onLeave);
+      window.removeEventListener('pointerdown',onAdditionalPointer);
       cancelAnimationFrame(raf);
       window.clearTimeout(flashTimer);
       hide();

@@ -10,6 +10,7 @@ import useSwipeNavigation from '../../hooks/useSwipeNavigation';
 import ErrorBoundary from '../../components/ErrorBoundary';
 import type { PageHit } from '../../services/canvaHitTest';
 import PreviewTargetLayer from './VelPreviewTargets';
+import type {SwipeDirection} from '../../shared/horizontalSwipe';
 
 const CanvaEnginePreview = React.lazy(() => import('../../components/CanvaEnginePreview'));
 
@@ -23,7 +24,7 @@ const CanvaEnginePreview = React.lazy(() => import('../../components/CanvaEngine
  * Tocar numa parte do currículo (`onEditTarget`) também não mexe neles: a camada
  * `PreviewTargetLayer` fica na moldura desta tela e lê o documento que já temos aqui.
  */
-export default function VelResumePreview({ resume, isPaid, showFillHints, onEditTarget, editEnabled = false, keyboardOpen = false }: {
+export default function VelResumePreview({ resume, isPaid, showFillHints, onEditTarget, editEnabled = false, keyboardOpen = false,onEdgeSwipe }: {
   resume: ResumeData;
   isPaid: boolean;
   showFillHints: boolean;
@@ -32,6 +33,7 @@ export default function VelResumePreview({ resume, isPaid, showFillHints, onEdit
   editEnabled?: boolean;
   /** Preserva o enquadramento anterior enquanto a área do preview rola acima do teclado. */
   keyboardOpen?: boolean;
+  onEdgeSwipe?: (direction:SwipeDirection)=>void;
 }) {
   const layoutRef = useRef<HTMLDivElement>(null);
   const fullHeight = useRef(0);
@@ -109,7 +111,7 @@ export default function VelResumePreview({ resume, isPaid, showFillHints, onEdit
   }, [resume]);
 
   const pageCount = canvaDocument?.pages.length || 1;
-  const { handlers: swipeHandlers, swipeStyle } = useSwipeNavigation(pageCount, currentPage, setCurrentPage, keyboardOpen);
+  const { handlers: swipeHandlers, swipeStyle } = useSwipeNavigation(pageCount, currentPage, setCurrentPage, keyboardOpen,{onEdgeSwipe,context:resume});
   const color = resume.style?.color || '#002e9e';
   const paginationTextColor = useMemo(() => getHeaderContrastColors(color).primary, [color]);
   const isTemplateTransitioning = isLoading && Boolean(canvaDocument) && canvaDocument?.theme.template !== (resume.style?.template || 'template-modern');
@@ -134,21 +136,23 @@ export default function VelResumePreview({ resume, isPaid, showFillHints, onEdit
           <div
             ref={frameRef}
             className="vel-page-frame w-full"
+            data-page={currentPage} data-page-count={pageCount}
             style={{ position: 'relative', touchAction: keyboardOpen ? 'pan-y pinch-zoom' : 'pinch-zoom', userSelect: 'none', ...swipeStyle }}
             onTouchStart={event => {
               swipeHandlers.onTouchStart(event);
               const touch = event.touches[0];
               clearLongPress();
-              if (!touch || isPaid) return;
+              if (event.touches.length!==1 || !touch || isPaid) return;
               longPress.current = { x: touch.clientX, y: touch.clientY, timer: window.setTimeout(pulseShield, 550) };
             }}
             onTouchMove={event => {
               swipeHandlers.onTouchMove(event);
+              if(event.touches.length!==1){clearLongPress();return;}
               const touch = event.touches[0];
               if (touch && Math.hypot(touch.clientX - longPress.current.x, touch.clientY - longPress.current.y) > 10) clearLongPress();
             }}
-            onTouchEnd={() => {
-              swipeHandlers.onTouchEnd();
+            onTouchEnd={event => {
+              swipeHandlers.onTouchEnd(event);
               clearLongPress();
             }}
             onTouchCancel={() => {
