@@ -192,7 +192,7 @@
 .vel-call-control { position: relative; z-index: 1; width: 48px; height: 48px; box-shadow: 0 3px 14px rgba(15,23,41,.07); transition: color .2s ease, background .2s ease; }
 .vel-call-control[aria-pressed="true"] { background: #e6e9ee; color: #5f6b7f; }
 .vel-call-control:disabled { cursor: default; }
-.vel-glass-pill { border-radius: 999px; background: rgba(255,255,255,.64); -webkit-backdrop-filter: blur(36px) saturate(1.25); backdrop-filter: blur(36px) saturate(1.25); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.8), 0 4px 18px rgba(15,23,41,.08); }
+.vel-glass-pill { border-radius: 999px; background: linear-gradient(145deg,rgba(255,255,255,.52),rgba(255,255,255,.22)); -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2); box-shadow: inset 0 1px 0 rgba(255,255,255,.9),inset 0 0 0 .5px rgba(255,255,255,.55),0 4px 18px rgba(15,23,41,.08); }
 .vel-call-pill { position: relative; z-index: 1; display: flex; width: 96px; height: 48px; flex: none; overflow: hidden; }
 .vel-call-pill .vel-call-control { flex: none; background: transparent; box-shadow: none; }
 .vel-call-pill .vel-call-control[aria-pressed="true"] { background: rgba(15,23,41,.08); }

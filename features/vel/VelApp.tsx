@@ -820,7 +820,7 @@ function VelScreen({ active }: { active: boolean }) {
             {showToast && (
               <div className="vel-action-toast-position">
                 <div className="vel-action-toast-wrap">
-                  <div className="vel-action-toast-blur" aria-hidden="true"><GradualBlur target="parent" position="top" height="100%" strength={2} divCount={5} curve="bezier" exponential={true} opacity={1} /></div>
+                  <div className="vel-action-toast-blur" aria-hidden="true"><GradualBlur target="parent" position="top" height="100%" strength={1.5} divCount={5} curve="bezier" exponential={true} opacity={1} /></div>
                   <div className="vel-action-toast">
                     <button type="button" className="vel-action-toast-message" aria-label="Abrir conversa" onClick={() => selectView('chat')}>
                       {v.toast?.typing && <Dots />}
