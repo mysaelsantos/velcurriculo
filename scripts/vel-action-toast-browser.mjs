@@ -26,8 +26,8 @@ try {
     await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('.vel-action-toast')).opacity) === 1);
     if (reducedMotion === 'no-preference') assert(await page.evaluate(() => window.toastOpacities.some(n => n > 0 && n < 1)), 'Entry must animate');
     const band = await page.locator('.vel-action-toast-blur').boundingBox(), box = await card.boundingBox();
-    assert(Math.abs(band.y + band.height - box.y) < 1); assert.equal(band.height,40); assert(band.y < box.y, 'Blur extends above the card without stacking below it');
-    const fill=await page.locator('.vel-action-toast-blur-fill').boundingBox();assert.equal(fill.y,box.y-24);assert(Math.abs(fill.y+fill.height-box.y-box.height-120)<1,'Continuation extends below the notice without moving it');
+    assert(Math.abs(band.y + band.height - box.y - box.height/2) < 1); assert(Math.abs(band.height-box.height/2-40)<1); assert(band.y < box.y, 'Blur extends above the card without stacking below it');
+    const fill=await page.locator('.vel-action-toast-blur-fill').boundingBox();assert(Math.abs(fill.y-box.y-box.height/2)<1);assert(Math.abs(fill.y+fill.height-box.y-box.height-120)<1,'Continuation extends below the notice without moving it');
     assert(Math.abs(box.y+box.height-(844-112))<1,'Card keeps its original bottom anchor');
     assert.equal(await page.locator('.vel-action-toast-blur-fill').evaluate(el=>getComputedStyle(el).maskImage.split('linear-gradient').length-1),2,'Bottom and side edges fade smoothly');
     assert.equal(await page.locator('.vel-action-toast-blur .gradual-blur-inner > div').count(), 5);

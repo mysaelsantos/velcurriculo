@@ -217,10 +217,10 @@
 .vel-action-toast-wrap { position: relative; max-width: 100%; min-width: 0; }
 /* Same upward band and blended continuation as the open dock. No isolated
    backdrop root here: the layers must sample the resume behind the notice. */
-/* The upper band ends behind the card's top edge. It must not stack another
-   strong blur over the continuation: that overlap left a rectangular seam. */
-.vel-action-toast-blur { position: absolute; left: -12px; right: -12px; bottom: 100%; height: 40px; overflow: hidden; z-index: 0; pointer-events: none; }
-.vel-action-toast-blur-fill { position: absolute; left: -40px; right: -40px; top: -24px; bottom: -120px; z-index: 0; pointer-events: none; backdrop-filter: blur(2rem); -webkit-backdrop-filter: blur(2rem); mask-image: linear-gradient(to bottom,transparent 0,#000 24px,#000 calc(100% - 100px),transparent 100%),linear-gradient(to right,transparent 0,#000 40px,#000 calc(100% - 40px),transparent 100%); -webkit-mask-image: linear-gradient(to bottom,transparent 0,#000 24px,#000 calc(100% - 100px),transparent 100%),linear-gradient(to right,transparent 0,#000 40px,#000 calc(100% - 40px),transparent 100%); mask-composite: intersect; -webkit-mask-composite: source-in; }
+/* Meet at the card midpoint so the upward blur covers rounded corners.
+   Both layers follow the actual card height without moving its anchor. */
+.vel-action-toast-blur { position: absolute; left: -12px; right: -12px; bottom: 50%; height: calc(50% + 40px); z-index: 0; pointer-events: none; }
+.vel-action-toast-blur-fill { position: absolute; left: -40px; right: -40px; top: 50%; bottom: -120px; z-index: 0; pointer-events: none; backdrop-filter: blur(2rem); -webkit-backdrop-filter: blur(2rem); mask-image: linear-gradient(to bottom,#000 0,#000 calc(100% - 100px),transparent 100%),linear-gradient(to right,transparent 0,#000 40px,#000 calc(100% - 40px),transparent 100%); -webkit-mask-image: linear-gradient(to bottom,#000 0,#000 calc(100% - 100px),transparent 100%),linear-gradient(to right,transparent 0,#000 40px,#000 calc(100% - 40px),transparent 100%); mask-composite: intersect; -webkit-mask-composite: source-in; }
 .vel-action-toast-blur, .vel-action-toast-blur-fill { opacity: 0; transition: opacity .28s cubic-bezier(.32,.72,0,1); }
 .vel-action-toast-position[data-visible="true"] .vel-action-toast-blur, .vel-action-toast-position[data-visible="true"] .vel-action-toast-blur-fill { opacity: 1; }
 .vel-action-toast { position: relative; z-index: 1; min-width: 0; max-width: 100%; box-sizing: border-box; border-radius: 999px; background: #fff; box-shadow: 0 0 0 .5px #e6e9ee,0 10px 30px rgba(15,23,41,.12); padding: 12px 20px; display: flex; align-items: center; gap: 10px; pointer-events: auto; opacity: 0; transform: translateY(12px) scale(.98); transition: opacity .28s ease,transform .28s cubic-bezier(.32,.72,0,1); }

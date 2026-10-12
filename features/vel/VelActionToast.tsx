@@ -43,7 +43,7 @@ export default function VelActionToast({ toast, active, onOpen, onAction }: Prop
   return <div className="vel-action-toast-position" data-visible={visible} aria-hidden={!showing || undefined} {...(!showing ? { inert: '' } : {})}>
     <div className="vel-action-toast-wrap">
       <div className="vel-action-toast-blur" aria-hidden="true">
-        <GradualBlur target="parent" position="bottom" height="6rem" strength={2} divCount={5} curve="bezier" exponential={true} opacity={1} style={{ top: 0, bottom: 'auto' }} />
+        <GradualBlur target="parent" position="bottom" height="100%" strength={2} divCount={5} curve="bezier" exponential={true} opacity={1} style={{ top: 0, bottom: 'auto' }} />
       </div>
       <div className="vel-action-toast-blur-fill" aria-hidden="true" />
       <div className="vel-action-toast" data-multiline={multiline}>
