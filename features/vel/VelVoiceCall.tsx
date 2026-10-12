@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { useVoiceConversation } from '../../hooks/useVoiceConversation';
 import { MicIcon, Spinner } from './VoiceInput';
 import VelVoiceBackdrop from './VelVoiceBackdrop';
@@ -34,12 +34,13 @@ export default function VelVoiceCall({ value, onSend, onUtterance, busy, dictati
   const preparing = voice.state === 'preparing';
   const processing = active && (preparing || busy || voice.transcribing || voice.processing);
   const [loadingRunning, setLoadingRunning] = useState(false);
+  const loadingGradient = `vel-loading-${useId().replace(/:/g, '')}`;
   useLayoutEffect(() => {
     if (!active) { setLoadingRunning(false); return; }
     if (processing) { setLoadingRunning(true); return; }
-    // Keep the stroke moving through the 320ms opacity transition, then stop
+    // Keep the stroke moving through the 650ms opacity transition, then stop
     // the invisible animation. A new request cancels this pending stop.
-    const timer = setTimeout(() => setLoadingRunning(false), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 320);
+    const timer = setTimeout(() => setLoadingRunning(false), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 700);
     return () => clearTimeout(timer);
   }, [active, processing]);
   const diagnosticsOwner = useRef(Symbol('voice-call'));
@@ -81,7 +82,10 @@ export default function VelVoiceCall({ value, onSend, onUtterance, busy, dictati
     <div className="vel-call-controls" aria-hidden={!active || undefined} {...(!active ? { inert: '' } : {})}>
       <div className="vel-call-light"><VelVoiceBackdrop levelRef={levelRef} active={active} processing={active && (busy || voice.transcribing)} call /></div>
       <div className="vel-call-pill vel-glass-pill" data-processing={processing} data-loading-running={loadingRunning} role="group" aria-label="Controles da conversa por voz">
-      <svg className="vel-call-loading-ring" viewBox="0 0 88 44" fill="none" aria-hidden="true"><rect x="1" y="1" width="86" height="42" rx="21" pathLength="100" /></svg>
+      <svg className="vel-call-loading-ring" viewBox="0 0 88 44" fill="none" aria-hidden="true">
+        <defs><linearGradient id={loadingGradient} x1="0" y1="0" x2="88" y2="44" gradientUnits="userSpaceOnUse"><stop stopColor="#60a5fa" stopOpacity=".15" /><stop offset=".5" stopColor="#3b82f6" stopOpacity=".8" /><stop offset="1" stopColor="#60a5fa" stopOpacity=".15" /></linearGradient></defs>
+        <rect x="1" y="1" width="86" height="42" rx="21" pathLength="100" stroke={`url(#${loadingGradient})`} />
+      </svg>
       <button type="button" className="vel-call-control vel-press" aria-label={voice.muted ? 'Ativar microfone da chamada' : 'Silenciar microfone da chamada'}
         aria-pressed={voice.muted} title={voice.muted ? 'Ativar microfone' : 'Silenciar microfone'} onClick={voice.toggleMuted} disabled={preparing}>
         <span className="vel-call-action-icons" aria-hidden="true">
