@@ -83,14 +83,17 @@ try {
     assert.equal(await composer.getAttribute('data-call-active'), 'true');
     await page.waitForTimeout(500);
     const controls=page.getByRole('group',{name:'Controles da conversa por voz'});
-    const pillBox=await controls.boundingBox();assert.equal(pillBox.width,96);assert.equal(pillBox.height,48);
+    const pillBox=await controls.boundingBox();assert.equal(pillBox.width,88);assert.equal(pillBox.height,44);
     const glass=await controls.evaluate(el=>getComputedStyle(el).backdropFilter);assert(glass.includes('blur'),'Voice controls need glass');
     const buttons=await controls.getByRole('button').evaluateAll(els=>els.map(el=>el.getBoundingClientRect().toJSON()));
-    assert.equal(buttons[0].width,48);assert.equal(buttons[1].x,buttons[0].right,'Voice buttons share one pill');
+    assert.equal(buttons[0].width,44);assert.equal(buttons[0].height,44);assert.equal(buttons[1].x,buttons[0].right,'Voice buttons share one pill');
     const hiddenBar = await composer.evaluate(el => ({ y: new DOMMatrixReadOnly(getComputedStyle(el).transform).m42, opacity: getComputedStyle(el).opacity }));
     assert.ok(hiddenBar.y > 0 && Number(hiddenBar.opacity) === 0, 'barra não desceu ao entrar em chamada');
     await page.getByRole('button', { name: 'Silenciar microfone da chamada' }).click();
     assert.equal(await page.getByRole('button', { name: 'Ativar microfone da chamada' }).getAttribute('aria-pressed'), 'true');
+    const muted=page.getByRole('button',{name:'Ativar microfone da chamada'});
+    assert.deepEqual(await muted.evaluate(el=>{const s=getComputedStyle(el,'::before');return {top:s.top,right:s.right,bottom:s.bottom,left:s.left};}),{top:'3px',right:'3px',bottom:'3px',left:'3px'},'Muted circle has a margin on every side');
+    await page.screenshot({path:new URL(`glass-muted-${viewport.width}.png`,output).pathname.replace(/^\/(\w:)/,'$1')});
     await page.getByRole('button', { name: 'Ativar microfone da chamada' }).click();
     await page.waitForTimeout(110); // O medidor atualiza no máximo uma vez a cada 90 ms.
     await page.evaluate(() => {

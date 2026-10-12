@@ -29,7 +29,7 @@ export default function VelViewToggle({ view, count, unread, onSelect }: Props) 
     return () => observer.disconnect();
   }, [view, count]);
 
-  return <div ref={container} className="vel-view-switch" role="group" aria-label="Visualização do currículo">
+  return <div ref={container} className="vel-view-switch vel-glass-pill" role="group" aria-label="Visualização do currículo">
     {bounds && <div
       className="vel-view-selection" aria-hidden="true"
       style={{ width: bounds.width, height: bounds.height, transform: `translate(${bounds.x}px, ${bounds.y}px)` }}

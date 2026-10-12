@@ -734,11 +734,11 @@ function VelScreen({ active }: { active: boolean }) {
       {/* Os botões de 44px já ganham 5px na linha de 54px; mais 5px igualam os 10px laterais. */}
       <div ref={headerRef} style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 8, pointerEvents: 'none', paddingTop: desktop ? 'calc(16px + env(safe-area-inset-top))' : 'calc(5px + env(safe-area-inset-top))' }}>
         <div style={{ height: 54, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: desktop ? '0 24px' : '0 10px' }}>
-          <button aria-label="Menu" data-public-return-focus onClick={() => setDrawer(true)} className="vel-hover-gray" style={{ pointerEvents: 'auto', width: 44, height: 44, border: 'none', background: '#fff', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
+          <button aria-label="Menu" data-public-return-focus onClick={() => setDrawer(true)} className="vel-hover-gray vel-glass-pill" style={{ pointerEvents: 'auto', width: 44, height: 44, border: 'none', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
             <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#0f1729" strokeWidth="1.8" strokeLinecap="round"><path d="M3.5 7h13M3.5 13h8" /></svg>
           </button>
           <VelLogo logoRef={headerLogoRef} style={{ visibility: v.intro ? 'hidden' : 'visible', position: 'absolute', left: desktop ? 84 : '50%', transform: desktop ? undefined : 'translateX(-50%)' }} />
-          <div className="vel-header-actions" data-expanded={v.downloadAvailable} role="group" aria-label="Ações do currículo">
+          <div className="vel-header-actions vel-glass-pill" data-expanded={v.downloadAvailable} role="group" aria-label="Ações do currículo">
             {v.downloadAvailable && <button type="button" aria-label="Baixar currículo" title="Baixar currículo" onClick={v.openDownload} disabled={!v.canOpenDownload} className="vel-header-download vel-hover-gray">
               <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 3v9M6.5 8.5 10 12l3.5-3.5M4 13v3h12v-3" /></svg>
             </button>}

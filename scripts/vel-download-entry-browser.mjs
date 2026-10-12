@@ -87,6 +87,9 @@ try {
     const toggleBox = await page.locator('.vel-view-toggle > div').boundingBox();
     assert.equal(toggleBox.width, 232);
     assert.equal(toggleBox.height, pill.height, 'View toggle matches the header buttons vertically');
+    const glassSurfaces=await page.locator('.vel-header-actions, .vel-view-switch, button[aria-label="Menu"]').evaluateAll(els=>els.map(el=>{const s=getComputedStyle(el);return {blur:s.backdropFilter,background:s.backgroundImage,shadow:s.boxShadow};}));
+    assert.equal(glassSurfaces.length,3);assert(glassSurfaces.every(s=>s.blur==='blur(16px) saturate(1.2)'&&s.background.includes('linear-gradient')),'Header and toggle use the same glass');
+    assert.deepEqual(glassSurfaces[0],glassSurfaces[1]);assert.deepEqual(glassSurfaces[1],glassSurfaces[2]);
     if (viewport.width < 700) assert(toggleBox.y >= pill.y + pill.height + 15, 'Mobile toggle clears the header actions');
     const viewSwitch = page.getByRole('group', { name: 'Visualização do currículo' });
     await viewSwitch.getByRole('button', { name: /^Conversa/ }).click();
