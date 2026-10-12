@@ -39,6 +39,8 @@ try {
     if (await composer.getAttribute('data-collapsed') === 'false') await composer.locator(':scope > div').first().click();
     await page.waitForFunction(() => document.querySelector('.vel-composer-glass')?.getAttribute('data-collapsed') === 'true');
     await page.waitForTimeout(650);
+    const surfaces=await page.locator('.vel-composer-glass, .vel-header-actions, .vel-view-switch, button[aria-label="Menu"]').evaluateAll(els=>els.map(el=>{const s=getComputedStyle(el);return {blur:s.backdropFilter,background:s.backgroundImage,shadow:s.boxShadow};}));
+    assert.equal(surfaces.length,4);assert(surfaces.every(s=>s.blur==='blur(16px) saturate(1.2)'));for(const surface of surfaces)assert.deepEqual(surface,surfaces[0],'Text bar shares the same glass as header and toggle');
     await page.evaluate(async () => {
       // Usa a mesma instância que o app carregou, inclusive com o timestamp de HMR do Vite.
       const loaded = performance.getEntriesByType('resource').filter(entry => new URL(entry.name).pathname === '/services/voice/dictationSession.ts').at(-1)?.name;
@@ -181,6 +183,7 @@ try {
     // Uma ação abre um card; o controle continua visível fora da barra recolhida.
     await page.evaluate(() => window.voiceCallbacks.onUtterance('Editar resumo'));
     await page.waitForFunction(() => document.querySelector('.vel-composer-glass')?.getAttribute('data-collapsed') === 'false');
+    assert.equal(await composer.evaluate(el=>getComputedStyle(el).backdropFilter),'none','Open card remains opaque');
     assert.equal(await page.getByRole('button', { name: 'Ditar o resumo' }).count(), 0, 'permitiu um segundo microfone simultâneo');
     await page.waitForTimeout(650); // Aguarda a transição do painel para conferir posição final.
     const micBounds = await stop.boundingBox(), panelBounds = await composer.boundingBox();
