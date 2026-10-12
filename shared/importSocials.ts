@@ -54,11 +54,13 @@ export function resolveImportedSocial(platform:string,input:string):{url?:string
 }
 export function detectImportedSocials(source:string,documentLinks:readonly string[]=[]):ImportedSocial[] {
  const evidence:Array<{raw:string;platform?:string;position:number}>=[];
+ const contactEnds=new Set<number>();
  let offset=0;
- const add=(raw:string,platform:string|undefined,position:number)=>evidence.push({raw,platform,position:offset+position});
+ const add=(raw:string,platform:string|undefined,position:number)=>{evidence.push({raw,platform,position:offset+position});contactEnds.add(offset+position+raw.length);};
  const denied=(prefix:string)=>/(?:\bn[aã]o\s+(?:tenho|possuo|uso|utilizo|utilizar|usar|incluir|inclua)|\bsem\s+(?:perfil|conta))[^,;|]*$/i.test(prefix);
  for(const line of [...source.slice(0,60000).split(/\r?\n/),...documentLinks.slice(0,64).filter(url=>url.length<=2048&&/^https?:\/\//i.test(url)&&!/[\s<>]/.test(url))]){
-  const spans:Array<[number,number]>=[];
+  const occupied=new Uint8Array(line.length);
+  const cover=(start:number,end:number)=>occupied.fill(1,start,Math.min(end,line.length));
   const urlTokens=/(?:https?:\/\/|www\.)[^\s<>"“”]+|(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,63}\/[^\s<>"“”]+/g;
   for(const token of line.matchAll(urlTokens)){
    // A comma belongs to a URL unless it separates another explicit URL.
@@ -68,7 +70,7 @@ export function detectImportedSocials(source:string,documentLinks:readonly strin
     let raw=part;
     for(const [open,close]of [['(',')'],['[',']']] as const)while(raw.endsWith(close)&&raw.split(close).length>raw.split(open).length)raw=raw.slice(0,-1);
     const safe=safeWebLink(raw),platform=socialPlatform(safe);
-    spans.push([start,start+part.length]);
+    cover(start,start+part.length);
     const prefix=line.slice(0,start);if(denied(prefix))continue;
     const labeled=prefix.match(new RegExp(`(?:^|[|,;]|\\s+e)\\s*(${labelPattern})\\s*[:=–—-]?\\s*$`,'i'));
     const declared=labeled?aliases.get(labeled[1].toLowerCase()):undefined;
@@ -79,24 +81,24 @@ export function detectImportedSocials(source:string,documentLinks:readonly strin
    }
   }
   for(const m of line.matchAll(/(?:^|[\s|,;])(?:whatsapp|whats app|zap)\s*[:=–—-]?\s*(\+?(?:\(\d{2}\)|\d)[\d\s().-]{8,24})(?=$|[|,;])/giu)){
-   const start=m.index!+m[0].lastIndexOf(m[1]);if(spans.some(([a,b])=>start>=a&&start<b))continue;
-   spans.push([start,start+m[1].length]);if(!denied(line.slice(0,start)))add(m[1].trim(),'whatsapp',start);
+   const start=m.index!+m[0].lastIndexOf(m[1]);if(occupied[start])continue;
+   cover(start,start+m[1].length);if(!denied(line.slice(0,start)))add(m[1].trim(),'whatsapp',start);
   }
   for(const m of line.matchAll(new RegExp(`(?:^|[\\s|,;])(${labelPattern})(?![\\p{L}\\p{N}])\\s*[:=–—-]?\\s*(@?[\\p{L}\\p{N}][\\p{L}\\p{N}_.-]*)(?=$|[\\s|,;])`,'giu'))){
-   const start=m.index!+m[0].lastIndexOf(m[2]);if(spans.some(([a,b])=>start>=a&&start<b))continue;
+   const start=m.index!+m[0].lastIndexOf(m[2]);if(occupied[start])continue;
    const labelStart=m.index!+m[0].indexOf(m[1]),prefix=line.slice(0,labelStart).trim();
-   const afterContact=evidence.some(e=>e.position>=offset&&e.position<offset+labelStart&&line.slice(e.position-offset+e.raw.length,labelStart).trim()==='');
+   const afterContact=contactEnds.has(offset+line.slice(0,labelStart).trimEnd().length);
    const fieldLike=!prefix||afterContact||/[|,;:]$/.test(prefix)||/^(?:meu|minha|perfil|contato|rede social)\s*$/i.test(prefix)||/\s+e$/.test(prefix);
-   if(denied(prefix)||!fieldLike){spans.push([start,start+m[2].length]);continue;}
+   if(denied(prefix)||!fieldLike){cover(start,start+m[2].length);continue;}
    const value=m[2];if(/^(?:com|para|em|no|na|atual|avancado|básico|basico|habilidades|actions|copilot|desktop|pages|flow|cli|api|studio|ads|e|o|a|https|www)$/i.test(value))continue;
    const tail=line.slice(start+value.length).trim();
    if(tail&&!/^[|,;]/.test(tail)&&!new RegExp(`^(?:e\\s+)?(?:${labelPattern})(?![\\p{L}\\p{N}])`,'iu').test(tail))continue;
    // Skill/experience headings are not contact labels, even after a colon.
-   if(/(?:habilidades|compet[eê]ncias|experi[eê]ncia|conhecimento|dom[ií]nio)\s*[^|,;]*$/i.test(prefix)){spans.push([start,start+value.length]);continue;}
-   add(value,aliases.get(m[1].toLowerCase()),start);spans.push([start,start+value.length]);
+   if(/(?:habilidades|compet[eê]ncias|experi[eê]ncia|conhecimento|dom[ií]nio)\s*[^|,;]*$/i.test(prefix)){cover(start,start+value.length);continue;}
+   add(value,aliases.get(m[1].toLowerCase()),start);cover(start,start+value.length);
   }
   for(const m of line.matchAll(/(?<![\p{L}\p{N}_.@-])@[\p{L}\p{N}][\p{L}\p{N}_.-]*(?:@[a-zA-Z0-9.-]+)?/gu)){
-   if(spans.some(([a,b])=>m.index!>=a&&m.index!<b)||denied(line.slice(0,m.index!)))continue;
+   if(occupied[m.index!]||denied(line.slice(0,m.index!)))continue;
    add(m[0],undefined,m.index!);
   }
   offset+=line.length+1;

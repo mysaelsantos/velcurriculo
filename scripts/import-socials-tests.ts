@@ -78,6 +78,7 @@ assert.equal(detectImportedSocials('https://github.com/marcos/projeto')[0].url,'
 for(const [platform,raw]of [['github','https://github.com/abc_def'],['instagram','https://instagram.com/abc-def'],['github','https://github.com:3000/marcos'],['x','https://x.com/abcdefghijklmnop'],['github','https://github.com/a--b']] as const){assert(!resolveImportedSocial(platform,raw).url);count++;}
 assert.equal(detectImportedSocials('x'.repeat(60000),['https://github.com/marcos','javascript:alert(1)'])[0].url,'https://github.com/marcos');count++;
 assert.equal(detectImportedSocials('GitHub: @marcos',['https://github.com/marcos']).length,1);count++;
+assert.deepEqual(detectImportedSocials('GitHub: @marcos '.repeat(4000)).map(s=>s.url),['https://github.com/marcos']);count++;
 // Contact fields can awaken enabled native QRs before social operations run.
 for(const native of ['whatsapp','linkedin','both'] as const){
  const previous=emptyResume();previous.personalInfo.name='Pessoa de Teste';previous.style.showQRCode=true;previous.style.showLinkedinQr=true;
