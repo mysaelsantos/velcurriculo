@@ -20,16 +20,22 @@ assert.deepEqual(Object.keys(valid.coupon!).sort(),['code','isActive','type','va
 assert(!JSON.stringify(valid).includes('private-'));
 row.type='percentage';row.value=25;assert.equal((await validateCoupon('CONTROLLED')).amount,3.75);
 row.value=100;assert.equal((await validateCoupon('CONTROLLED')).amount,0.01);
-row.is_active=false;assert.equal((await validateCoupon('CONTROLLED')).valid,false);row.is_active=true;
-row.usage_count=2;assert.equal((await validateCoupon('CONTROLLED')).valid,false);row.usage_count=0;
-row.used_by=['controlled@example.invalid'];assert.equal((await validateCoupon('CONTROLLED',' CONTROLLED@EXAMPLE.INVALID ')).valid,false);
+row.is_active=false;assert.equal((await validateCoupon('CONTROLLED')).reason,'inactive');row.is_active=true;
+row.usage_count=2;assert.equal((await validateCoupon('CONTROLLED')).reason,'limit_reached');row.usage_count=0;
+row.used_by=['controlled@example.invalid'];assert.equal((await validateCoupon('CONTROLLED',' CONTROLLED@EXAMPLE.INVALID ')).reason,'already_used');
+row.max_uses_per_user=2;assert.equal((await validateCoupon('CONTROLLED','controlled@example.invalid')).valid,true,'Respects campaigns allowing more than one use');
+row.used_by.push('controlled@example.invalid');assert.equal((await validateCoupon('CONTROLLED','controlled@example.invalid')).reason,'already_used');row.max_uses_per_user=1;
+const apiDenial:any={statusCode:200,body:null,setHeader(){},status(code:number){this.statusCode=code;return this;},json(value:any){this.body=value;return this;}};
+await handler({method:'POST',query:{route:'coupons-validate'},headers:{},body:{code:'CONTROLLED',email:'controlled@example.invalid'}} as any,apiDenial);
+assert.equal(apiDenial.statusCode,400);assert.equal(apiDenial.body.reason,'already_used');assert.equal(apiDenial.body.valid,false);
 row.used_by=[];
 const snapshot={personalInfo:{name:'Controlled User',email:'controlled@example.invalid'},style:{template:'template-modern',color:'#002e9e'},skills:[]};
 eligible=false;const identityDenial=await validateCoupon('CONTROLLED','new@example.invalid',snapshot);
 assert.equal(identityDenial.valid,false);assert.equal(identityDenial.message,'Este cupom não está disponível para este currículo.');
+assert.equal(identityDenial.reason,'not_eligible');
 assert(!JSON.stringify(identityDenial).match(/telefone|idade|cidade|e-mail|tokens|fingerprint|experiências/i));
 eligible=true;assert.equal((await validateCoupon('CONTROLLED','new@example.invalid',snapshot)).valid,true);
-row=null;assert.equal((await validateCoupon('NONEXISTENT')).valid,false);
+row=null;assert.equal((await validateCoupon('NONEXISTENT')).reason,'not_found');
 for(const body of [{code:'CONTROLLED',email:{}},{code:{},email:'controlled@example.invalid'}]){
  const response:any={statusCode:200,body:null,setHeader(){},status(code:number){this.statusCode=code;return this;},json(value:any){this.body=value;return this;}};
  const before:number=reads;await handler({method:'POST',query:{route:'coupons-validate'},headers:{},body} as any,response);

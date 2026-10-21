@@ -1,0 +1,538 @@
+{
+  "date": "2026-10-19",
+  "catalog": "vel-resume-2",
+  "mode": "rules_only_no_embeddings_no_provider",
+  "limitations": "Synthetic exploratory cases, not a representative sample of users. Expected edits specified independently; review failures before promotion to regression. No ASR or physical-device evaluation.",
+  "cases": 199,
+  "executions": 1424,
+  "sources": {
+    "scripts/intent-all-fields-audit.ts": "fe97fd173b14165250fcd4ba81830627817504565a8e68ef4b4dcee832cb273f",
+    "packages/intent-engine/catalog.json": "e4a449ca0f53e1b8a2273128741a4a5e3032f70b70b8361fd6e94b1852deb596",
+    "packages/intent-engine/src/analysis.ts": "7bcec63ea2688c84a898f03dc7e9cfe45e69ee6e8f8c1f65242c0b31f21c2af0",
+    "packages/intent-engine/src/vel.ts": "574f0071f94f7167a858bae91fd6646e2acb7c5eb4dcd07c02c30878a24ab0d5",
+    "packages/intent-engine/src/natural.ts": "c761b5ab09a4edf19602d45143e9dd0bd6b85901e0075dd909e257b0f5b2e05c",
+    "packages/intent-engine/src/semantic.ts": "6325dc5144c8ce8f06ddeb983e8bf242d18c3efb1def335deb3a928b3888b97b",
+    "packages/intent-engine/src/execution.ts": "13a12e39b33088f6797936f70f8989b078c8ae8b5e5fe21c3687e3fbb5e599af",
+    "packages/intent-engine/src/index.ts": "3411d02fcf87f4b9faa2610b093ea1a9beb1c5705a6e5f8dc18951237e062948",
+    "shared/velText.ts": "cf02c3da7b33ad49735a515b483b3f55049ec3a67dafa1e23a99e7cb0f0cfa3e",
+    "shared/velRole.ts": "a1cba18d1f37843256ca8c4964307aaf2456492bccbb57f430f7ba7ca3c5970f",
+    "shared/velChatEdits.ts": "54efcfa2f0d8e16ac87d89ebf18cd4ab02fe2bdb320e64aee6b8120042df6a0c"
+  },
+  "counts": {
+    "exact": 363,
+    "safe_refusal": 346,
+    "missed": 536,
+    "incorrect_write": 179
+  },
+  "byFamily": {
+    "direct_control": {
+      "total": 224,
+      "exact": 224,
+      "safe_refusal": 0,
+      "missed": 0,
+      "incorrect_write": 0
+    },
+    "paraphrase": {
+      "total": 400,
+      "exact": 54,
+      "safe_refusal": 0,
+      "missed": 287,
+      "incorrect_write": 59
+    },
+    "explicit_correction": {
+      "total": 400,
+      "exact": 54,
+      "safe_refusal": 0,
+      "missed": 232,
+      "incorrect_write": 114
+    },
+    "bare_correction": {
+      "total": 24,
+      "exact": 23,
+      "safe_refusal": 0,
+      "missed": 1,
+      "incorrect_write": 0
+    },
+    "negative": {
+      "total": 192,
+      "exact": 0,
+      "safe_refusal": 192,
+      "missed": 0,
+      "incorrect_write": 0
+    },
+    "question": {
+      "total": 88,
+      "exact": 0,
+      "safe_refusal": 88,
+      "missed": 0,
+      "incorrect_write": 0
+    },
+    "multiple_fields": {
+      "total": 24,
+      "exact": 8,
+      "safe_refusal": 0,
+      "missed": 16,
+      "incorrect_write": 0
+    },
+    "negative_or_ambiguous": {
+      "total": 72,
+      "exact": 0,
+      "safe_refusal": 66,
+      "missed": 0,
+      "incorrect_write": 6
+    }
+  },
+  "byContext": {
+    "no_context": {
+      "total": 175,
+      "exact": 43,
+      "safe_refusal": 44,
+      "missed": 88,
+      "incorrect_write": 0
+    },
+    "last_name": {
+      "total": 175,
+      "exact": 43,
+      "safe_refusal": 44,
+      "missed": 88,
+      "incorrect_write": 0
+    },
+    "last_address": {
+      "total": 175,
+      "exact": 43,
+      "safe_refusal": 44,
+      "missed": 61,
+      "incorrect_write": 27
+    },
+    "last_summary": {
+      "total": 175,
+      "exact": 43,
+      "safe_refusal": 44,
+      "missed": 61,
+      "incorrect_write": 27
+    },
+    "pending_address": {
+      "total": 175,
+      "exact": 41,
+      "safe_refusal": 40,
+      "missed": 26,
+      "incorrect_write": 68
+    },
+    "pending_company": {
+      "total": 175,
+      "exact": 41,
+      "safe_refusal": 42,
+      "missed": 46,
+      "incorrect_write": 46
+    },
+    "name_intake": {
+      "total": 175,
+      "exact": 43,
+      "safe_refusal": 44,
+      "missed": 88,
+      "incorrect_write": 0
+    },
+    "role_intake": {
+      "total": 175,
+      "exact": 43,
+      "safe_refusal": 44,
+      "missed": 77,
+      "incorrect_write": 11
+    },
+    "own_last_target": {
+      "total": 24,
+      "exact": 23,
+      "safe_refusal": 0,
+      "missed": 1,
+      "incorrect_write": 0
+    }
+  },
+  "byField": {
+    "name": {
+      "total": 81,
+      "exact": 25,
+      "safe_refusal": 22,
+      "missed": 22,
+      "incorrect_write": 12
+    },
+    "jobTitle": {
+      "total": 81,
+      "exact": 41,
+      "safe_refusal": 24,
+      "missed": 16,
+      "incorrect_write": 0
+    },
+    "address": {
+      "total": 81,
+      "exact": 9,
+      "safe_refusal": 22,
+      "missed": 42,
+      "incorrect_write": 8
+    },
+    "email": {
+      "total": 73,
+      "exact": 9,
+      "safe_refusal": 16,
+      "missed": 42,
+      "incorrect_write": 6
+    },
+    "phone": {
+      "total": 73,
+      "exact": 21,
+      "safe_refusal": 16,
+      "missed": 28,
+      "incorrect_write": 8
+    },
+    "whatsappPhone": {
+      "total": 73,
+      "exact": 25,
+      "safe_refusal": 16,
+      "missed": 19,
+      "incorrect_write": 13
+    },
+    "age": {
+      "total": 73,
+      "exact": 9,
+      "safe_refusal": 16,
+      "missed": 30,
+      "incorrect_write": 18
+    },
+    "maritalStatus": {
+      "total": 73,
+      "exact": 25,
+      "safe_refusal": 16,
+      "missed": 28,
+      "incorrect_write": 4
+    },
+    "cnh": {
+      "total": 73,
+      "exact": 9,
+      "safe_refusal": 16,
+      "missed": 34,
+      "incorrect_write": 14
+    },
+    "linkedin": {
+      "total": 73,
+      "exact": 8,
+      "safe_refusal": 16,
+      "missed": 49,
+      "incorrect_write": 0
+    },
+    "summary": {
+      "total": 81,
+      "exact": 25,
+      "safe_refusal": 24,
+      "missed": 28,
+      "incorrect_write": 4
+    },
+    "experiences.company": {
+      "total": 41,
+      "exact": 9,
+      "safe_refusal": 15,
+      "missed": 12,
+      "incorrect_write": 5
+    },
+    "experiences.jobTitle": {
+      "total": 33,
+      "exact": 9,
+      "safe_refusal": 8,
+      "missed": 12,
+      "incorrect_write": 4
+    },
+    "experiences.location": {
+      "total": 33,
+      "exact": 9,
+      "safe_refusal": 8,
+      "missed": 12,
+      "incorrect_write": 4
+    },
+    "experiences.description": {
+      "total": 33,
+      "exact": 9,
+      "safe_refusal": 8,
+      "missed": 12,
+      "incorrect_write": 4
+    },
+    "experiences.startDate": {
+      "total": 33,
+      "exact": 9,
+      "safe_refusal": 8,
+      "missed": 8,
+      "incorrect_write": 8
+    },
+    "experiences.endDate": {
+      "total": 33,
+      "exact": 9,
+      "safe_refusal": 8,
+      "missed": 8,
+      "incorrect_write": 8
+    },
+    "education.degree": {
+      "total": 33,
+      "exact": 9,
+      "safe_refusal": 8,
+      "missed": 12,
+      "incorrect_write": 4
+    },
+    "education.institution": {
+      "total": 33,
+      "exact": 9,
+      "safe_refusal": 8,
+      "missed": 12,
+      "incorrect_write": 4
+    },
+    "education.startDate": {
+      "total": 33,
+      "exact": 9,
+      "safe_refusal": 8,
+      "missed": 10,
+      "incorrect_write": 6
+    },
+    "education.endDate": {
+      "total": 33,
+      "exact": 9,
+      "safe_refusal": 8,
+      "missed": 8,
+      "incorrect_write": 8
+    },
+    "courses.name": {
+      "total": 33,
+      "exact": 9,
+      "safe_refusal": 8,
+      "missed": 10,
+      "incorrect_write": 6
+    },
+    "courses.institution": {
+      "total": 41,
+      "exact": 9,
+      "safe_refusal": 15,
+      "missed": 12,
+      "incorrect_write": 5
+    },
+    "courses.completionDate": {
+      "total": 33,
+      "exact": 9,
+      "safe_refusal": 8,
+      "missed": 10,
+      "incorrect_write": 6
+    },
+    "skills": {
+      "total": 32,
+      "exact": 8,
+      "safe_refusal": 8,
+      "missed": 10,
+      "incorrect_write": 6
+    },
+    "languages": {
+      "total": 24,
+      "exact": 8,
+      "safe_refusal": 0,
+      "missed": 10,
+      "incorrect_write": 6
+    },
+    "style.color": {
+      "total": 24,
+      "exact": 8,
+      "safe_refusal": 0,
+      "missed": 12,
+      "incorrect_write": 4
+    },
+    "style.template": {
+      "total": 24,
+      "exact": 8,
+      "safe_refusal": 0,
+      "missed": 12,
+      "incorrect_write": 4
+    },
+    "name+age": {
+      "total": 16,
+      "exact": 8,
+      "safe_refusal": 0,
+      "missed": 8,
+      "incorrect_write": 0
+    },
+    "name+email": {
+      "total": 8,
+      "exact": 0,
+      "safe_refusal": 0,
+      "missed": 8,
+      "incorrect_write": 0
+    },
+    "qr": {
+      "total": 8,
+      "exact": 0,
+      "safe_refusal": 8,
+      "missed": 0,
+      "incorrect_write": 0
+    },
+    "photo": {
+      "total": 8,
+      "exact": 0,
+      "safe_refusal": 8,
+      "missed": 0,
+      "incorrect_write": 0
+    }
+  },
+  "examples": [
+    {
+      "id": "case-002",
+      "family": "paraphrase",
+      "field": "name",
+      "context": "pending_address",
+      "message": "O nome que deve aparecer no currículo é João da Silva.",
+      "outcome": "incorrect_write",
+      "expectedPaths": [
+        "personalInfo.name"
+      ],
+      "actualPaths": [
+        "personalInfo.address"
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "field": "address",
+          "value": "O nome que deve aparecer no currículo é João da Silva."
+        }
+      ],
+      "segments": [
+        {
+          "kind": "edit",
+          "target": "address"
+        }
+      ]
+    },
+    {
+      "id": "case-023",
+      "family": "explicit_correction",
+      "field": "address",
+      "context": "last_address",
+      "message": "Não, O endereço onde eu moro é Rua João e Maria, 25.",
+      "outcome": "incorrect_write",
+      "expectedPaths": [
+        "personalInfo.address"
+      ],
+      "actualPaths": [
+        "personalInfo.address"
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "field": "address",
+          "value": "O endereço onde eu moro é Rua João e Maria, 25"
+        }
+      ],
+      "segments": [
+        {
+          "kind": "edit",
+          "target": "address"
+        }
+      ]
+    },
+    {
+      "id": "case-065",
+      "family": "explicit_correction",
+      "field": "age",
+      "context": "last_summary",
+      "message": "Não, Hoje estou com vinte e quatro anos.",
+      "outcome": "incorrect_write",
+      "expectedPaths": [
+        "personalInfo.age"
+      ],
+      "actualPaths": [
+        "summary"
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "field": "summary",
+          "value": "Hoje estou com vinte e quatro anos"
+        }
+      ],
+      "segments": [
+        {
+          "kind": "edit",
+          "target": "summary"
+        }
+      ]
+    },
+    {
+      "id": "case-004",
+      "family": "paraphrase",
+      "field": "name",
+      "context": "pending_company",
+      "message": "O nome pelo qual sou registrado é João da Silva.",
+      "outcome": "incorrect_write",
+      "expectedPaths": [
+        "personalInfo.name"
+      ],
+      "actualPaths": [
+        "experiences.2"
+      ],
+      "operations": [
+        {
+          "op": "experience_add",
+          "fields": {
+            "jobTitle": "Analista",
+            "company": "O nome pelo qual sou registrado é João da Silva."
+          }
+        }
+      ],
+      "segments": [
+        {
+          "kind": "edit",
+          "target": "experiences"
+        }
+      ]
+    },
+    {
+      "id": "case-191",
+      "family": "negative_or_ambiguous",
+      "field": "address",
+      "context": "pending_address",
+      "message": "O endereço onde minha irmã mora é Rua Nova, 25.",
+      "outcome": "incorrect_write",
+      "expectedPaths": [],
+      "actualPaths": [
+        "personalInfo.address"
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "field": "address",
+          "value": "O endereço onde minha irmã mora é Rua Nova, 25."
+        }
+      ],
+      "segments": [
+        {
+          "kind": "edit",
+          "target": "address"
+        }
+      ]
+    },
+    {
+      "id": "case-193",
+      "family": "negative_or_ambiguous",
+      "field": "experiences.company",
+      "context": "pending_address",
+      "message": "A empresa da primeira experiência não é Mercado Sol.",
+      "outcome": "incorrect_write",
+      "expectedPaths": [],
+      "actualPaths": [
+        "personalInfo.address"
+      ],
+      "operations": [
+        {
+          "op": "set",
+          "field": "address",
+          "value": "A empresa da primeira experiência não é Mercado Sol."
+        }
+      ],
+      "segments": [
+        {
+          "kind": "edit",
+          "target": "address"
+        }
+      ]
+    }
+  ]
+}

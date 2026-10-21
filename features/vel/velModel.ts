@@ -1,4 +1,5 @@
 import { PUBLIC_DOCUMENTS } from '../../shared/publicInformation';
+import { RESUME_FORM_STEPS } from '../../shared/resumeSteps';
 import type { Experience, Language, ResumeData, Style } from '../../types';
 
 /**
@@ -12,13 +13,13 @@ import type { Experience, Language, ResumeData, Style } from '../../types';
 export type StepKey =
   | 'start' | 'ai' | 'ctps' | 'ctpsHelp' | 'attachments'
   | 'name' | 'role' | 'bin' | 'exp' | 'period' | 'edu' | 'courses' | 'contact' | 'address' | 'age' | 'marital' | 'cnh' | 'style' | 'photo' | 'langs' | 'skills' | 'summary'
-  | 'pay' | 'pix' | 'download' | 'rate'
+  | 'pay' | 'pix' | 'download' | 'googleLogin' | 'ownerChange' | 'rate'
   /** Card "Redes e QR Codes": FORA de `FormStep`/`FORM_STEPS` de propósito (não entra em pendentes nem no "N de 17"). */
-  | 'qr';
+  | 'qr' | 'layout' | 'coupon' | 'couponTerms';
 
 export type FormStep = Extract<StepKey, 'name' | 'role' | 'bin' | 'exp' | 'period' | 'edu' | 'courses' | 'contact' | 'address' | 'age' | 'marital' | 'cnh' | 'style' | 'photo' | 'langs' | 'skills' | 'summary'>;
 
-export const FORM_STEPS: FormStep[] = ['name', 'role', 'bin', 'exp', 'period', 'edu', 'courses', 'contact', 'address', 'age', 'marital', 'cnh', 'style', 'photo', 'langs', 'skills', 'summary'];
+export const FORM_STEPS: FormStep[] = [...RESUME_FORM_STEPS];
 
 export const STEP_LABEL: Record<FormStep, string> = {
   name: 'Nome', role: 'Cargo', bin: 'Já trabalhou?', exp: 'Experiência', period: 'Período', edu: 'Formação', courses: 'Cursos',
@@ -38,7 +39,7 @@ export type Period = { start: MonthYear; end: MonthYear; current: boolean };
 /** `add`: cria uma experiência ou formação em branco e abre o card dela. */
 export type ChatAction = { label: string; view?: 'cv' | 'chat'; step?: StepKey; edit?: boolean; undo?: boolean; undoId?: string; undoTarget?:string; undoItemId?:string; add?: 'exp' | 'edu'; message?:string; session?:string;pendingId?:string;choiceRequest?:number };
 /** `suggestions`: pedidos curtos que a Vel (DeepSeek) sugere como próximo passo — viram botões. */
-export type ChatMessage = { role: 'user' | 'asst'; text: string; action?: ChatAction; extra?: ChatAction; born?: number; suggestions?: string[]; choices?:ChatAction[] };
+export type ChatMessage = { role: 'user' | 'asst'; text: string; action?: ChatAction; extra?: ChatAction; born?: number; suggestions?: string[]; choices?:ChatAction[]; gif?: import('./velChatGifs').ChatGif };
 
 export const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 

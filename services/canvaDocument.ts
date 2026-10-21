@@ -1,4 +1,5 @@
 import type { ResumeData } from '../types.js';
+import { presentResume } from '../shared/resumePresentation.js';
 import { A4_HEIGHT_PX, A4_WIDTH_PX } from '../shared/a4.js';
 import type { Style } from '../types.js';
 import { CONTACT_ICON_PATHS, type ContactIconName } from './canvaModernSpec.js';
@@ -6,6 +7,8 @@ import { getCanvasTemplateSpec, type CanvasTemplateSpec } from './canvaTemplateS
 import { createCanvasQrContract, generateCanvasQrDataUrl, type CanvasQrMetrics } from './canvaQrContract.js';
 import { getHeaderContrastColors, getReadableAccentColor } from './themeContrast.js';
 import { MAX_PROFESSIONAL_EXPERIENCES } from '../shared/resumeLimits.js';
+import { createCompactCanvasSpec, getCanvasFitCandidates, hasSameCanvasContent, isSafeCanvasLayout, isSafeSinglePageCanvas, type CanvasFitResult, type CanvasManualAdjustment } from './canvaFitToPage.js';
+import { getResumeScales, hasManualResumeScales, MIN_AUTO_FONT_SCALE, type ResumeScales } from '../shared/resumeLayoutSettings.js';
 
 export type CanvasNodeType = 'text' | 'rect' | 'image' | 'line' | 'qrGroup' | 'group' | 'icon';
 export type CanvasTextWeight = '400' | '500' | '600' | '700';
@@ -150,6 +153,8 @@ export interface CanvasDocument {
     fontFamily: 'Poppins' | 'Lato';
   };
   metadata: {
+    fitToOnePage?: CanvasFitResult;
+    adjustment?: CanvasManualAdjustment;
     source: 'resume-data';
     createdAt: string;
     updatedAt: string;
@@ -162,6 +167,8 @@ export interface CanvasDocument {
 }
 
 export interface CanvasLayoutDiagnostics {
+  fitToOnePage?: CanvasFitResult;
+  adjustment?: CanvasManualAdjustment;
   pageCount: number;
   overflowNodeIds: string[];
   assets: {
@@ -1710,10 +1717,10 @@ function paginateFlow(blocks: FlowBlock[], baseNodes: CanvasNode[], qrNode: Canv
   return pages;
 }
 
-export function buildCanvasDocument(resume: ResumeData): CanvasDocument {
+function buildCanvasDocumentWithSpec(resume: ResumeData, spec: CanvasTemplateSpec): CanvasDocument {
+  resume=presentResume(resume);
   const theme = resume.style?.color || '#002e9e';
   const now = new Date().toISOString();
-  const spec = getCanvasTemplateSpec(resume.style?.template);
   const readableAccentColor = getReadableAccentColor(theme);
   const headerColors = spec.header.kind === 'band' ? getHeaderContrastColors(theme) : null;
   const headerPrimaryFill = headerColors?.primary;
@@ -2016,6 +2023,59 @@ export function buildCanvasDocument(resume: ResumeData): CanvasDocument {
   };
 }
 
+export function buildCanvasDocument(resume: ResumeData): CanvasDocument {
+  const base = getCanvasTemplateSpec(resume.style?.template);
+  const original = buildCanvasDocumentWithSpec(resume, base);
+  const scales = getResumeScales(resume.style);
+  if (scales.fontScale !== 1 || scales.spacingScale !== 1) {
+    const candidate = buildCanvasDocumentWithSpec(resume, createCompactCanvasSpec(base, scales.fontScale, scales.spacingScale));
+    const safe = isSafeCanvasLayout(candidate) && hasSameCanvasContent(original, candidate);
+    const result = safe ? candidate : original;
+    return { ...result, metadata: { ...result.metadata, adjustment: { status: safe ? 'applied' : 'rejected', ...(safe ? scales : { fontScale: 1, spacingScale: 1 }) } } };
+  }
+  // Valores manuais explícitos em 100% também prevalecem sobre a opção antiga.
+  if (hasManualResumeScales(resume.style) || resume.style?.fitToOnePage !== true) return original;
+  let attempts = 1;
+  const withResult = (documentModel: CanvasDocument, status: CanvasFitResult['status'], fontScale = 1, spacingScale = 1): CanvasDocument => ({
+    ...documentModel,
+    metadata: { ...documentModel.metadata, fitToOnePage: { status, fontScale, spacingScale, originalPageCount: original.pages.length, attempts } },
+  });
+  if (isSafeSinglePageCanvas(original)) return withResult(original, 'already-fits');
+  for (const { fontScale, spacingScale } of getCanvasFitCandidates()) {
+    attempts++;
+    const candidate = buildCanvasDocumentWithSpec(resume, createCompactCanvasSpec(base, fontScale, spacingScale));
+    if (isSafeSinglePageCanvas(candidate) && hasSameCanvasContent(original, candidate)) return withResult(candidate, 'adjusted', fontScale, spacingScale);
+  }
+  // Nunca devolve uma tentativa inválida ou texto menor sem atingir o objetivo.
+  return withResult(original, 'cannot-fit');
+}
+
+export interface CanvasPageAdjustmentAnalysis {
+  pageCount: number;
+  scales: ResumeScales;
+  rejected: boolean;
+  suggestion?: ResumeScales;
+}
+
+/** Consultado apenas com o card aberto; não muda dados nem hidrata imagens/QR. */
+export function analyzeCanvasPageAdjustment(resume: ResumeData): CanvasPageAdjustmentAnalysis {
+  const current = buildCanvasDocument(resume);
+  const result: CanvasPageAdjustmentAnalysis = {
+    pageCount: current.pages.length,
+    scales: current.metadata.adjustment || current.metadata.fitToOnePage || { fontScale: 1, spacingScale: 1 },
+    rejected: current.metadata.adjustment?.status === 'rejected',
+  };
+  if (current.pages.length === 1) return result;
+  const base = getCanvasTemplateSpec(resume.style?.template);
+  const original = buildCanvasDocumentWithSpec(resume, base);
+  for (const scales of [{ fontScale: 1, spacingScale: 1 }, ...getCanvasFitCandidates().filter(item => item.fontScale >= MIN_AUTO_FONT_SCALE)]) {
+    const candidate = scales.fontScale === 1 && scales.spacingScale === 1 ? original
+      : buildCanvasDocumentWithSpec(resume, createCompactCanvasSpec(base, scales.fontScale, scales.spacingScale));
+    if (isSafeSinglePageCanvas(candidate) && hasSameCanvasContent(original, candidate)) return { ...result, suggestion: scales };
+  }
+  return result;
+}
+
 export const resumeToCanvasDocumentSync = buildCanvasDocument;
 
 export async function hydrateCanvasDocumentAssets(documentModel: CanvasDocument): Promise<CanvasDocument> {
@@ -2056,6 +2116,8 @@ export function getCanvasLayoutDiagnostics(documentModel: CanvasDocument): Canva
   }));
   return {
     pageCount: documentModel.pages.length,
+    ...(documentModel.metadata.fitToOnePage ? { fitToOnePage: documentModel.metadata.fitToOnePage } : {}),
+    ...(documentModel.metadata.adjustment ? { adjustment: documentModel.metadata.adjustment } : {}),
     overflowNodeIds: documentModel.pages.flatMap(pageItem => pageItem.diagnostics.overflowNodeIds),
     assets: {
       qrCount: qrNodes.reduce((total, node) => total + node.items.length, 0),

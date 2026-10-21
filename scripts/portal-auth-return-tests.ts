@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {portalAuthReturn,portalAuthRedirect} from '../shared/portalAuthReturn';
+import {portalAuthReturn,portalAuthRedirect,googleAuthDestination,googleAuthError} from '../shared/portalAuthReturn';
 assert.equal(portalAuthRedirect('https://app.velcurriculo.com.br'),'https://app.velcurriculo.com.br/auth/callback');
 assert.equal(portalAuthRedirect('http://127.0.0.1:3005'),'http://127.0.0.1:3005/auth/callback');
 assert.deepEqual(portalAuthReturn({pathname:'/auth/callback',hash:'#access_token=controlled&type=recovery'}),{callback:true,recovery:true});
@@ -7,3 +7,11 @@ assert.deepEqual(portalAuthReturn({pathname:'/auth/callback/',hash:''}),{callbac
 assert.deepEqual(portalAuthReturn({pathname:'/',hash:'#type=recovery'}),{callback:false,recovery:false});
 assert.deepEqual(portalAuthReturn({pathname:'/auth/callback',hash:'#type=signup'}),{callback:true,recovery:false});
 console.log('PASS pathname survives token consumption; recovery intent is scoped to Auth callback');
+assert.equal(portalAuthRedirect('https://velcurriculo.com.br','profile'),'https://velcurriculo.com.br/auth/callback?next=profile');
+assert.equal(googleAuthDestination('?next=admin'),'/#/admin');
+assert.equal(googleAuthDestination('?next=profile'),'/#/perfil');
+for(const next of ['https://evil.invalid','//evil.invalid','/admin','javascript:alert(1)'])assert.equal(googleAuthDestination('?next='+encodeURIComponent(next)),'/#/portal');
+assert.match(googleAuthError({search:'?error=access_denied',hash:''}),/cancelado/);
+assert(!googleAuthError({search:'?error_description=private-details',hash:''}));
+assert(!googleAuthError({search:'?error=server_error&error_description=private-details',hash:''}).includes('private-details'));
+console.log('PASS Google callback destinations are allowlisted; cancellation and errors use safe messages');

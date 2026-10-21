@@ -1,4 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {usePortalSession} from './portal/usePortalSession';
+import {supabaseBrowser} from '../services/supabaseClient';
+import {GoogleSignInButton} from './GoogleSignInButton';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -43,9 +46,11 @@ type AffiliateDashboard = {
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
 async function postJson<T>(route: string, body: Record<string, unknown>): Promise<T> {
+  const token=(await supabaseBrowser?.auth.getSession())?.data.session?.access_token;
+  if(!token)throw new Error('Entre com Google para acessar seus cupons.');
   const response = await fetch(`/api/profile?route=${route}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Authorization:`Bearer ${token}` },
     body: JSON.stringify(body)
   });
   const data = await response.json().catch(() => ({}));
@@ -69,6 +74,7 @@ function statusClass(status: string) {
 }
 
 const MyCouponsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
+  const session=usePortalSession();
   const [couponCode, setCouponCode] = useState('');
   const [pin, setPin] = useState('');
   const [pixKey, setPixKey] = useState('');
@@ -78,6 +84,7 @@ const MyCouponsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [copied, setCopied] = useState(false);
+  useEffect(()=>{setDashboard(null);setPin('');setPixKey('');},[session.identity?.userId]);
 
   const shareUrl = useMemo(() => {
     const code = dashboard?.coupon.code || couponCode.toUpperCase().trim();
@@ -134,6 +141,7 @@ const MyCouponsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =
   };
 
   const logout = () => {
+    session.logout();
     setDashboard(null);
     setCouponCode('');
     setPin('');
@@ -147,6 +155,8 @@ const MyCouponsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
   };
+
+  if (!session.identity) return <main className="min-h-screen flex items-center justify-center bg-background p-5 text-foreground"><div className="w-full max-w-sm space-y-5"><h1 className="text-xl font-bold">Meus cupons</h1><p>Entre com Google para acessar seus cupons.</p><GoogleSignInButton onClick={()=>void session.login('affiliate')} busy={session.loading}/>{session.error&&<p role="alert">{session.error}</p>}</div></main>;
 
   if (!dashboard) {
     return (
@@ -188,7 +198,7 @@ const MyCouponsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =
                 </label>
 
                 <label className="block">
-                  <span className="mb-1 block text-xs font-semibold text-muted-foreground">PIN</span>
+                  <span className="mb-1 block text-xs font-semibold text-muted-foreground">PIN de autorização do cupom</span>
                   <input
                     value={pin}
                     onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 8))}

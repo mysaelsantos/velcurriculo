@@ -1,4 +1,4 @@
-import { downloadPaidResume, profilePaymentProofs } from '../services/paidDownloads';
+import { downloadPaidResume } from '../services/paidDownloads';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Cropper from 'react-easy-crop';
 import type { Area } from 'react-easy-crop';
@@ -7,6 +7,7 @@ import { downloadCanvaResumePdf } from '../services/canvaPdfDownload';
 import { downloadCanvaResumeDocx } from '../services/canvaDocxExport';
 import { StableModalOverlay } from './StableModalOverlay';
 import { useProfileSession } from './useProfileSession';
+import {GoogleSignInButton} from './GoogleSignInButton';
 import { ProfileLoadError } from './ProfileLoadError';
 import { readLocalCache,writeLocalCache } from '../services/profileAccess';
 
@@ -51,16 +52,6 @@ function formatDate(date?: string) {
   const parsed = new Date(date);
   if (Number.isNaN(parsed.getTime())) return 'Data indisponível';
   return parsed.toLocaleDateString('pt-BR');
-}
-
-function readSetupContext(): SetupContext {
-  try {
-    const raw = sessionStorage.getItem(PROFILE_SETUP_CONTEXT_KEY);
-    const value=raw ? JSON.parse(raw) : null;
-    if(!value || typeof value!=='object' || Array.isArray(value))return {};
-    return {email:typeof value.email==='string'?value.email.slice(0,254):undefined,
-      setupToken:typeof value.setupToken==='string'&&/^[a-f0-9]{64}$/i.test(value.setupToken)?value.setupToken:null};
-  } catch { return {}; }
 }
 
 export function storeProfileSetupContext(context: SetupContext) {
@@ -306,9 +297,6 @@ const IcoChevronDown = () => (
 
 export default function ProfilePage({ initialView = 'profile', embedded = false }: ProfilePageProps) {
   const [view, setView] = useState<ProfileView>(initialView);
-  const [setupContext, setSetupContext] = useState<SetupContext>(() => readSetupContext());
-  const [email, setEmail] = useState(() => setupContext.email || '');
-  const [pin, setPin] = useState('');
   const [isSavingSite, setIsSavingSite] = useState(false);
   const [selectedResumeId, setSelectedResumeId] = useState('');
   const [slug, setSlug] = useState('');
@@ -340,7 +328,6 @@ export default function ProfilePage({ initialView = 'profile', embedded = false 
     },
   });
 
-  const setupToken = setupContext.setupToken || null;
   const selectedResume = useMemo(
     () => dashboard?.resumes.find(r => r.id === selectedResumeId) || dashboard?.resumes[0],
     [dashboard?.resumes, selectedResumeId]
@@ -358,8 +345,8 @@ export default function ProfilePage({ initialView = 'profile', embedded = false 
   useEffect(() => {
     if (!dashboard?.profile?.id) return;
     const storedPhoto = readLocalCache(`${PROFILE_PHOTO_STORAGE_PREFIX}${dashboard.profile.id}`) || '';
-    setProfilePhoto(storedPhoto || profileFromResume(selectedResume?.resumeSnapshot).photo || '');
-  }, [dashboard?.profile?.id, selectedResume?.resumeSnapshot]);
+    setProfilePhoto(storedPhoto || dashboard.profile.avatarUrl || profileFromResume(selectedResume?.resumeSnapshot).photo || '');
+  }, [dashboard?.profile?.id, dashboard?.profile?.avatarUrl, selectedResume?.resumeSnapshot]);
 
   const handleProfilePhotoUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -395,24 +382,6 @@ export default function ProfilePage({ initialView = 'profile', embedded = false 
     window.addEventListener('hashchange', sync);
     return () => window.removeEventListener('hashchange', sync);
   }, []);
-
-  useEffect(() => {
-    const ctx = readSetupContext();
-    setSetupContext(ctx);
-    if (ctx.email) setEmail(ctx.email);
-  }, []);
-
-  const submitAccess = async () => {
-    try {
-      if(!await authenticate({email,pin,setupToken,paymentProofs:profilePaymentProofs()}))return;
-      try{sessionStorage.removeItem(PROFILE_SETUP_CONTEXT_KEY);}catch{/* Optional convenience state. */}
-      setSetupContext({});
-      setPin('');
-      showNotice(setupToken ? 'PIN criado. Perfil pronto.' : 'Perfil aberto com sucesso.', 'success');
-    } catch (err) {
-      showNotice((err as Error).message, 'error');
-    }
-  };
 
   const logout = () => {
     closeSession();
@@ -472,36 +441,11 @@ export default function ProfilePage({ initialView = 'profile', embedded = false 
       <div className="pointer-events-none absolute inset-0 bg-white" />
       <div className="relative w-full max-w-sm">
         <h1 className="mb-7 text-center text-xl font-bold tracking-tight text-[#0056D6]">
-          {setupToken ? 'Crie seu acesso' : 'Acesse seu perfil'}
+          Acesse seu perfil
         </h1>
-
-        <label className={labelCls}>E-mail</label>
-        <input
-          value={email}
-          onChange={e => setEmail(e.target.value)}
-          className={`${inputCls} mb-4`}
-          autoComplete="email"
-          placeholder="seu@email.com"
-        />
-
-        <label className={labelCls}>PIN de 6 dígitos</label>
-        <input
-          value={pin}
-          onChange={e => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-          inputMode="numeric"
-          type="password"
-          className={`${inputCls} tracking-[0.35em] mb-6`}
-          autoComplete={setupToken ? 'new-password' : 'current-password'}
-          placeholder="••••••"
-        />
-
-        <button
-          onClick={submitAccess}
-          disabled={isLoading || pin.length !== 6 || !email.trim()}
-          className="w-full rounded-full bg-[#0056D6] py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-600/20 transition-all hover:-translate-y-0.5 hover:bg-blue-700 active:translate-y-0 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none"
-        >
-          {isLoading ? 'Aguarde...' : setupToken ? 'Criar PIN e entrar' : 'Entrar'}
-        </button>
+        <p className="mb-6 text-center text-sm text-slate-500">Entre com Google para acessar seus currículos e seu site. Use a conta com o mesmo e-mail da compra.</p>
+        <GoogleSignInButton onClick={()=>void authenticate()} busy={isLoading}/>
+        {loadError&&<p role="alert" className="mt-4 text-center text-sm text-red-600">{loadError}</p>}
       </div>
     </div>
   );
@@ -639,8 +583,8 @@ export default function ProfilePage({ initialView = 'profile', embedded = false 
             />
             <OptionRow
               icon={<IcoLock />}
-              label="Alterar Senha"
-              action={() => showNotice('Alteração de senha em breve.', 'warning')}
+              label="Conta Google"
+              action={() => window.open('https://myaccount.google.com/', '_blank', 'noopener,noreferrer')}
             />
             <OptionRow
               icon={<IcoBell />}

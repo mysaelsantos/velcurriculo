@@ -7,6 +7,8 @@ import { safeRequestError } from '../../server/http/requestSecurity.js';
 import { releaseRenderTokenClaim } from '../../server/supabase/renderTokens.js';
 import { claimRenderToken, completeRenderTokenClaim } from '../../server/supabase/renderTokens.js';
 import { findTransactionSnapshotForRender } from '../../server/supabase/transactions.js';
+import { hashResumeSnapshot } from '../../server/security/resumeAuthorization.js';
+import { assessResumeOwnership } from '../../shared/resumeOwnership.js';
 
 const CANVA_FORMATS: CanvaFileFormat[] = ['pdf', 'png', 'docx'];
 
@@ -48,23 +50,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     activeClaim = tokenCheck.claimId;
-    const transaction = await findTransactionSnapshotForRender(tokenCheck.paymentId, tokenCheck.resumeHash);
-    const resumeSnapshot = transaction?.resume_snapshot as ResumeData | null | undefined;
+    const sourceHash=tokenCheck.sourceResumeHash||tokenCheck.resumeHash;
+    const transaction = await findTransactionSnapshotForRender(tokenCheck.paymentId,sourceHash);
+    const revision=tokenCheck.authorizedSnapshot;
+    const resumeSnapshot = (revision||transaction?.resume_snapshot) as ResumeData | null | undefined;
 
     if (!resumeSnapshot) {
       return res.status(403).json({ message: 'Snapshot pago nao encontrado para este token.' });
     }
+    if(!transaction || (revision && (hashResumeSnapshot(revision)!==tokenCheck.resumeHash || assessResumeOwnership(transaction.resume_snapshot,revision).decision!=='same_person'))){
+      return res.status(403).json({message:'A versão solicitada não está autorizada por esta compra.'});
+    }
 
     if (formats) {
       const result = await cachedPaidFiles(resumeSnapshot, tokenCheck.resumeHash!, formats);
-      if (!await findTransactionSnapshotForRender(tokenCheck.paymentId, tokenCheck.resumeHash)) return res.status(403).json({message:'Pagamento revogado durante a preparação.'});
+      if (!await findTransactionSnapshotForRender(tokenCheck.paymentId, sourceHash)) return res.status(403).json({message:'Pagamento revogado durante a preparação.'});
       await completeRenderTokenClaim(tokenCheck.claimId);
       activeClaim = undefined;
       return res.status(200).json(result);
     }
 
     const result = await cachedPaidLegacyPdf(resumeSnapshot, tokenCheck.resumeHash!);
-    if (!await findTransactionSnapshotForRender(tokenCheck.paymentId, tokenCheck.resumeHash)) return res.status(403).json({message:'Pagamento revogado durante a preparação.'});
+    if (!await findTransactionSnapshotForRender(tokenCheck.paymentId, sourceHash)) return res.status(403).json({message:'Pagamento revogado durante a preparação.'});
     await completeRenderTokenClaim(tokenCheck.claimId);
     activeClaim = undefined;
 

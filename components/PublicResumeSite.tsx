@@ -1,5 +1,7 @@
 import { downloadPaidResume } from '../services/paidDownloads';
 import { safeWebLink } from '../shared/webLinks';
+import { presentResume } from '../shared/resumePresentation.js';
+import { buildWhatsappQrUrl } from '../shared/qrContract.js';
 ﻿import React, { useEffect, useState } from 'react';
 import { Briefcase, Calendar, ChevronDown, Download, FileText, GraduationCap, Languages, Linkedin, Mail, MessageCircle, Sparkles } from 'lucide-react';
 import type { PublicResumeSite as PublicResumeSiteType, ResumeData } from '../types';
@@ -21,8 +23,9 @@ function wait(ms: number) {
 }
 
 function whatsappHref(value?: string | null) {
-  const digits = String(value || '').replace(/\D/g, '');
-  return digits ? `https://wa.me/${digits.startsWith('55') ? digits : `55${digits}`}` : '';
+  const safe=safeWebLink(value||'');
+  if(safe){const host=new URL(safe).hostname;if(['wa.me','api.whatsapp.com','www.whatsapp.com'].includes(host))return safe;}
+  return buildWhatsappQrUrl(value||'');
 }
 
 function paragraphs(value?: string | null) {
@@ -89,16 +92,17 @@ export default function PublicResumeSite({ slug }: PublicResumeSiteProps) {
     return () => { active = false; };
   }, [slug]);
 
-  const resume = site?.resumeSnapshot as ResumeData | undefined;
+  const sourceResume = site?.resumeSnapshot as ResumeData | undefined;
+  const resume = sourceResume?presentResume(sourceResume):undefined;
 
   const name = resume?.personalInfo?.name || 'Profissional';
 
   const downloadResume = async (format: 'pdf' | 'docx') => {
     setDownloadingFormat(format);
     try {
-      if (!resume) throw new Error('Currículo indisponível.');
-      if (format === 'docx') await downloadPaidResume(resume, 'docx', { publicSlug: slug });
-      else await downloadPaidResume(resume, 'pdf', { publicSlug: slug });
+      if (!sourceResume) throw new Error('Currículo indisponível.');
+      if (format === 'docx') await downloadPaidResume(sourceResume, 'docx', { publicSlug: slug });
+      else await downloadPaidResume(sourceResume, 'pdf', { publicSlug: slug });
     } catch (error) {
       alert((error as Error).message);
     } finally {

@@ -4,8 +4,7 @@ import {FileText,Globe,Briefcase,Bell,User,LogOut,Plus,Download,Bookmark,Check,X
 import type {PublicResumeSite,UserPortalDashboard} from '../../types';
 import {fetchPortalSettingRows,fetchPublishedPortalJobs,markPortalNotificationRead,startPortalJobApplication,togglePortalSavedJob,DEFAULT_PORTAL_SETTINGS} from '../../services/portalApi';
 import {readProfileResponse} from '../../services/profileAccess';
-import {supabaseBrowser} from '../../services/supabaseClient';
-import {portalAuthRedirect} from '../../shared/portalAuthReturn';
+import {GoogleSignInButton} from '../GoogleSignInButton';
 import {downloadPaidResume} from '../../services/paidDownloads';
 import {safeWebLink,safeActionLink} from '../../shared/webLinks';
 import {readCustomizerPreview} from '../../shared/portalPreview';
@@ -32,12 +31,7 @@ function PortalContent() {
   const session=usePortalSession(!previewMode);
   const [active,setActive]=useState<PortalTab>('agendar'),[selectedTab,setSelectedTab]=useState(false);
   const [announcementDismissed,setAnnouncementDismissed]=useState(false);
-  const [loginMode,setLoginMode]=useState<'account'|'purchase'>('account');
-  const [email,setEmail]=useState(''),[credential,setCredential]=useState('');
-  const [authMode,setAuthMode]=useState<'login'|'register'|'reset'>('login'),[authMessage,setAuthMessage]=useState(''),[authBusy,setAuthBusy]=useState(false);
   const [selectedJob,setSelectedJob]=useState<string|null>(null),[notice,setNotice]=useState('');
-  const [newPassword,setNewPassword]=useState('');
-  useEffect(()=>{if(session.passwordRecovery){setSelectedTab(true);setActive('perfil');}},[session.passwordRecovery]);
   const settings=useMemo(()=>({...DEFAULT_PORTAL_SETTINGS,...Object.fromEntries((query.data||[]).map(row=>[row.key,row.value||''])),...preview}),[query.data,preview]);
   const g=(key:string,fallback='')=>settings[key]??fallback;
   const color=(key:string,fallback:string)=>CSS.supports('color',g(key))?g(key):fallback;
@@ -66,20 +60,8 @@ function PortalContent() {
   const account=dashboard?.access==='account';
   const jobs=jobsQuery.data||dashboard?.jobs||[];
   const changeTab=(tab:PortalTab)=>{setSelectedTab(true);setActive(tab);setNotice('');};
-  const requireAccount=()=>{setCredential('');setLoginMode('account');changeTab('perfil');};
+  const requireAccount=()=>changeTab('perfil');
   const accessPrompt=<Empty title="Acesse seu perfil">Entre para ver seus currículos e seu site.<button onClick={()=>changeTab('perfil')}>Entrar</button></Empty>;
-  async function authenticate(event:React.FormEvent){event.preventDefault();setAuthMessage('');await session.login(loginMode,email.trim(),credential);setCredential('');}
-  async function accountAction(event:React.FormEvent){
-    event.preventDefault();if(previewMode||authBusy)return;setAuthBusy(true);setAuthMessage('');
-    try{
-      if(!supabaseBrowser)throw new Error('Acesso temporariamente indisponível.');
-      const result=authMode==='register'
-        ? await supabaseBrowser.auth.signUp({email:email.trim(),password:credential,options:{emailRedirectTo:portalAuthRedirect(location.origin)}})
-        : await supabaseBrowser.auth.resetPasswordForEmail(email.trim(),{redirectTo:portalAuthRedirect(location.origin)});
-      if(result.error)throw new Error('Não foi possível concluir. Confira os dados e tente novamente.');
-      setAuthMessage('Confira seu e-mail para continuar.');setCredential('');
-    }catch(error){setAuthMessage(error instanceof Error?error.message:'Não foi possível concluir.');}finally{setAuthBusy(false);}
-  }
   const style={
     '--booking-primary':accent,'--booking-navbar-bg':g('navbar.bg_color')||undefined,
     '--portal-card':color('theme.card_bg_color',color('theme.secondary_color','#222222')),'--portal-radius':`${number('theme.card_radius',12)}px`,
@@ -93,7 +75,7 @@ function PortalContent() {
     <div className="booking-app-container vel-portal-container">
       <header className="vel-portal-header">
         <span>{g('store_name','Vel Currículo')}</span>
-        {session.identity?<button aria-label="Sair" onClick={()=>{session.logout();setNotice('');setSelectedJob(null);setCredential('');}}><LogOut size={18}/></button>:<button onClick={()=>changeTab('perfil')}><User size={18}/> Entrar</button>}
+        {session.identity?<button aria-label="Sair" onClick={()=>{session.logout();setNotice('');setSelectedJob(null);}}><LogOut size={18}/></button>:<button onClick={()=>changeTab('perfil')}><User size={18}/> Entrar</button>}
       </header>
       {g('sections.announcement_visible','true')!=='false'&&g('announcement.enabled')==='true'&&!announcementDismissed&&g('announcement.text')&&<div className="vel-portal-announcement" style={{background:color('announcement.bg_color',g('announcement.type')==='alert'?'#dc2626':g('announcement.type')==='promo'?accent:'#1e3a5f'),color:color('announcement.text_color','#ffffff')}}>
         {g('announcement.text')}{safeWebLink(g('announcement.link_url'))&&<a href={safeWebLink(g('announcement.link_url'))} target="_blank" rel="noopener noreferrer">{g('announcement.link_label','Saiba mais')}</a>}
@@ -147,19 +129,12 @@ function PortalContent() {
           if(result?.notification?.id===item.id)session.setDashboard(old=>old?{...old,notifications:old.notifications.map(row=>row.id===item.id?result.notification:row)}:old);
         }}>Marcar como lido</button>}{safeActionLink(item.actionUrl)&&<a href={safeActionLink(item.actionUrl)} target="_blank" rel="noopener noreferrer">{item.actionLabel||'Saiba mais'}</a>}</Panel>):<Empty title={g('notificacoes.empty_title','Sem notificações')}>{g('notificacoes.empty_body')}</Empty>}</>}
         {active==='perfil'&&<><h1>{g('profile.title','Meu Perfil')}</h1>
-          {session.passwordRecovery&&<Panel><h2>Definir nova senha</h2><form onSubmit={async event=>{event.preventDefault();const saved=await session.run(async()=>{
-            if(!supabaseBrowser)throw new Error('Acesso temporariamente indisponível.');
-            const result=await supabaseBrowser.auth.updateUser({password:newPassword});if(result.error)throw new Error('Não foi possível alterar sua senha. Tente novamente.');return true;
-          });if(saved){setNewPassword('');session.finishPasswordRecovery();setNotice('Senha alterada.');}}}><label>Nova senha<input type="password" autoComplete="new-password" minLength={8} maxLength={128} required value={newPassword} onChange={event=>setNewPassword(event.target.value)}/></label><button disabled={session.busy}>Salvar senha</button></form></Panel>}
-          {dashboard?<Panel><h2>{dashboard.profile.name||'Seu perfil'}</h2><p>{dashboard.profile.email}</p><button onClick={session.logout}>Sair</button>{dashboard.access==='purchase'&&<button onClick={()=>{session.logout();setLoginMode('account');}}>Entrar com minha conta</button>}</Panel>:!session.identity&&<Panel>
-            <div className="vel-portal-actions"><button aria-pressed={loginMode==='account'} onClick={()=>{setLoginMode('account');setAuthMode('login');setCredential('');}}>E-mail e senha</button><button aria-pressed={loginMode==='purchase'} onClick={()=>{setLoginMode('purchase');setAuthMode('login');setCredential('');}}>Usar PIN</button></div>
-            <form onSubmit={authMode==='login'?authenticate:accountAction}>
-              <label>E-mail<input type="email" autoComplete="email" required value={email} onChange={event=>setEmail(event.target.value)} maxLength={254}/></label>
-              {authMode!=='reset'&&<label>{loginMode==='purchase'?'PIN':'Senha'}<input type="password" autoComplete={authMode==='register'?'new-password':'current-password'} required value={credential} onChange={event=>setCredential(event.target.value)} inputMode={loginMode==='purchase'?'numeric':undefined} minLength={loginMode==='purchase'?4:authMode==='register'?8:1} maxLength={loginMode==='purchase'?8:128}/></label>}
-              <button disabled={session.loading||authBusy||previewMode}>{session.loading||authBusy?'Aguarde...':authMode==='register'?'Criar conta':authMode==='reset'?'Enviar link':'Entrar'}</button>
-            </form>
-            {loginMode==='account'&&<div className="vel-portal-actions"><button onClick={()=>{setAuthMode(authMode==='register'?'login':'register');setAuthMessage('');setCredential('');}}>{authMode==='register'?'Já tenho conta':'Criar conta'}</button><button onClick={()=>{setAuthMode(authMode==='reset'?'login':'reset');setAuthMessage('');setCredential('');}}>{authMode==='reset'?'Voltar':'Esqueci minha senha'}</button></div>}
-            {authMessage&&<p role="status">{authMessage}</p>}
+          {dashboard?<Panel>
+            {dashboard.profile.avatarUrl&&<img className="vel-portal-profile-photo" src={dashboard.profile.avatarUrl} alt="Foto do perfil Google" referrerPolicy="no-referrer" onError={event=>{event.currentTarget.style.display='none';}}/>}
+            <h2>{dashboard.profile.name||'Seu perfil'}</h2><p>{dashboard.profile.email}</p><p>Conectado com Google</p><button onClick={session.logout}>Sair</button>
+          </Panel>:!session.identity&&<Panel>
+            <h2>Entre com sua conta Google</h2><p>Acesse seus currículos, seu site e suas vagas com uma única conta.</p>
+            <GoogleSignInButton onClick={()=>void session.login()} busy={session.loading} disabled={previewMode}/>
           </Panel>}
         </>}
         {session.loading&&<p role="status">Carregando seu perfil...</p>}

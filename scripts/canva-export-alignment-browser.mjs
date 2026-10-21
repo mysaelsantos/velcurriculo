@@ -12,12 +12,14 @@ import { buildCanvaModel, rasterizeSvg, renderCanvaFiles } from '../server/canva
 import { loadDocumentPhotos, pageSvg } from '../server/canva/svgRender.ts';
 import { PERFIS } from './resume-showcase-profiles.ts';
 import { A4_WIDTH_PX } from '../shared/a4.ts';
+import jsQR from 'jsqr';
 
 const { PNG } = createRequire(import.meta.url)('pngjs');
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright');
 const output = resolve('artifacts', 'canva-export-alignment', `run-${Date.now()}`);
 await mkdir(output, { recursive: true });
 const rows = [], pdfRows = [], failures = [];
+let qrScans = 0;
 const check = (ok, message) => { if (!ok) failures.push(message); };
 const leaves = (nodes, ox = 0, oy = 0) => nodes.flatMap(node => node.visible === false ? [] : node.type === 'group'
   ? leaves(node.children, ox + node.x, oy + node.y)
@@ -56,6 +58,25 @@ const long = structuredClone(cases[0].resume);
 long.skills = [skills[0], 'Organização, comunicação e atendimento ao cliente com planejamento de atividades e acompanhamento de equipes de trabalho '.repeat(3), ...skills.slice(1)];
 cases.push({ label: 'modern-multiline', resume: long });
 cases.push({ label: 'modern-multipage', resume: structuredClone(PERFIS.find(item => item.slug === '05-bullets-multipagina').resume) });
+// Ajuste ativo: mede as fontes fracionárias e a nova composição em todos os exports.
+for (const template of ['template-modern', 'template-classic', 'template-minimalist']) {
+  const resume = structuredClone(PERFIS[0].resume);
+  resume.style.template = template;
+  resume.style.fitToOnePage = true;
+  resume.personalInfo.profilePicture = '/perfil.png';
+  const count = template === 'template-minimalist' ? 5 : 4;
+  resume.experiences = Array.from({ length: count }, (_, i) => ({ ...resume.experiences[0], id: `fit-${i}` }));
+  cases.push({ label: `${template}-fit`, resume });
+}
+for (const [index, scales] of [{fontScale:.95,spacingScale:1},{fontScale:1,spacingScale:.8},{fontScale:.9,spacingScale:.8}].entries()) {
+  const resume = structuredClone(cases[5 + index].resume);
+  delete resume.style.fitToOnePage;
+  Object.assign(resume.style, scales);
+  cases.push({label: 'manual-' + index,resume});
+}
+const noFit = structuredClone(PERFIS.find(item => item.slug === '07-curriculo-longo').resume);
+noFit.style.fitToOnePage = true;
+cases.push({ label: 'fit-fallback', resume: noFit });
 
 const vite = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: true, open: false }, logLevel: 'error' });
 let browser;
@@ -124,6 +145,8 @@ try {
 
   for (const item of cases) {
     const model = item.document || await buildCanvaModel(item.resume);
+    if (item.label.endsWith('-fit')) check(model.metadata.fitToOnePage?.status === 'adjusted', `${item.label}: fixture must exercise adjustment`);
+    if (item.label === 'fit-fallback') check(model.metadata.fitToOnePage?.status === 'cannot-fit', 'fallback fixture must exceed the safe limit');
     const photos = await loadDocumentPhotos(model);
     const reference = await page.evaluate(async model => {
       const { exportCanvasDocument } = await import('/services/canvaExport.ts');
@@ -165,6 +188,20 @@ try {
       const actual = PNG.sync.read(serverBytes), expected = PNG.sync.read(browserBytes);
       const bg = PNG.sync.read(serverBackground), refBg = PNG.sync.read(browserBackground);
       const pdfImage = pdf ? PNG.sync.read(fromUrl(pdfPages[pi])) : null;
+      if (item.resume?.style.fitToOnePage || item.resume?.style.fontScale || item.resume?.style.spacingScale) {
+        for (const qr of canvasPage.nodes.filter(node => node.type === 'qrGroup')) {
+          for (const [index, entry] of qr.items.entries()) for (const [renderer, img] of [['preview', expected], ['server', actual], ['pdf', pdfImage]]) {
+            if (!img) continue;
+            const m = qr.metrics, scale = img.width / canvasPage.width;
+            const left = Math.round((qr.x + m.padding + index * (m.qrSize + m.gap) - 4) * scale);
+            const top = Math.round((qr.y + m.padding + m.itemIconSize + m.iconToQrGap - 4) * scale);
+            const size = Math.round((m.qrSize + 8) * scale), crop = new Uint8ClampedArray(size * size * 4);
+            for (let y = 0; y < size; y++) crop.set(img.data.subarray(((top + y) * img.width + left) * 4, ((top + y) * img.width + left + size) * 4), y * size * 4);
+            check(jsQR(crop, size, size)?.data === entry.value, `${item.label}/${renderer}/${entry.id}: QR lost its destination`);
+            qrScans++;
+          }
+        }
+      }
       if (pdfImage) await writeFile(join(output, `${item.label}-${pi + 1}-pdf.png`), fromUrl(pdfPages[pi]));
       assert.equal(actual.width, expected.width); assert.equal(actual.height, expected.height);
       const texts = leaves(canvasPage.nodes).filter(node => node.type === 'text' && node.text.trim());
@@ -214,6 +251,7 @@ check(rows.some(row => row.case === 'modern-multiline' && row.id === 'skills-pil
 check(rows.filter(row => row.case === 'alignment-matrix').length === 12, 'Alignment matrix was incomplete');
 check(rows.filter(row => row.case === 'typography-matrix').length === 48, 'Typography matrix was incomplete');
 check(pdfRows.length === rows.filter(row => !['alignment-matrix', 'typography-matrix', 'text-integrity'].includes(row.case)).length, 'PDF regions were not checked');
-await writeFile(join(output, 'report.json'), JSON.stringify({ rows, pdfRows, failures }, null, 2));
-console.log(`Alignment: ${rows.length} PNG and ${pdfRows.length} PDF text regions; ${failures.length} failure(s). Artifacts: ${output}`);
+check(qrScans >= 18, 'QR scans must exercise the adjusted exports');
+await writeFile(join(output, 'report.json'), JSON.stringify({ rows, pdfRows, qrScans, failures }, null, 2));
+console.log(`Alignment: ${rows.length} PNG and ${pdfRows.length} PDF text regions; ${qrScans} QR scans; ${failures.length} failure(s). Artifacts: ${output}`);
 assert.equal(failures.length, 0, failures.join('\n'));

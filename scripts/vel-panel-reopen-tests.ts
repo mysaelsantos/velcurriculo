@@ -11,7 +11,7 @@ for (const step of ['start', 'ai', 'ctps', 'ctpsHelp', 'name', 'role'] as StepKe
   const flow = { ...base, step, edit: step === 'name' };
   assert.deepEqual(panelOnReopen(flow, true, false), flow, `Preserva ${step} na fase inicial`);
 }
-for (const step of ['attachments', 'ai', 'ctps', 'ctpsHelp', 'pix', 'download', 'rate'] as StepKey[]) {
+for (const step of ['attachments', 'ai', 'ctps', 'ctpsHelp', 'pix', 'download', 'rate', 'layout', 'coupon', 'couponTerms'] as StepKey[]) {
   const flow: Flow = { ...base, phase: 2, step, done: FORM_STEPS };
   assert.deepEqual(panelOnReopen(flow, false, false), flow, `Não substitui ${step} pelo pagamento`);
 }

@@ -1,4 +1,5 @@
 import type { ResumeData } from '../../../types.js';
+import { presentResume, resumeText } from '../../../shared/resumePresentation.js';
 import { applyVelEdits, sanitizeVelEdits, type VelEdit } from '../../../shared/velChatEdits.js';
 import { MAX_PROFESSIONAL_EXPERIENCES } from '../../../shared/resumeLimits.js';
 import { getResumeQrEntries } from '../../../shared/qrContract.js';
@@ -90,25 +91,26 @@ export function executeVelGroups(resume: ResumeData, groups: VelEdit[][]) {
 export function executionReply(result:ReturnType<typeof executeVelGroups>):string {
   const labels:Record<string,string>={name:'nome',jobTitle:'cargo',phone:'telefone',whatsappPhone:'WhatsApp',email:'e-mail',address:'endereço',age:'idade',maritalStatus:'estado civil',cnh:'CNH',linkedin:'LinkedIn',summary:'resumo'};
   const countLabel=(key:string,count:number)=>`${['experiences','education','skills'].includes(key)&&count<=2?(count===1?'uma':'duas'):({1:'um',2:'dois',3:'três',4:'quatro',5:'cinco'} as Record<number,string>)[count]||count} ${count===1?({courses:'curso',experiences:'experiência',education:'formação',languages:'idioma',skills:'habilidade'} as Record<string,string>)[key]:({courses:'cursos',experiences:'experiências',education:'formações',languages:'idiomas',skills:'habilidades'} as Record<string,string>)[key]}`;
-  const itemName=(item:any)=>item?.name||item?.company||item?.degree||item?.language;
+  const itemName=(item:any)=>resumeText(item?.name||item?.company||item?.degree||item?.language||'');
   const replies:string[]=[];
   for(const receipt of result.receipts){if(!receipt.changed.length)continue;
+    const display=presentResume(receipt.after);
     for(const e of receipt.operations){
-      if(e.op==='set'){const before=e.field==='summary'?receipt.before.summary:receipt.before.personalInfo[e.field],after=e.field==='summary'?receipt.after.summary:receipt.after.personalInfo[e.field];if(before===after)continue;replies.push(after?`Atualizei ${labels[e.field]}${e.field==='summary'?'.':` para ${after}${e.field==='age'?' anos':''}.`}`:`Removi ${labels[e.field]}.`);}
+      if(e.op==='set'){const before=e.field==='summary'?receipt.before.summary:receipt.before.personalInfo[e.field],after=e.field==='summary'?receipt.after.summary:receipt.after.personalInfo[e.field],shown=e.field==='summary'?display.summary:display.personalInfo[e.field];if(before===after)continue;replies.push(after?`Atualizei ${labels[e.field]}${e.field==='summary'?'.':` para ${shown}${e.field==='age'?' anos':''}.`}`:`Removi ${labels[e.field]}.`);}
       else if(e.op==='collection_clear'||e.op==='collection_filter'){const count=e.collection==='skills'?receipt.before.skills.filter(v=>!receipt.after.skills.includes(v)).length:receipt.before[e.collection].filter(v=>!((receipt.after[e.collection] as Array<{id:string}>).some(after=>after.id===v.id))).length;const kept=e.op==='collection_filter'?(e.collection==='skills'?receipt.after.skills:receipt.after[e.collection].map(itemName)).filter(Boolean):[];if(count)replies.push(`Removi ${countLabel(e.collection,count)}${kept.length?` e mantive ${kept.join(', ')}`:''}.`);}
       else {
-        if(e.op==='language')replies.push(e.remove?`Removi ${e.language}.`:`Atualizei ${e.language}${e.level?` para o nível ${e.level}`:''}.`);
-        else if(e.op==='course_update'){const previous=receipt.before.courses.find(x=>x.id===e.id),fields:Record<string,string>={name:'nome',institution:'instituição',completionDate:'conclusão'};for(const [field,value]of Object.entries(e.changes))if((previous as any)?.[field]!==value)replies.push(`Atualizei ${fields[field]} de ${previous?.name||'seu curso'}${value?` para ${value}`:': campo removido'}.`);}
-        else if(e.op==='course_add')replies.push(`Adicionei o curso ${e.name}.`);
-        else if(e.op==='remove'){const item=receipt.before[e.collection].find(x=>x.id===e.id);replies.push(`Removi ${e.collection==='courses'?'o curso':e.collection==='education'?'a formação':'a experiência'} ${item&&('name' in item?item.name:'company' in item?item.company:item.degree)||'selecionada'}.`);}
+        if(e.op==='language')replies.push(e.remove?`Removi ${resumeText(e.language)}.`:`Atualizei ${resumeText(e.language)}${e.level?` para o nível ${e.level}`:''}.`);
+        else if(e.op==='course_update'){const previous=receipt.before.courses.find(x=>x.id===e.id),fields:Record<string,string>={name:'nome',institution:'instituição',completionDate:'conclusão'};for(const [field,value]of Object.entries(e.changes))if((previous as any)?.[field]!==value)replies.push(`Atualizei ${fields[field]} de ${itemName(previous)||'seu curso'}${value?` para ${field==='completionDate'?value:resumeText(value)}`:': campo removido'}.`);}
+        else if(e.op==='course_add')replies.push(`Adicionei o curso ${resumeText(e.name)}.`);
+        else if(e.op==='remove'){const item=receipt.before[e.collection].find(x=>x.id===e.id);replies.push(`Removi ${e.collection==='courses'?'o curso':e.collection==='education'?'a formação':'a experiência'} ${itemName(item)||'selecionada'}.`);}
         else if(e.op==='style'){
           for(const [field,label] of [['showQRCode','WhatsApp'],['showLinkedinQr','LinkedIn']] as const)if(e[field]!==undefined&&receipt.before.style[field]!==receipt.after.style[field])replies.push(`${receipt.after.style[field]?'Ativei':'Desativei'} o QR Code do ${label}.`);
           if(receipt.before.style.template!==receipt.after.style.template||receipt.before.style.color!==receipt.after.style.color)replies.push('Atualizei o visual do seu currículo.');
         }
-        else if(e.op==='experience_add')replies.push(`Adicionei sua experiência${e.fields.company?` em ${e.fields.company}`:''}${e.fields.jobTitle?` como ${e.fields.jobTitle}`:''}.`);
-        else if(e.op==='education_add')replies.push(`Adicionei a formação ${e.fields.degree}.`);
-        else if(e.op==='experience_update'||e.op==='education_update'){const previous=(e.op==='experience_update'?receipt.before.experiences:receipt.before.education).find(item=>item.id===e.id);const fields:Record<string,string>={company:'empresa',jobTitle:'cargo',location:'local',description:'descrição',startDate:'início',endDate:'fim',degree:'formação',institution:'instituição'};for(const [field,value]of Object.entries(e.changes))if((previous as any)?.[field]!==value)replies.push(`Atualizei ${fields[field]}${itemName(previous)?` de ${itemName(previous)}`:''}${value&&field!=='description'?` para ${value}`:value?'':': campo removido'}.`);}
-        else if(e.op==='skills'){const added=receipt.after.skills.filter(v=>!receipt.before.skills.includes(v)),removed=receipt.before.skills.filter(v=>!receipt.after.skills.includes(v));if(removed.length)replies.push(`Removi ${removed.join(', ')} das habilidades.`);if(added.length)replies.push(`Adicionei ${added.join(', ')} às habilidades.`);}
+        else if(e.op==='experience_add')replies.push(`Adicionei sua experiência${e.fields.company?` em ${resumeText(e.fields.company)}`:''}${e.fields.jobTitle?` como ${resumeText(e.fields.jobTitle)}`:''}.`);
+        else if(e.op==='education_add')replies.push(`Adicionei a formação ${resumeText(e.fields.degree||'')}.`);
+        else if(e.op==='experience_update'||e.op==='education_update'){const previous=(e.op==='experience_update'?receipt.before.experiences:receipt.before.education).find(item=>item.id===e.id);const fields:Record<string,string>={company:'empresa',jobTitle:'cargo',location:'local',description:'descrição',startDate:'início',endDate:'fim',degree:'formação',institution:'instituição'};for(const [field,value]of Object.entries(e.changes))if((previous as any)?.[field]!==value)replies.push(`Atualizei ${fields[field]}${itemName(previous)?` de ${itemName(previous)}`:''}${value&&field!=='description'?` para ${field.endsWith('Date')?value:resumeText(value)}`:value?'':': campo removido'}.`);}
+        else if(e.op==='skills'){const added=receipt.after.skills.filter(v=>!receipt.before.skills.includes(v)),removed=receipt.before.skills.filter(v=>!receipt.after.skills.includes(v));if(removed.length)replies.push(`Removi ${removed.map(resumeText).join(', ')} das habilidades.`);if(added.length)replies.push(`Adicionei ${added.map(resumeText).join(', ')} às habilidades.`);}
         else if(e.op==='photo_remove')replies.push('Removi a foto do currículo.');
         else replies.push(`Atualizei ${receipt.changed.join(', ')} do currículo.`);
       }

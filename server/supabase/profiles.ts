@@ -7,6 +7,7 @@ import { safeWebLink,safeActionLink } from '../../shared/webLinks.js';
 import { isPublicPortalSetting } from '../../shared/publicPortalSettings.js';
 import { createRenderToken } from './renderTokens.js';
 import { getSupabaseServerClient, hasSupabaseServerConfig } from './serverClient.js';
+import {isGoogleSession, googleProfile} from '../../shared/googleIdentity.js';
 
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 14;
 const SETUP_TTL_SECONDS = 60 * 60 * 24;
@@ -229,6 +230,7 @@ async function getAuthUserFromToken(token?: string | null) {
   const { data, error } = await supabase.auth.getUser(cleanToken);
   checkAuthServiceError(error);
   if (error || !data.user?.id || !data.user.email || !data.user.email_confirmed_at) return null;
+  if (!isGoogleSession(data.user, cleanToken)) return null;
   return data.user;
 }
 
@@ -536,12 +538,12 @@ export async function getOrCreateAuthProfile(token?: string | null) {
 
   const supabase = getSupabaseServerClient();
   const email = normalizeEmail(user.email);
-  const name = String(user.user_metadata?.name || user.user_metadata?.full_name || email.split('@')[0] || 'Profissional').trim();
+  const {name, avatarUrl} = googleProfile(user);
   const {data,error}=await supabase.rpc('resolve_verified_profile', {
     auth_user_id_value:user.id,email_value:email,name_value:name,
   });
   if (error) throw error;
-  return data ? mapProfile(data) : null;
+  return data ? {...mapProfile(data), name, avatarUrl} : null;
 }
 
 async function getPortalProfileByToken(token?: string | null) {
@@ -587,12 +589,6 @@ export async function savePortalSettings(entries: unknown) {
 }
 
 export async function getUserPortalDashboard(token?: string | null) {
-  const purchase = await getProfileBySession(token);
-  if (purchase) {
-    const dashboard = await getProfileDashboard(token);
-    if (!dashboard) return null;
-    return {...dashboard,access:'purchase' as const,notifications:[],jobs:[],savedJobs:[],applications:[]};
-  }
   const profile = await getPortalProfileByToken(token);
   if (!profile) return null;
 

@@ -1,7 +1,8 @@
+import {googleToken,googleMetadata} from './helpers/googleAuthFixture';
 import assert from 'node:assert/strict';
 process.env.SUPABASE_URL='https://controlled.supabase.invalid';
 process.env.SUPABASE_SERVICE_ROLE_KEY='controlled-service-token';process.env.NODE_ENV='test';
-const identity={id:'00000000-0000-4000-8000-000000000001',email:'controlled@example.invalid',email_confirmed_at:'2026-10-08',user_metadata:{role:'owner'}};
+const identity={id:'00000000-0000-4000-8000-000000000001',email:'controlled@example.invalid',email_confirmed_at:'2026-10-08',app_metadata:googleMetadata,user_metadata:{role:'owner',full_name:'Nome Google',picture:'https://lh3.googleusercontent.com/example'}};
 const otherId='00000000-0000-4000-8000-000000000002';
 const profile:any={id:'controlled-profile',email:identity.email,auth_user_id:null};
 let race=true,bindings=0;
@@ -23,11 +24,12 @@ globalThis.fetch=(async(input:any,init:RequestInit={})=>{
  throw new Error('Unexpected controlled request '+url.pathname);
 }) as typeof fetch;
 const {getOrCreateAuthProfile}=await import('../server/supabase/profiles.js');
-assert.equal(await getOrCreateAuthProfile('confirmed-token'),null,'A concurrently bound profile cannot be reassigned');
+assert.equal(await getOrCreateAuthProfile(googleToken('confirmed-token')),null,'A concurrently bound profile cannot be reassigned');
 assert.equal(profile.auth_user_id,otherId);
 race=false;profile.auth_user_id=null;
-assert.equal((await getOrCreateAuthProfile('confirmed-token'))?.authUserId,identity.id);
+assert.equal((await getOrCreateAuthProfile(googleToken('confirmed-token')))?.authUserId,identity.id);
+const googleProfile=await getOrCreateAuthProfile(googleToken());assert.equal(googleProfile?.name,'Nome Google');assert.equal(googleProfile?.avatarUrl,'https://lh3.googleusercontent.com/example');
 const before=bindings;identity.email_confirmed_at='';
-assert.equal(await getOrCreateAuthProfile('unconfirmed-token'),null);
+assert.equal(await getOrCreateAuthProfile(googleToken('unconfirmed-token')),null);
 assert.equal(bindings,before,'Unconfirmed identity never reaches the private binding RPC');
 console.log('profile-binding: concurrent identity conflict, confirmed identity, metadata isolation and unconfirmed denial PASS');

@@ -66,6 +66,11 @@ import { captureLegacyResumePages } from './services/legacyPdfCapture';
 import { A4_HEIGHT_MM, A4_HEIGHT_PX, A4_WIDTH_MM, A4_WIDTH_PX, isSafariLikeBrowser, waitForResumeFonts } from './services/resumeLayout';
 import type { PaymentProduct } from './types';
 import type { CanvasDocument, CanvasLayoutDiagnostics } from './services/canvaDocument';
+import ResumeFitStatus from './components/ResumeFitStatus';
+import ResumeOnePageOffer from './components/ResumeOnePageOffer';
+import useResumeOnePageOffer from './hooks/useResumeOnePageOffer';
+import { withResumeScales } from './shared/resumeLayoutSettings';
+import { isLegacyResumeFitEnabled } from './shared/resumeLayoutSettings';
 import type { CanvaDocumentExport } from './services/canvaExport';
 import { getHeaderContrastColors } from './services/themeContrast';
 import { buildCanvaResumeDocument, createPdfDataUrlFromCanvaExport, exportCanvaResumeDocument, formatCanvaExportDiagnostics, getCanvaPdfFileName, savePdfFromCanvaExport } from './services/canvaPdfDownload';
@@ -946,6 +951,7 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
     const previewRef = useRef<any>(null);
     const [toast, setToast] = useState<{ message: string, type: 'success' | 'error' | 'warning' } | null>(null);
     const [isPreviewConversionSheetOpen, setIsPreviewConversionSheetOpen] = useState(false);
+    const onePageOfferActiveRef = useRef(false);
     const [isPreviewCaptureShieldVisible, setIsPreviewCaptureShieldVisible] = useState(false);
     const previewHiddenAtRef = useRef<number | null>(null);
     const previewLongPressTimerRef = useRef<number | null>(null);
@@ -966,6 +972,7 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
     const [isRealPdfPreviewLoading, setIsRealPdfPreviewLoading] = useState(false);
     const [canvaDocument, setCanvaDocument] = useState<CanvasDocument | null>(null);
     const [canvaLayoutDiagnostics, setCanvaLayoutDiagnostics] = useState<CanvasLayoutDiagnostics | null>(null);
+    const [canvaRenderedResume, setCanvaRenderedResume] = useState<ResumeData | null>(null);
     const [isCanvaDocumentLoading, setIsCanvaDocumentLoading] = useState(false);
     const [canvaLastRenderMs, setCanvaLastRenderMs] = useState<number | null>(null);
     const [canvaExportDiagnostics, setCanvaExportDiagnostics] = useState('Aguardando export.');
@@ -1003,6 +1010,7 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
         if (!isCanvaMainEngineEnabled) {
             setCanvaDocument(null);
             setCanvaLayoutDiagnostics(null);
+            setCanvaRenderedResume(null);
             setCanvaLastRenderMs(null);
             setCanvaPreviewError(null);
             lastCanvaPreviewToastRef.current = null;
@@ -1019,6 +1027,7 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
                 if (cancelled) return;
                 setCanvaDocument(result.documentModel);
                 setCanvaLayoutDiagnostics(result.diagnostics);
+                setCanvaRenderedResume(resumeData);
                 setCanvaLastRenderMs(Math.round(performance.now() - startedAt));
                 setCanvaPreviewError(null);
                 lastCanvaPreviewToastRef.current = null;
@@ -1305,6 +1314,7 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
     const previewConversionPriceLabel = `R$ ${previewConversionPrice.toFixed(2).replace('.', ',')}`;
 
     const requestPreviewConversionSheet = useCallback((signal: 'soft' | 'capture' = 'soft') => {
+        if (onePageOfferActiveRef.current) return;
         if (isPreviewConversionSheetOpen) return;
         if (isPaidForCurrentResume || isLoading || isPaymentProcessing || isProfileRoute) return;
         if (isAnyModalOpen || showDevModal || Boolean(deletionTarget) || isAnalyzingFile) return;
@@ -1678,6 +1688,15 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
     };
 
     // --- LÓGICA DE IMPORTAÇÃO COM IA ---
+    const onePageOffer = useResumeOnePageOffer({
+        resume: resumeData, session: socialImportEpoch.current, paid: isPaidForCurrentResume,
+        blocked: !isCanvaMainEngineEnabled || isAnalyzingFile || isAnyModalOpen || !!classicImportSocials?.open || isPaymentProcessing || !!pixPaymentData || isProfileRoute,
+        onApply: scales => commitResumeData(prev => ({ ...prev, style: withResumeScales(prev.style, scales) })),
+    });
+    useModalScrollLock(Boolean(onePageOffer.offer));
+    onePageOfferActiveRef.current = Boolean(onePageOffer.offer) || onePageOffer.pending;
+    useEffect(() => { if (onePageOffer.offer) setIsPreviewConversionSheetOpen(false); }, [onePageOffer.offer]);
+
     const handleImportResume = async (file: File) => {
         setIsAnalyzingFile(true);
         resetAiReviewState();
@@ -1709,6 +1728,7 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
             };
             const networks=applyImportedSocials(importedResumeData,socials||[],()=>crypto.randomUUID(),resumeDataRef.current);importedResumeData=networks.resume;
             commitResumeData(importedResumeData);
+            if (hasUsefulData) onePageOffer.trigger('import', importedResumeData);
             setClassicImportSocials(networks.pending.length?{session:String(socialImportEpoch.current),open:true,items:networks.pending}:null);
 
             /**
@@ -2486,6 +2506,7 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
     };
 
     const handlePaymentRequest = async (targetResume: ResumeData = resumeData, product: PaymentProduct = 'pdf', downloadFormat: PaidDownloadFormat = 'pdf') => {
+        onePageOffer.cancel();
         // --- VALIDAÇÃO DE CAMPOS CRÍTICOS ---
         const { name, email } = targetResume.personalInfo;
         if (!name?.trim()) {
@@ -2642,7 +2663,7 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
                 exportToPdf(paidResume, resolvedRenderToken, resolvedPaymentId);
             }
             if (resolvedSetupToken) {
-                showToast('Seu site currículo foi liberado. Crie seu PIN no Meu Perfil para publicar.', 'success');
+                showToast('Seu site currículo foi liberado. Entre com Google no Meu Perfil para publicar.', 'success');
                 storeProfileSetupContext({
                     email: paidResume.personalInfo.email,
                     setupToken: resolvedSetupToken
@@ -3296,7 +3317,7 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
 
             {/* MODAIS DIVERSOS */}
             <PreviewConversionSheet
-                isOpen={isPreviewConversionSheetOpen}
+                isOpen={isPreviewConversionSheetOpen && !onePageOffer.offer && !onePageOffer.pending}
                 priceLabel={previewConversionPriceLabel}
                 isProcessing={isPaymentProcessing}
                 onClose={dismissPreviewConversionSheet}
@@ -3318,6 +3339,11 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
                 showToast={showToast}
             />
 
+            {onePageOffer.offer && <StableModalOverlay enabled={true} className="fixed inset-0 z-[2100] flex items-center justify-center bg-black/30 p-4">
+                <div role="dialog" aria-modal="true" aria-label="Deixar currículo em uma página" onKeyDown={event => { if (event.key === 'Escape') onePageOffer.dismiss(); }} style={{ background: '#fff', borderRadius: 28, padding: 24, width: 'min(400px,100%)' }}>
+                    <ResumeOnePageOffer onAccept={onePageOffer.accept} onDismiss={onePageOffer.dismiss}/>
+                </div>
+            </StableModalOverlay>}
             {/* NOVO: MODAL DE IMPORTAÇÃO */}
             <ImportModal
                 isOpen={isImportModalOpen}
@@ -3508,6 +3534,8 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
                     <div className="lg:flex lg:justify-center lg:px-6">
                         <div id="form-layout" className="flex flex-col lg:flex-row gap-6 lg:gap-6 lg:items-stretch lg:max-w-[1100px]">
                             <ResumeForm
+                                onComplete={() => onePageOffer.trigger('completion')}
+                                layoutAdjustmentEnabled={isCanvaMainEngineEnabled}
                                 data={resumeData}
                                 setData={setResumeData}
                                 isDemoMode={isDemoMode}
@@ -3628,6 +3656,9 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
                                     </div>
                                 </div>
                                 {/* Paginação - posicionada via CSS no index.html */}
+                                {isCanvaMainEngineEnabled && (isLegacyResumeFitEnabled(resumeData.style) || (canvaRenderedResume === resumeData && canvaLayoutDiagnostics?.adjustment?.status === 'rejected')) && (
+                                    <ResumeFitStatus result={canvaLayoutDiagnostics?.fitToOnePage} adjustment={canvaLayoutDiagnostics?.adjustment} pending={canvaRenderedResume !== resumeData} error={Boolean(canvaPreviewError)} />
+                                )}
                                 {isCanvaMainEngineEnabled && canvaPreviewError && (
                                     <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs leading-relaxed text-red-700 shadow-sm" role="status" aria-live="polite">
                                         {canvaDocument
@@ -3785,6 +3816,7 @@ export const AppContent: React.FC<{ experience?: AppExperienceMode }> = ({ exper
                                 <img src="/logo-header.png" alt="Vel Currículo" className="footer-logo" />
                             </button>
                             <p className="text-gray-400 max-w-md">Currículos bem feitos para quem quer avançar com clareza, confiança e presença profissional.</p>
+                            <p className="mt-3"><a href="/vagas" className="text-gray-400 hover:text-white transition-colors">Encontre vagas de emprego</a></p>
                         </div>
                         <div className="flex flex-col md:flex-row space-y-6 md:space-y-0 md:space-x-12 text-center md:text-left">
                             <div>

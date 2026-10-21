@@ -1,6 +1,7 @@
 import type { ResumeData } from '../types.js';
 import { type VelEdit, type VelOpen, type VelOpenStep } from './velChatEdits.js';
 import { interpretVelSegment, splitVelMessage, velColors } from '../packages/intent-engine/src/vel.js';
+import { resolveSinglePageRequestPlan } from './velLayoutPlan.js';
 
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[.!?…]+$/g, '').replace(/\s+/g, ' ').trim();
 
@@ -10,7 +11,8 @@ export type VelChatIntent =
   | { kind: 'view'; view: 'cv' | 'chat' }
   | { kind: 'steps' }
   | { kind: 'next' }
-  | { kind: 'undo' };
+  | { kind: 'undo' }
+  | { kind: 'fit-one-page'; remainingMessage: string };
 
 const COLORS = velColors;
 
@@ -37,6 +39,8 @@ const TOPICS: Array<[RegExp, VelOpenStep, string]> = [
 /** Atalhos sem dados abrem cards; comandos completos continuam como edição, nunca como cargo. */
 export function resolveVelChatIntent(raw: string, resume: ResumeData, suggestion = false): VelChatIntent | null {
   const t = norm(raw);
+  const layout = resolveSinglePageRequestPlan(raw);
+  if (layout) return { kind: 'fit-one-page', ...layout };
   if (suggestion && COLORS[t]) return { kind: 'edits', edits: [{ op: 'style', color: COLORS[t] }] };
   const simpleTemplate = ({ classico: 'classic', moderno: 'modern', minimalista: 'minimalist' } as Record<string, 'classic' | 'modern' | 'minimalist'>)[t];
   if (suggestion && simpleTemplate) return { kind: 'edits', edits: [{ op: 'style', template: simpleTemplate }] };

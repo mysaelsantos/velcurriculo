@@ -1,3 +1,4 @@
+import {googleToken,tokenLabel,googleMetadata} from './helpers/googleAuthFixture';
 /**
  * Quem entra no painel admin (`verifySupabaseAdmin`).
  *
@@ -51,8 +52,9 @@ globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => 
   const u = new URL(typeof input === 'string' ? input : input.toString());
   const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } });
   if (u.pathname.endsWith('/auth/v1/user')) {
-    const tok = (new Headers(init.headers).get('authorization') || '').replace(/^Bearer\s+/i, '');
-    return USUARIOS[tok] ? json({ ...USUARIOS[tok], aud: 'authenticated', email_confirmed_at: tok==='tok-unconfirmed'?null:'2026-10-01T00:00:00Z' }) : json({ msg: 'invalid JWT' }, 401);
+    const rawToken = (new Headers(init.headers).get('authorization') || '').replace(/^Bearer\s+/i, '');
+    const tok=tokenLabel(rawToken);
+    return USUARIOS[tok] ? json({ ...USUARIOS[tok], app_metadata:googleMetadata, aud: 'authenticated', email_confirmed_at: tok==='tok-unconfirmed'?null:'2026-10-01T00:00:00Z' }) : json({ msg: 'invalid JWT' }, 401);
   }
   if (u.pathname.endsWith('/rest/v1/admin_users')) {
     const id = u.searchParams.get('user_id')?.replace(/^eq\./, '');
@@ -73,15 +75,15 @@ const conferir = (ok: boolean, nome: string) => {
   if (!ok) falhas++;
 };
 
-conferir((await verifySupabaseAdmin('tok-dono'))?.role === 'owner', 'admin pelo user_id entra');
-conferir((await verifySupabaseAdmin('tok-maiusculo'))?.role === 'owner', 'admin so por e-mail entra, sem diferenciar maiusculas');
-conferir((await verifySupabaseAdmin('tok-curinga')) === null, '"d_no@" NAO vira o admin "dono@" (curinga _)');
-conferir((await verifySupabaseAdmin('tok-porcento')) === null, '"%@" NAO vira admin (curinga %)');
-conferir((await verifySupabaseAdmin('tok-sublinhado'))?.role === 'admin', 'admin com "_" no e-mail entra (o "_" e literal, nao some)');
-conferir((await verifySupabaseAdmin('tok-inventado')) === null, 'token invalido nao entra');
-conferir((await verifySupabaseAdmin('tok-bound-other')) === null, 'email nao substitui identidade administrativa vinculada');
-conferir((await verifySupabaseAdmin('tok-unconfirmed')) === null, 'email nao confirmado nao entra');
-conferir((await verifySupabaseAdmin('tok-inactive')) === null, 'identidade desativada nao usa outro grant por email');
+conferir((await verifySupabaseAdmin(googleToken('tok-dono')))?.role === 'owner', 'admin pelo user_id entra');
+conferir((await verifySupabaseAdmin(googleToken('tok-maiusculo')))?.role === 'owner', 'admin so por e-mail entra, sem diferenciar maiusculas');
+conferir((await verifySupabaseAdmin(googleToken('tok-curinga'))) === null, '"d_no@" NAO vira o admin "dono@" (curinga _)');
+conferir((await verifySupabaseAdmin(googleToken('tok-porcento'))) === null, '"%@" NAO vira admin (curinga %)');
+conferir((await verifySupabaseAdmin(googleToken('tok-sublinhado')))?.role === 'admin', 'admin com "_" no e-mail entra (o "_" e literal, nao some)');
+conferir((await verifySupabaseAdmin(googleToken('tok-inventado'))) === null, 'token invalido nao entra');
+conferir((await verifySupabaseAdmin(googleToken('tok-bound-other'))) === null, 'email nao substitui identidade administrativa vinculada');
+conferir((await verifySupabaseAdmin(googleToken('tok-unconfirmed'))) === null, 'email nao confirmado nao entra');
+conferir((await verifySupabaseAdmin(googleToken('tok-inactive'))) === null, 'identidade desativada nao usa outro grant por email');
 // vivacidade: o caminho do e-mail precisa ter sido exercitado, senao o teste nao prova nada
 conferir(consultasPorEmail >= 3, `fallback por e-mail exercitado (${consultasPorEmail} consultas)`);
 

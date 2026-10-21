@@ -1,4 +1,4 @@
-import type { JobApplication,JobPost,SavedJob,ProfileSession, StoreSetting, UserPortalDashboard } from '../types';
+import type { JobApplication,JobPost,SavedJob, StoreSetting, UserPortalDashboard } from '../types';
 import {readProfileResponse,ProfileRequestError} from './profileAccess';
 
 export type PortalSettingsMap = Record<string, string>;
@@ -129,14 +129,6 @@ export async function fetchPublishedPortalJobs(signal?:AbortSignal):Promise<JobP
   const data=await readProfileResponse<{jobs:JobPost[]}>(await fetch('/api/portal/jobs',{cache:'no-store',signal}));
   if(!Array.isArray(data.jobs)||data.jobs.some(job=>!job?.id||job.status!=='published'||typeof job.title!=='string'||(job.description!=null&&typeof job.description!=='string')))throw new Error('Não foi possível carregar as vagas. Tente novamente.');
   return data.jobs;
-}
-
-export async function loginPortalWithPin(email: string, pin: string): Promise<ProfileSession> {
-  return readJson<ProfileSession>(await fetch('/api/profile/login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, pin, paymentProofs:(await import('./paidDownloads')).profilePaymentProofs() }),
-  }));
 }
 
 export async function markPortalNotificationRead(token: string, id: string,signal?:AbortSignal) {

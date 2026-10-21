@@ -1,4 +1,11 @@
 import { rememberDownloadProof } from '../../services/paidDownloads';
+import { downloadProofFor,requestDownloadAuthorization,ResumeOwnerChangeError } from '../../services/paidDownloads';
+import { ProfileRequestError } from '../../services/profileAccess';
+import { useResumeHistory } from '../../hooks/useResumeHistory';
+import { assessResumeOwnership } from '../../shared/resumeOwnership';
+import type { ResumeConversation } from '../../shared/resumeConversation';
+import useResumeOnePageOffer from '../../hooks/useResumeOnePageOffer';
+import { withResumeScales } from '../../shared/resumeLayoutSettings';
 import { PAYMENT_CONFIRMATION_DURATION_MS } from '../../shared/paymentPresentation';
 import { ASSISTANT_REPLY_DELAY_MS } from '../../shared/voiceRuntimePolicy';
 import {tryWorkspaceEntry,type WorkspaceEntry} from '../../services/workspaceTools';
@@ -35,7 +42,10 @@ import { looksLikeRole, nameFromAnswer, noDashes } from '../../shared/velText';
 import { buildQrLinkUrl, MAX_QR_TOTAL } from '../../shared/qrPlatforms';
 import { buildWhatsappQrUrl, getResumeQrEntries } from '../../shared/qrContract';
 import { normalizeVelSuggestions, resolveVelChatIntent, velReplyAfterExecution } from '../../shared/velChatIntents';
-import { resolveVelServiceReply } from '../../shared/velServiceInfo';
+import { resolveVelServiceReply, resolveVelDiscountReply } from '../../shared/velServiceInfo';
+import type { CouponRejectionReason } from '../../shared/velCouponPolicy';
+import { selectChatGif, resolveGifConversation, type ChatGif } from './velChatGifs';
+import { isJokeName, jokeNameFromMessage, jokeNameKey, jokeNameReply, JOKE_NAME_CARD_DELAY_MS } from '../../shared/velJokeNames';
 import type {Bin,Flow} from './velFlowTypes';
 export type {Bin,Flow} from './velFlowTypes';
 
@@ -54,10 +64,11 @@ type JournalFlow=JournalExecutionFlow&{expSelectionRevision:number;eduSelectionR
 const emptyQrEditor = (): QrEditor => ({ view: 'list', platformId: null, editId: null, text: '' });
 
 type Draft = {
-  t: number; resume: ResumeData; flow: Flow; pix?: PixSession | null; fromClassic?: boolean; fromWhatsapp?: boolean;
+  t: number; resume: ResumeData; flow: Flow; pix?: PixSession | null; fromClassic?: boolean; fromWhatsapp?: boolean; conversationId?:string;ownerId?:string;
   /** Pagamento no WhatsApp: 'pago' = ja pagou la (o card avisa, para nao pagar de novo aqui). */
   whatsappPagamento?: 'aberto' | 'pix_aberto' | 'pago';
   commercial?: CommercialResumeOrigin;
+  couponCode?: string;
 };
 
 const DRAFT_KEY = 'vel:draft:v1';
@@ -69,10 +80,10 @@ const initialFlow = (): Flow => ({
   bin: null, period: periodFromExperience(undefined), rateShown: false, expIdx: 0, eduIdx: 0,
 });
 
-const readDraft = (): Draft | null => {
+const readDraft = (ownerId?:string): Draft | null => {
   try {
     const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null') as Draft | null;
-    return d && d.flow && d.resume && d.flow.done?.length ? d : null;
+    return d && (!d.ownerId||d.ownerId===ownerId) && d.flow && d.resume && d.flow.done?.length ? d : null;
   } catch {
     return null;
   }
@@ -128,7 +139,9 @@ const errorText = (error: unknown, fallback: string) => {
   return detail;
 };
 
-export function useVelFlow(suspendPayments = false) {
+export function useVelFlow(suspendPayments = false, googleSignedIn = false) {
+  const googleSignedInRef = useRef(googleSignedIn);
+  googleSignedInRef.current = googleSignedIn;
   const paymentsSuspended = useRef(suspendPayments);
   paymentsSuspended.current = suspendPayments;
   const [resume, setResumeState] = useState<ResumeData>(emptyResume);
@@ -147,7 +160,21 @@ export function useVelFlow(suspendPayments = false) {
   const [developerAccess,setDeveloperAccess]=useState<WorkspaceEntry|null>(null);
   const openDeveloper=useCallback(()=>{if(developerAccess)setWorkspace(developerAccess);},[developerAccess]);
   const workspaceAttempt=useRef(0);
-  const [history, setHistory] = useState<SavedResume[]>(readSavedResumes);
+  const {history,historyLoading,historyError,refreshHistory,saveConversation,historyOwnerId,historyAuthReady}=useResumeHistory(!suspendPayments);
+  const historyRef=useRef(history);historyRef.current=history;
+  const [initialConversationId]=useState(()=>readDraft()?.conversationId||createId());
+  const conversationId=useRef(initialConversationId);
+  const editorOwner=useRef<string|undefined>(undefined);
+  const ownedDraftRestored=useRef(false);
+  const paidSource=useRef<{resume:ResumeData;paymentId?:string;ownerId?:string;createdAt:string}|null>(null);
+  const [ownerChange,setOwnerChange]=useState<ResumeOwnerChangeError|null>(null);
+  const [downloadChecking,setDownloadChecking]=useState(false);
+  const downloadCheckTicket=useRef(0);
+  useEffect(()=>{
+    const saved=history.find(c=>c.id===conversationId.current);
+    if(saved&&!paidSource.current)paidSource.current={resume:saved.paidResume,paymentId:saved.paymentId,ownerId:saved.ownerId,createdAt:saved.createdAt};
+    else if(saved?.ownerId&&paidSource.current&&!paidSource.current.ownerId)paidSource.current.ownerId=saved.ownerId;
+  },[history]);
 
   // Subestados de etapa que mudam o botão principal (seletor de cor, recorte de foto).
   const [picker, setPicker] = useState(false);
@@ -179,11 +206,13 @@ export function useVelFlow(suspendPayments = false) {
   const terms = checkoutDocument === 'terms';
   const setTerms = useCallback((open: boolean) => setCheckoutDocument(open ? 'terms' : null), []);
   const [nudge, setNudge] = useState(false);
-  const [coupon, setCoupon] = useState('');
-  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discount: number } | null>(null);
-  const [couponMsg, setCouponMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [coupon, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discount: number; snapshotKey: string } | null>(null);
+  const [couponMsg, setCouponMsg] = useState<{ ok: boolean; text: string; reason?: CouponRejectionReason } | null>(null);
   const [couponBusy, setCouponBusy] = useState(false);
   const [couponFromLink, setCouponFromLink] = useState(false);
+  const couponTicket = useRef(0);
+  const pixRequestTicket = useRef(0);
   const [pix, setPix] = useState<PixSession | null>(null);
   const [pixState, setPixState] = useState<'idle' | 'creating' | 'waiting' | 'checking' | 'confirmed' | 'expired' | 'error'>('idle');
   const confirmedPayments = useRef(new Set<string>());
@@ -204,6 +233,9 @@ export function useVelFlow(suspendPayments = false) {
   const dialogue=useRef<DialogueContext<VelEdit>>({session:journal.current.session,revision:0,touchedAt:Date.now()});
   const manualSelection=useRef({experiences:0,education:0});
   const chatEpoch = useRef(0);
+  const nameWarningTicket = useRef(0);
+  const nameWarning = useRef<{ name: string; session: string; epoch: number; request: number }>();
+  const confirmedName = useRef<{ key: string; epoch: number }>();
   const visibleTrial=useRef<number|undefined>(undefined);
   const handleTextRef=useRef<(message:string)=>Promise<boolean>>(async()=>false);
   /** Every resume mutation goes through this gateway; React updates remain pure. */
@@ -219,16 +251,24 @@ export function useVelFlow(suspendPayments = false) {
   },[]);
   flowRef.current = flow;
   resumeRef.current = resume;
-  const draftState=useRef({resume,flow,pix,resumeOffer,commercialOrigin});
-  draftState.current={resume,flow,pix,resumeOffer,commercialOrigin};
+  const setCoupon=useCallback((value:string)=>{
+    couponTicket.current++;
+    setCouponInput(value.toUpperCase().slice(0,64));
+    setAppliedCoupon(null);setCouponMsg(null);setCouponBusy(false);setCouponFromLink(false);
+  },[]);
+  const draftState=useRef({resume,flow,pix,resumeOffer,commercialOrigin,coupon,ownerId:historyOwnerId});
+  draftState.current={resume,flow,pix,resumeOffer,commercialOrigin,coupon,ownerId:historyOwnerId};
   const persistDraft=useCallback(()=>{
-    const {resume,flow,pix,resumeOffer,commercialOrigin}=draftState.current;
+    const {resume,flow,pix,resumeOffer,commercialOrigin,coupon,ownerId}=draftState.current;
     if(resumeOffer||!flow.done.length)return;
+    const source=paidSource.current;
+    editorOwner.current=source?.ownerId||ownerId||editorOwner.current;
+    if(source)void saveConversation({id:conversationId.current,resume,paidResume:source.resume,paymentId:source.paymentId,ownerId:source.ownerId,createdAt:source.createdAt,updatedAt:new Date().toISOString(),flow});
     try{
       const msgs=flow.msgs.map(({role,text,action})=>({role,text,action}));
-      localStorage.setItem(DRAFT_KEY,JSON.stringify({t:Date.now(),resume,flow:{...flow,msgs},pix,...(commercialOrigin?{commercial:commercialOrigin}:{})}));
+      localStorage.setItem(DRAFT_KEY,JSON.stringify({t:Date.now(),conversationId:conversationId.current,ownerId:editorOwner.current,resume,flow:{...flow,msgs},pix,couponCode:coupon||undefined,...(commercialOrigin?{commercial:commercialOrigin}:{})}));
     }catch{/* Sem espaço ou acesso ao armazenamento: a edição continua. */}
-  },[]);
+  },[saveConversation]);
   useEffect(()=>{
     const hidden=()=>{if(document.visibilityState==='hidden')persistDraft();};
     window.addEventListener('pagehide',persistDraft);document.addEventListener('visibilitychange',hidden);
@@ -241,6 +281,17 @@ export function useVelFlow(suspendPayments = false) {
     timers.current.push(t);
     return t;
   }, []);
+
+  useEffect(()=>{
+    if(!historyAuthReady||!historyOwnerId||ownedDraftRestored.current||flowRef.current.done.length||incomingCode.current)return;
+    const draft=readDraft(historyOwnerId);
+    if(!draft?.ownerId)return;
+    ownedDraftRestored.current=true;editorOwner.current=draft.ownerId;
+    conversationId.current=draft.conversationId||conversationId.current;
+    const saved=historyRef.current.find(c=>c.id===conversationId.current);
+    if(saved)paidSource.current={resume:saved.paidResume,paymentId:saved.paymentId,ownerId:saved.ownerId,createdAt:saved.createdAt};
+    setResumeOffer(draft);setIntro(null);
+  },[historyAuthReady,historyOwnerId]);
 
   useEffect(() => () => { timers.current.forEach(clearTimeout); }, []);
 
@@ -255,8 +306,10 @@ export function useVelFlow(suspendPayments = false) {
   ), []);
   const snapshotKey = useMemo(() => versionId(resume), [resume]);
   // paidVersion força a releitura depois de um pagamento confirmado.
-  const isPaid = useMemo(() => readPaidSnapshots().includes(snapshotKey), [snapshotKey, paidVersion]);
-  const price = Math.max(0.01, BASE_PRICE - (appliedCoupon?.discount || 0));
+  const isPaid = useMemo(() => readPaidSnapshots().includes(snapshotKey)||history.some(c=>assessResumeOwnership(c.paidResume,resume).decision==='same_person'), [snapshotKey, paidVersion,history,resume]);
+  const activeCoupon=appliedCoupon?.snapshotKey===snapshotKey?appliedCoupon:null;
+  const couponNeedsValidation=!!appliedCoupon&&!activeCoupon;
+  const price = Math.max(0.01, BASE_PRICE - (activeCoupon?.discount || 0));
   /**
    * A prévia aceita toque para editar? Só na fase do currículo, e nunca quando trocar de card
    * estragaria algo em andamento: o Pix aberto (a consulta de pagamento só roda no step `pix`),
@@ -265,7 +318,7 @@ export function useVelFlow(suspendPayments = false) {
    */
   const canEditFromPreview = flow.phase === 2 && !intro && !resumeOffer && flow.step !== 'pix' && !cropping && importState !== 'busy';
   const downloadAvailable = flow.phase === 2 && !intro && !resumeOffer;
-  const canOpenDownload = downloadAvailable && !workspace && !cropping && importState !== 'busy' && pixState !== 'creating' && pixState !== 'confirmed';
+  const canOpenDownload = downloadAvailable && !downloadChecking && !workspace && !cropping && importState !== 'busy' && pixState !== 'creating' && pixState !== 'confirmed';
   const first = dialogue.current.preferredName || (resume.personalInfo.name || '').split(' ')[0];
 
   /* ---------------- rascunho ---------------- */
@@ -273,6 +326,12 @@ export function useVelFlow(suspendPayments = false) {
   useEffect(() => {
     const draft = readDraft() || readClassicDraft();
     if (draft) {
+      if(readPaidSnapshots().includes(versionId(draft.resume))){
+        const now=new Date().toISOString(),paymentId=downloadProofFor(draft.resume)?.paymentId||undefined;
+        paidSource.current={resume:draft.resume,paymentId,createdAt:now};
+        void saveConversation({id:draft.conversationId||conversationId.current,resume:draft.resume,paidResume:draft.resume,paymentId,flow:draft.flow,createdAt:now,updatedAt:now});
+      }
+      if(draft.couponCode){setCoupon(draft.couponCode);setCouponFromLink(true);}
       if (!draft.commercial) setResumeOffer(draft);
       setIntro(null);
       if(draft.commercial){
@@ -361,16 +420,22 @@ export function useVelFlow(suspendPayments = false) {
     if (resumeOffer || !flow.done.length) return;
     const t = window.setTimeout(persistDraft,400);
     return () => clearTimeout(t);
-  }, [resume, flow, pix, resumeOffer,commercialOrigin,persistDraft]);
+  }, [resume, flow, pix, resumeOffer,commercialOrigin,coupon,persistDraft]);
 
   /* ---------------- conversa ---------------- */
 
+  const pendingGif = useRef<ChatGif>();
+  const previousGif = useRef<ChatGif>();
   const user = useCallback((text: string) => {
+    nameWarningTicket.current++;
+    pendingGif.current = selectChatGif(text, previousGif.current);
     setFlow(f => ({ ...f, msgs: [...f.msgs, { role: 'user', text }] }));
   }, []);
 
-  const asst = useCallback((raw: string, opts: { action?: ChatAction; extra?: ChatAction; step?: StepKey; delay?: number; suggestions?: string[]; choices?:ChatAction[] } = {}, after?: () => void) => {
+  const asst = useCallback((raw: string, opts: { action?: ChatAction; extra?: ChatAction; step?: StepKey; delay?: number; suggestions?: string[]; choices?:ChatAction[]; gif?: ChatGif } = {}, after?: () => void) => {
     const text = noDashes(raw);
+    const gif = opts.gif ?? pendingGif.current;
+    pendingGif.current = undefined;
     const epoch=chatEpoch.current,request=workspaceAttempt.current,trial=activeIntentTrial(),born=Date.now();
     const session=journal.current.session,stamped=(action?:ChatAction)=>action?{...action,session}:undefined;
     const suggestions=normalizeVelSuggestions(opts.suggestions,resumeRef.current);
@@ -382,7 +447,8 @@ export function useVelFlow(suspendPayments = false) {
       setTyping(false);
       const inCv = flowRef.current.view === 'cv';
       visibleTrial.current=trial;
-      setFlow(f => ({ ...f, msgs: [...f.msgs, { role: 'asst', text, action, extra, born, suggestions,choices }], ...(opts.step ? { step: opts.step } : {}) }));
+      if (gif) previousGif.current = gif;
+      setFlow(f => ({ ...f, msgs: [...f.msgs, { role: 'asst', text, action, extra, born, suggestions,choices,gif }], ...(opts.step ? { step: opts.step } : {}) }));
       setToast(inCv ? { text, action: extra || action } : null);
       setUnread(u => (inCv ? u + 1 : 0));
       if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -401,6 +467,15 @@ export function useVelFlow(suspendPayments = false) {
   const patchResume = useCallback((fn: (r: ResumeData) => ResumeData,touched:string[][]=[]) => {
     const next = fn(resumeRef.current);setResume(next,'manual',touched);
   }, []);
+
+  const onePageOffer = useResumeOnePageOffer({
+    resume, session: journal.current.session, paid: isPaid,
+    blocked: flow.phase !== 2 || !!intro || !!resumeOffer || !!welcomeOffer || !!workspace || flow.list || flow.edit
+      || typing || !!importState || !!importSocialState?.open || cropping || picker || !!checkoutDocument
+      || !!pix || ['creating', 'checking', 'confirmed'].includes(pixState) || ['pix', 'download', 'googleLogin', 'ownerChange', 'rate'].includes(flow.step),
+    onApply: scales => patchResume(r => ({ ...r, style: withResumeScales(r.style, scales) }), [['style', 'fontScale'], ['style', 'spacingScale'], ['style', 'fitToOnePage']]),
+  });
+  useEffect(() => { if (onePageOffer.offer) setFlow(f => ({ ...f, open: true })); }, [onePageOffer.offer]);
 
   /**
    * Lista de QR Codes extras (`qrLinks`). Ao ficar vazia a CHAVE é apagada, não zerada: `[]` é
@@ -546,23 +621,51 @@ export function useVelFlow(suspendPayments = false) {
   /* ---------------- navegação entre etapas ---------------- */
 
   const openStep = useCallback((step: StepKey, edit = false) => {
+    nameWarningTicket.current++;
+    onePageOffer.cancel();
     setWelcomeOffer(null);
-    setFlow(f => ({ ...f, step, open: true, list: false, edit, dir: 1, returnStep: undefined }));
+    setFlow(f => ({ ...f, step, open: true, list: false, edit, dir: 1, returnStep: step==='coupon'?(['coupon','couponTerms'].includes(f.step)?f.returnStep:f.step):undefined }));
   }, []);
 
-  const close = useCallback(() => setFlow(f => ({ ...f, open: false, list: false, edit: false })), []);
+  const close = useCallback(() => { nameWarningTicket.current++; onePageOffer.cancel(); setFlow(f => ({ ...f, open: false, list: false, edit: false })); }, [onePageOffer.cancel]);
+  const finishCoupon=useCallback(()=>setFlow(f=>{const step=f.returnStep==='pix'?'pay':f.returnStep||'pay';return {...f,step,returnStep:undefined,edit:f.phase===2&&f.done.includes(step as FormStep),dir:-1};}),[]);
 
   /** All download entry points share the current snapshot and preserve an existing matching Pix. */
-  const openDownload = useCallback(() => {
+  const openDownload = useCallback(async () => {
+    onePageOffer.cancel();
     if (!canOpenDownload || flowRef.current.phase !== 2) return;
     const key = versionId(resumeRef.current);
-    const paid = readPaidSnapshots().includes(key);
-    const activePix = !paid && pix?.snapshotKey === key && Date.now() - pix.createdAt < PIX_TTL_MS;
+    const reusable=historyRef.current.find(c=>assessResumeOwnership(c.paidResume,resumeRef.current).decision==='same_person');
+    const paid = readPaidSnapshots().includes(key)||!!reusable;
+    if(reusable){
+      paidSource.current={resume:reusable.paidResume,paymentId:reusable.paymentId,ownerId:reusable.ownerId,createdAt:paidSource.current?.createdAt||new Date().toISOString()};
+      const proof=downloadProofFor(reusable.paidResume);if(proof)rememberDownloadProof(resumeRef.current,proof);
+    }
+    const activePix = !paid && pix?.snapshotKey === key && (pix.couponCode||null)===(activeCoupon?.code||null) && Date.now() - pix.createdAt < PIX_TTL_MS;
     setPaidVersion(n => n + 1);
     setWelcomeOffer(null); setCheckoutDocument(null); setPicker(false); setToast(null);
     if (activePix) setPixState('waiting');
+    if(!paid&&!activePix){
+      const prior=historyRef.current.find(c=>c.id===conversationId.current)||historyRef.current.at(-1);
+      if(prior||googleSignedInRef.current){
+        const request=++downloadCheckTicket.current,epoch=chatEpoch.current;
+        setDownloadChecking(true);
+        try{
+          const grant=await requestDownloadAuthorization(resumeRef.current,true,prior?downloadProofFor(prior.paidResume):undefined);
+          if(request!==downloadCheckTicket.current||epoch!==chatEpoch.current||key!==versionId(resumeRef.current))return;
+          if(grant.paidResume){paidSource.current={resume:grant.paidResume,paymentId:grant.paymentId,ownerId:historyOwnerId,createdAt:new Date().toISOString()};rememberPaidSnapshot(key);setPaidVersion(n=>n+1);}
+          setFlow(f=>({...f,step:'download',open:true,list:false,edit:false,dir:1}));
+          return;
+        }catch(error){
+          if(request!==downloadCheckTicket.current||epoch!==chatEpoch.current||key!==versionId(resumeRef.current))return;
+          if(error instanceof ResumeOwnerChangeError){setOwnerChange(error);setFlow(f=>({...f,step:'ownerChange',open:true,list:false,edit:false,dir:1}));return;}
+          if(prior&&error instanceof ProfileRequestError&&error.status===403){setToast({text:'Entre com Google usando o mesmo e-mail da compra para recuperar o acesso a este currículo.'});return;}
+          if(!(error instanceof ProfileRequestError&&error.status===403)){setToast({text:'Não conseguimos verificar sua compra agora. Tente novamente.'});return;}
+        }finally{if(request===downloadCheckTicket.current)setDownloadChecking(false);}
+      }
+    }
     setFlow(f => ({ ...f, step: paid ? 'download' : activePix ? 'pix' : 'pay', open: true, list: false, edit: false, dir: 1, returnStep: undefined }));
-  }, [canOpenDownload, pix]);
+  }, [canOpenDownload, pix, activeCoupon,historyOwnerId]);
 
   const finishQrLink = () => {
     const { view, platformId, editId, text } = qrEditor;
@@ -584,6 +687,7 @@ export function useVelFlow(suspendPayments = false) {
    * assim "Salvar" fecha o painel em vez de seguir para a próxima etapa pendente (ver `commit`).
    */
   const openCard = useCallback((target: EditTarget) => {
+    onePageOffer.cancel();
     setWelcomeOffer(null);
     const f = flowRef.current;
     const r = resumeRef.current;
@@ -633,9 +737,37 @@ export function useVelFlow(suspendPayments = false) {
     later(() => setFlow(f => (f.open || f.view !== 'cv' ? f : { ...f, open: true })), 2300);
   }, [later, pending]);
 
+  const reactToJokeName = useCallback((name: string) => {
+    user(name);
+    const ticket = ++nameWarningTicket.current;
+    const request = ++workspaceAttempt.current;
+    const epoch = chatEpoch.current;
+    const session = journal.current.session;
+    nameWarning.current = { name, session, epoch, request };
+    setPersonal('name', '');
+    const revision = journal.current.revision;
+    setFlow(f => ({ ...f, view: 'chat', step: 'name', open: false, list: false, edit: false, done: f.done.filter(k => k !== 'name') }));
+    asst(jokeNameReply(name, dialogue.current.preferredName), { gif: 'prank', delay: 120, choices: [{ label: 'É meu nome mesmo', message: 'Esse é meu nome mesmo' }] }, () => {
+      later(() => {
+        if (ticket !== nameWarningTicket.current || request !== workspaceAttempt.current || epoch !== chatEpoch.current || session !== journal.current.session || revision !== journal.current.revision) return;
+        const current = flowRef.current;
+        if (current.step !== 'name' || current.open || current.done.includes('name')) return;
+        setFlow(f => ({ ...f, step: 'name', open: true, list: false, edit: false, dir: 1 }));
+      }, JOKE_NAME_CARD_DELAY_MS);
+    });
+  }, [user, setPersonal, asst, later]);
+
   const commit = useCallback((k: FormStep, fromChat = false) => {
     const f = flowRef.current;
     const r = resumeRef.current;
+    if (f.phase === 1 && k === 'name' && isJokeName(r.personalInfo.name)) {
+      if (confirmedName.current?.epoch !== chatEpoch.current || confirmedName.current.key !== jokeNameKey(r.personalInfo.name)) {
+        reactToJokeName(r.personalInfo.name.trim());
+        return;
+      }
+      confirmedName.current = undefined;
+      nameWarning.current = undefined;
+    }
     const done = f.done.includes(k) ? f.done : [...f.done, k];
     const firstName = r.personalInfo.name.split(' ')[0];
 
@@ -678,6 +810,7 @@ export function useVelFlow(suspendPayments = false) {
     }
 
     const next = pending(done);
+    if (!next.length && pending(f.done).length > 0 && !f.edit && !isPaid) onePageOffer.trigger('completion', r);
     // Segue a ordem a partir da etapa atual (estado civil -> CNH) e só depois volta às que
     // ficaram para trás; antes ia sempre para a primeira pendente da lista inteira.
     const here = FORM_STEPS.indexOf(k);
@@ -686,12 +819,13 @@ export function useVelFlow(suspendPayments = false) {
     if (!next.length && !isPaid && !f.edit) setFlow(x => ({ ...x, done, step: 'pay', dir: 1 }));
     else if (f.edit || !next.length) setFlow(x => ({ ...x, done, open: false, edit: false }));
     else setFlow(x => ({ ...x, done, step: following, dir: 1 }));
-  }, [asst, doFlash, isPaid, pending, toPhase2, user]);
+  }, [asst, doFlash, isPaid, pending, toPhase2, user, reactToJokeName]);
 
   const runAction = useCallback((a?: ChatAction,trial?:number) => {
     if (!a) return;
     if(a.session&&a.session!==journal.current.session){asst('Esse botão pertence a outro currículo. Envie o pedido novamente.',{delay:100});return;}
     if(a.message){if(a.choiceRequest!==undefined&&a.choiceRequest!==workspaceAttempt.current){asst('Essa escolha pertence a um pedido anterior. Envie novamente.',{delay:100});return;}if(a.pendingId&&(a.pendingId!==dialogue.current.pending?.requestId||Date.now()-dialogue.current.touchedAt>300000)){asst('Essa escolha expirou. Envie o pedido novamente.',{delay:100});return;}void handleTextRef.current(a.message);return;}
+    nameWarningTicket.current++;
     if (a.undo) {
       if(trial===undefined){if(textInFlight.current)updateIntentTrial(activeIntentTrial(),{cancelled:true});workspaceAttempt.current++;}
       const measuredTrial=trial??beginIntentTrial();
@@ -732,6 +866,7 @@ export function useVelFlow(suspendPayments = false) {
       return;
     }
     if (a.step) {
+      if(a.step==='download'||(a.step==='pay'&&isPaid)){void openDownload();return;}
       setWelcomeOffer(null);
       setPicker(false);
       setCropping(false);
@@ -739,10 +874,10 @@ export function useVelFlow(suspendPayments = false) {
       setPeriodTab('start');
       if (a.step === 'exp' && !resumeRef.current.experiences.length) { addExperience(); return; }
       if (a.step === 'edu' && !resumeRef.current.education.length) { addEducation(); return; }
-      setFlow(f => ({ ...f, returnStep: undefined, step: a.step === 'pay' && isPaid ? 'download' : a.step === 'download' && !isPaid ? 'pay' : a.step!, open: true, list: false, edit: !!a.edit || f.done.includes(a.step as FormStep), dir: 1 }));
+      setFlow(f => ({ ...f, returnStep: a.step==='coupon'?(['coupon','couponTerms'].includes(f.step)?f.returnStep:f.step):undefined, step: a.step === 'pay' && isPaid ? 'download' : a.step === 'download' && !isPaid ? 'pay' : a.step!, open: true, list: false, edit: !!a.edit || f.done.includes(a.step as FormStep), dir: 1 }));
       setToast(null);
     }
-  }, [asst, addExperience, addEducation, isPaid]);
+  }, [asst, addExperience, addEducation, isPaid,openDownload]);
 
   /* ---------------- início e importação ---------------- */
 
@@ -795,8 +930,9 @@ export function useVelFlow(suspendPayments = false) {
       delete dialogue.current.pending;delete dialogue.current.queued;delete dialogue.current.lastTargets;delete dialogue.current.selected;delete dialogue.current.focus;
       const bin: Bin = merged.experiences.length ? 'yes' : null;
       const covered = stepsCoveredBy(merged);
-      setFlow(f => ({ ...f, bin, done: covered, period: periodFromExperience(merged.experiences[0]), returnStep: undefined }));
+      setFlow(f => ({ ...f, bin, done: covered, edit: false, list: false, period: periodFromExperience(merged.experiences[0]), returnStep: undefined }));
       setImportState('done');
+      onePageOffer.trigger('import', merged);
 
       const shortName = file.name.length > 26 ? `${file.name.slice(0, 23)}…` : file.name;
       user(`Enviei ${shortName}`);
@@ -809,7 +945,7 @@ export function useVelFlow(suspendPayments = false) {
       const text = filled.length
         ? `Li o seu ${kind === 'ai' ? 'currículo' : 'documento'}${firstName ? `, ${firstName},` : ''} e já preenchi ${filled.join(', ')}. Confira e complete o que faltar.${caveats.length ? ` ${caveats.join(' ')}` : ''}`
         : 'Não consegui extrair dados úteis desse arquivo. Vamos preencher juntos, é rapidinho.';
-      asst(text, { action: { label: 'Ver currículo', view: 'cv' }, delay: 700 }, () => {
+      asst(text, { action: { label: 'Ver currículo', view: 'cv' }, delay: 700, gif: 'cat' }, () => {
         toPhase2(covered, bin,networks.pending.length?'qr':undefined);
         later(() => {
           if(!current())return;
@@ -847,9 +983,8 @@ export function useVelFlow(suspendPayments = false) {
   /** Latest assistant request in the delta journal; no duplicate resume snapshot. */
   const aiUndo = useRef<{id:string}|null>(null);
   useEffect(() => () => { chatEpoch.current++; disposeIntentEngine(); }, []);
-  const executeEdits = useCallback((groups: VelEdit[][], extendUndo = false) => {
+  const commitEdits = useCallback((result: ReturnType<typeof executeVelGroups>, extendUndo = false) => {
     const before = resumeRef.current, flowBefore = captureExecutionFlow(flowRef.current);
-    const result = executeVelGroups(before, groups);
     const targets=[...new Set(result.receipts.flatMap(receipt=>receipt.operations.flatMap(op=>{
       if(op.op==='set')return [op.field];
       if(op.op==='course_update'||op.op==='experience_update'||op.op==='education_update'){const parent=op.op==='course_update'?'courses':op.op==='experience_update'?'experiences':'education';return Object.keys(op.changes).map(field=>`${parent}.${field}`);}
@@ -870,6 +1005,47 @@ export function useVelFlow(suspendPayments = false) {
     }
     return result;
   }, []);
+  const executeEdits = useCallback((groups: VelEdit[][], extendUndo = false) => commitEdits(executeVelGroups(resumeRef.current, groups),extendUndo),[commitEdits]);
+
+  const fitOnePageFromChat = useCallback(async (remainingMessage = '') => {
+    onePageOffer.cancel();
+    const before=resumeRef.current,epoch=chatEpoch.current,request=workspaceAttempt.current,revision=journal.current.revision,session=journal.current.session;
+    const trial=activeIntentTrial();
+    const current=()=>epoch===chatEpoch.current&&request===workspaceAttempt.current&&session===journal.current.session;
+    setTyping(true);
+    if(flowRef.current.view==='cv')setToast({typing:true});
+    try {
+      const {adjustResumeToSinglePage}=await import('../../services/resumePageAdjustment');
+      if(!current())return;
+      const local=remainingMessage?await interpretLocally({message:remainingMessage,domain:'vel.resume',context:before,catalogVersion:VEL_CATALOG_VERSION,requestedAt:Date.now(),dialogue:{...dialogue.current,revision}}):null;
+      if(!current())return;
+      if(revision!==journal.current.revision||before!==resumeRef.current){updateIntentTrial(trial,{cancelled:true,outcome:'cancelled'});asst('Você editou o currículo durante a análise. Mantive suas alterações. Envie o pedido novamente.',{delay:120});return;}
+      if(local&&(local.control||!local.segments.length||local.segments.some(s=>s.kind!=='edit'))){
+        updateIntentTrial(trial,{outcome:'unchanged',taskStatus:'rejected'});
+        asst('Ainda não apliquei o pedido. Envie a outra alteração separadamente para eu confirmar os dados antes de ajustar para uma página.',{delay:120});return;
+      }
+      const edits=executeVelGroups(before,local?.segments.map(s=>s.operations)||[]);
+      if(edits.rejected.length){updateIntentTrial(trial,{outcome:'unchanged',taskStatus:'rejected'});asst('Não apliquei o pedido porque a outra alteração precisa ser conferida. Envie os dados novamente.',{delay:120});return;}
+      const result=adjustResumeToSinglePage(edits.resume);
+      const changed=[...edits.changed,...(result.status==='adjusted'?['ajuste de página']:[])];
+      const layoutReply=result.status==='adjusted'?'Ajustei seu currículo para uma página, preservando todo o conteúdo.':result.status==='already-fits'?'Seu currículo já está em uma página. Não foi preciso alterar o tamanho.':'Não consegui acomodar todo o conteúdo em uma página com segurança. Mantive o tamanho do currículo.';
+      if(changed.length){
+        const receipts=[...edits.receipts,...(result.status==='adjusted'?[{group:edits.receipts.length,operations:[],before:edits.resume,after:result.resume,changed:['ajuste de página'],createdIds:[]}]:[])];
+        if(local?.dialogue)dialogue.current=local.dialogue;
+        commitEdits({...edits,resume:result.resume,changed,receipts});
+        dialogue.current={...dialogue.current,...(!edits.changed.length?{lastTargets:['style']}:{}),revision:journal.current.revision};
+        updateIntentTrial(trial,{outcome:'changed',taskStatus:result.status==='cannot-fit'?'partial':'completed',targets:changed});
+        asst([edits.changed.length?executionReply(edits):'',layoutReply].filter(Boolean).join(' '),{action:{label:'Desfazer',undo:true,undoId:aiUndo.current!.id},delay:120});
+      }else{
+        updateIntentTrial(trial,{outcome:'unchanged',taskStatus:result.status==='already-fits'?'completed':'rejected'});
+        asst(result.status==='already-fits'?'Seu currículo já está em uma página. Não foi preciso alterar.':'Não consegui acomodar todo o conteúdo em uma página com segurança. Mantive seu currículo como está.',{...(result.status==='cannot-fit'?{action:{label:'Ajustar tamanho',step:'layout' as const,edit:true}}:{}),delay:120});
+      }
+    }catch{
+      if(!current())return;
+      updateIntentTrial(trial,{outcome:'unchanged',taskStatus:'rejected'});
+      asst('Não consegui verificar o ajuste agora. Nenhuma alteração foi feita.',{action:{label:'Ajustar tamanho',step:'layout',edit:true},delay:120});
+    }
+  },[asst,onePageOffer.cancel,commitEdits]);
 
   /**
    * Manda conversa ou geração ao DeepSeek. Somente geração pode alterar o campo autorizado
@@ -880,7 +1056,8 @@ export function useVelFlow(suspendPayments = false) {
     const serviceReply = !generation ? resolveVelServiceReply(message) : null;
     if (serviceReply) {
       recordIntentProviderResult(activeIntentTrial(), 'conversation');
-      asst(serviceReply, { delay: 120 });
+      const action:ChatAction|undefined=resolveVelDiscountReply(message)?{label:'Validar cupom',step:'coupon',edit:true}:undefined;
+      asst(serviceReply, { delay: 120, action },action?()=>runAction(action):undefined);
       return;
     }
     const epoch = chatEpoch.current;
@@ -958,6 +1135,31 @@ export function useVelFlow(suspendPayments = false) {
     const f = flowRef.current;
     const r = resumeRef.current;
     const resolutionStart=performance.now();
+    if (f.phase === 1 && f.step === 'name') {
+      const warning = nameWarning.current;
+      if (/^esse [eé] meu nome mesmo[.!]?$/i.test(t) && warning?.session === journal.current.session && warning.epoch === chatEpoch.current && warning.request === workspaceRequest - 1) {
+        user(t);
+        confirmedName.current = { key: jokeNameKey(warning.name), epoch: chatEpoch.current };
+        setPersonal('name', warning.name);
+        commit('name', true);
+        return;
+      }
+      const jokeName = jokeNameFromMessage(t);
+      if (jokeName) {
+        updateIntentTrial(activeIntentTrial(), { source: 'rule', kinds: ['conversation'], targets: ['name'], taskStatus: 'conversation', interpretationMs: performance.now() - resolutionStart });
+        reactToJokeName(jokeName);
+        return;
+      }
+    }
+    const reaction = selectChatGif(t, previousGif.current);
+    const reactionReply = resolveGifConversation(t, reaction);
+    if (reactionReply) {
+      user(t);
+      updateIntentTrial(activeIntentTrial(), { source: 'rule', kinds: ['conversation'], targets: [], taskStatus: 'conversation', interpretationMs: performance.now() - resolutionStart });
+      const action:ChatAction|undefined=resolveVelDiscountReply(t)?{label:'Validar cupom',step:'coupon',edit:true}:undefined;
+      asst(reactionReply, { gif: reaction, delay: 120, action },action?()=>runAction(action):undefined);
+      return;
+    }
     const intent = resolveVelChatIntent(t, r, fromSuggestion);
     if(intent)updateIntentTrial(activeIntentTrial(),{source:'rule',interpretationMs:performance.now()-resolutionStart,kinds:[intent.kind],targets:intent.kind==='edits'?Array.from(new Set(intent.edits.flatMap(e=>'field' in e?[e.field]:'collection' in e?[e.collection]:e.op==='style'?['style']:e.op==='photo_remove'?['photo']:e.op.startsWith('experience')?['experiences']:e.op.startsWith('education')?['education']:e.op.startsWith('language')?['languages']:e.op.startsWith('course')?['courses']:e.op.startsWith('skill')?['skills']:e.op.startsWith('qr')?['qr']:[]))):[]});
     if (intent?.kind === 'steps') { setFlow(x => ({ ...x, open: true, list: true })); return; }
@@ -972,6 +1174,7 @@ export function useVelFlow(suspendPayments = false) {
     }
     if (intent?.kind === 'view') { runAction({ label: t, view: intent.view }); return; }
     if (intent?.kind === 'undo') { runAction({ label: 'Desfazer', undo: true },activeIntentTrial()); return; }
+    if (intent?.kind === 'fit-one-page') { user(t);await fitOnePageFromChat(intent.remainingMessage);return; }
     // Conversa até aqui (sem a mensagem nova), para a IA ter contexto.
     const history = f.msgs.slice(-12).map(m => ({ role: m.role === 'user' ? 'user' as const : 'assistant' as const, text: m.text }));
     user(t);
@@ -980,7 +1183,8 @@ export function useVelFlow(suspendPayments = false) {
     if (serviceReply) {
       dialogue.current=touchIntentDialogue({...dialogue.current,revision:journal.current.revision});
       updateIntentTrial(activeIntentTrial(), { source: 'rule', kinds: ['conversation'], targets: [], taskStatus: 'conversation', interpretationMs: performance.now() - resolutionStart });
-      asst(serviceReply, { delay: 120 });
+      const action:ChatAction|undefined=resolveVelDiscountReply(t)?{label:'Validar cupom',step:'coupon',edit:true}:undefined;
+      asst(serviceReply, { delay: 120, action },action?()=>runAction(action):undefined);
       return;
     }
 
@@ -1048,7 +1252,7 @@ export function useVelFlow(suspendPayments = false) {
       });
     };
     await askAssistant(t, history, legacy);
-  }, [askAssistant, asst, commit, doFlash, patchResume, pending, pickStart, runAction, setBin, setPersonal, typing, user, executeEdits]);
+  }, [askAssistant, asst, commit, doFlash, patchResume, pending, pickStart, runAction, setBin, setPersonal, typing, user, executeEdits, reactToJokeName, fitOnePageFromChat]);
 
   const textInFlight = useRef(false);
   const [processingText, setProcessingText] = useState(false);
@@ -1070,17 +1274,29 @@ export function useVelFlow(suspendPayments = false) {
 
   const applyCoupon = useCallback(async () => {
     if (couponBusy || !coupon.trim()) return;
+    const r=resumeRef.current;
+    if(!isEmailValid(r.personalInfo.email)){setCouponMsg({ok:false,reason:'invalid_email',text:'Informe seu e-mail para validar o cupom.'});return;}
+    const ticket=++couponTicket.current,session=journal.current.session,key=versionId(r);
     setCouponBusy(true);
-    const result = await validateCoupon(coupon, resumeRef.current.personalInfo.email,resumeRef.current);
+    const result = await validateCoupon(coupon, r.personalInfo.email,r);
+    if(ticket!==couponTicket.current)return;
     setCouponBusy(false);
+    if(session!==journal.current.session){setAppliedCoupon(null);setCouponMsg(null);return;}
+    if(key!==versionId(resumeRef.current)){setAppliedCoupon(null);setCouponMsg({ok:false,text:'O currículo mudou. Valide o cupom novamente.'});return;}
     if (result.ok) {
-      setAppliedCoupon({ code: result.code, discount: result.discount });
+      setAppliedCoupon({ code: result.code, discount: result.discount, snapshotKey:key });
       setCouponMsg({ ok: true, text: `Cupom aplicado: desconto de R$ ${result.discount.toFixed(2).replace('.', ',')}` });
     } else {
       setAppliedCoupon(null);
-      setCouponMsg({ ok: false, text: result.message });
+      setCouponMsg({ ok: false, text: result.message, reason: result.reason });
     }
   }, [coupon, couponBusy]);
+
+  // A coupon belongs to the validated resume. Refresh its eligibility when
+  // reaching checkout after further edits, without persisting trusted discounts.
+  useEffect(()=>{
+    if(flow.step==='pay'&&couponNeedsValidation&&!couponBusy&&isEmailValid(resume.personalInfo.email))void applyCoupon();
+  },[flow.step,couponNeedsValidation,couponBusy,resume.personalInfo.email,snapshotKey,applyCoupon]);
 
   // Cupom de link: aplica sozinho ao chegar no pagamento, quando já há e-mail para a validação.
   useEffect(() => {
@@ -1091,6 +1307,8 @@ export function useVelFlow(suspendPayments = false) {
   }, [applyCoupon, appliedCoupon, couponBusy, couponFromLink, flow.step, resume.personalInfo.email]);
 
   const startPix = useCallback(async () => {
+    if(couponBusy||couponNeedsValidation)return;
+    onePageOffer.cancel();
     const r = resumeRef.current;
     if (!agree || !r.personalInfo.name.trim() || !isEmailValid(r.personalInfo.email)) {
       setNudge(true);
@@ -1098,7 +1316,7 @@ export function useVelFlow(suspendPayments = false) {
       return;
     }
     // Reaproveita um Pix ainda válido para esta mesma versão do currículo.
-    if (pix && pix.snapshotKey === versionId(r) && Date.now() - pix.createdAt < PIX_TTL_MS) {
+    if (pix && pix.snapshotKey === versionId(r) && (pix.couponCode||null)===(activeCoupon?.code||null) && Date.now() - pix.createdAt < PIX_TTL_MS) {
       setPixState('waiting');
       setFlow(f => ({ ...f, step: 'pix', dir: 1 }));
       return;
@@ -1107,38 +1325,56 @@ export function useVelFlow(suspendPayments = false) {
     setPix(null);
     setPixNote(null);
     setPixState('creating');
+    const request=++pixRequestTicket.current,epoch=chatEpoch.current,sessionId=journal.current.session,key=versionId(r),couponRevision=couponTicket.current;
+    const current=()=>request===pixRequestTicket.current&&epoch===chatEpoch.current&&sessionId===journal.current.session;
     try {
-      const session = await createPixPayment(r, appliedCoupon?.code || null);
+      const session = await createPixPayment(r, activeCoupon?.code || null);
+      if(!current())return;
+      if(key!==versionId(resumeRef.current)||couponRevision!==couponTicket.current){
+        setPixState('error');setPixNote('O currículo ou cupom mudou. Confira o valor e gere um novo Pix.');return;
+      }
       rememberDownloadProof(r, session);
       savePixSession(session);
       setPix(session);
       setPixState('waiting');
     } catch (error) {
+      if(!current())return;
       setPixState('error');
       setPixNote(errorText(error, 'Não foi possível gerar o Pix agora.'));
     }
-  }, [agree, appliedCoupon, later, pix]);
+  }, [agree, activeCoupon, couponBusy, couponNeedsValidation, later, pix]);
 
   /** Gera o arquivo sem passar pelo bloqueio de pagamento (quem chama já garantiu). */
   const runDownload = useCallback(async (format: DownloadFormat, target: ResumeData = resumeRef.current) => {
+    const epoch=chatEpoch.current,source=paidSource.current;
     setDl(s => ({ ...s, [format]: 'busy' }));
     try {
-      await downloadResume(target, format);
+      const grant=await downloadResume(target, format);
+      if(epoch!==chatEpoch.current)return;
+      const now=new Date().toISOString();
+      paidSource.current={resume:grant.paidResume||source?.resume||target,paymentId:grant.paymentId||source?.paymentId||downloadProofFor(target)?.paymentId||undefined,ownerId:source?.ownerId,createdAt:source?.createdAt||now};
+      rememberPaidSnapshot(versionId(target));setPaidVersion(n=>n+1);
+      void saveConversation({id:conversationId.current,resume:resumeRef.current,paidResume:paidSource.current.resume,paymentId:paidSource.current.paymentId,ownerId:paidSource.current.ownerId,createdAt:paidSource.current.createdAt,updatedAt:now,flow:flowRef.current});
+      if(googleSignedInRef.current)void refreshHistory();
       setDl(s => ({ ...s, [format]: 'done' }));
-      if (!flowRef.current.rateShown) {
-        later(() => setFlow(f => (f.step === 'download' && f.open ? { ...f, step: 'rate', rateShown: true, dir: 1 } : { ...f, rateShown: true })), 1000);
-      }
+      later(() => setFlow(f => {
+        if (f.step !== 'download' || !f.open) return f;
+        if (!googleSignedInRef.current) return { ...f, step: 'googleLogin', dir: 1 };
+        return f.rateShown ? f : { ...f, step: 'rate', rateShown: true, dir: 1 };
+      }), 1000);
     } catch (error) {
+      if(epoch!==chatEpoch.current)return;
       console.error('[Vel] Falha no download:', error);
       setDl(s => ({ ...s, [format]: undefined }));
+      if(error instanceof ResumeOwnerChangeError){setOwnerChange(error);setFlow(f=>({...f,step:'ownerChange',open:true,list:false,dir:1}));return;}
       asst(`Não consegui gerar o arquivo agora. ${errorText(error, 'Tente novamente em instantes.')}`, { delay: 100 });
     }
-  }, [asst, later]);
+  }, [asst, later,saveConversation,refreshHistory]);
 
   /**
    * Pagamento confirmado: libera a versão paga, guarda em "Meus currículos" e já baixa o PDF,
-   * como o PixModal de produção. A versão é a do momento do Pix — se a pessoa editou depois,
-   * ela é avisada de que as edições novas pedem outro pagamento.
+   * como o PixModal de produção. O pagamento mantém o original como referência imutável;
+   * futuras versões da mesma pessoa são autorizadas pelo servidor sem nova cobrança.
    */
   const confirmPaid = useCallback((session: PixSession) => {
     if (confirmedPayments.current.has(session.paymentId)) return;
@@ -1147,21 +1383,25 @@ export function useVelFlow(suspendPayments = false) {
     rememberDownloadProof(paidResume, session);
     rememberPaidSnapshot(session.snapshotKey);
     setPaidVersion(v => v + 1);
-    setHistory(saveResumeToHistory(paidResume));
+    saveResumeToHistory(paidResume);
+    const now=new Date().toISOString();
+    paidSource.current={resume:paidResume,paymentId:session.paymentId,createdAt:paidSource.current?.createdAt||now};
+    void saveConversation({id:conversationId.current,resume:resumeRef.current,paidResume,paymentId:session.paymentId,createdAt:paidSource.current.createdAt,updatedAt:now,flow:flowRef.current});
+    if(googleSignedInRef.current)void refreshHistory();
     clearPixSession();
     setPix(null);
     setPixState('confirmed');
     setPixNote(null);
     setFlow(f => ({ ...f, step: 'pix', dir: 1, open: true, list: false, edit: false }));
     if (session.snapshotKey !== versionId(resumeRef.current)) {
-      asst('Pagamento confirmado para a versão do currículo enviada no Pix. As edições feitas depois dele pedem um novo pagamento.', { delay: 300 });
+      asst('Pagamento confirmado para a versão enviada no Pix. Você também pode atualizar o seu próprio currículo sem pagar novamente.', { delay: 300 });
     }
     later(() => {
       setPixState('idle');
       setFlow(f => ({ ...f, step: 'download', dir: 1, open: true, list: false }));
       later(() => { void runDownload('pdf', paidResume); }, 600);
     }, PAYMENT_CONFIRMATION_DURATION_MS);
-  }, [asst, later, runDownload]);
+  }, [asst, later, runDownload,saveConversation,refreshHistory]);
 
   /**
    * Consulta o pagamento. Mesmo depois dos 10 min do código há uma última consulta antes de
@@ -1208,14 +1448,31 @@ export function useVelFlow(suspendPayments = false) {
 
   /* ---------------- download e avaliação ---------------- */
 
+  const finishGoogleInvite = useCallback(() => {
+    setFlow(f => f.step !== 'googleLogin' ? f : f.rateShown
+      ? { ...f, step: 'download', open: false, dir: 1 }
+      : { ...f, step: 'rate', rateShown: true, dir: 1 });
+  }, []);
+
   const download = useCallback(async (format: DownloadFormat) => {
     if (dl[format] === 'busy') return;
     if (!isPaid) {
-      setFlow(f => ({ ...f, step: 'pay', open: true, list: false, dir: 1 }));
+      void openDownload();
       return;
     }
     await runDownload(format);
-  }, [dl, isPaid, runDownload]);
+  }, [dl, isPaid, runDownload,openDownload]);
+
+  const downloadPaidVersion=useCallback(()=>{if(ownerChange&&dl.pdf!=='busy')void runDownload('pdf',ownerChange.paidResume);},[ownerChange,dl.pdf,runDownload]);
+  const payForOtherPerson=useCallback(()=>{
+    const source=paidSource.current;
+    if(source){
+      const now=new Date().toISOString();
+      void saveConversation({id:conversationId.current,resume:source.resume,paidResume:source.resume,paymentId:source.paymentId,ownerId:source.ownerId,createdAt:source.createdAt,updatedAt:now,flow:flowRef.current});
+    }
+    conversationId.current=createId();paidSource.current=null;setOwnerChange(null);setCoupon('');setAgree(false);
+    setFlow(f=>({...f,step:'pay',open:true,list:false,edit:false,dir:1}));
+  },[saveConversation,setCoupon]);
 
   const finishRate = useCallback((sent: boolean) => {
     const r = resumeRef.current;
@@ -1232,6 +1489,8 @@ export function useVelFlow(suspendPayments = false) {
   /* ---------------- reinício, rascunho e histórico ---------------- */
 
   const hardReset = useCallback(() => {
+    persistDraft();conversationId.current=createId();paidSource.current=null;editorOwner.current=undefined;setOwnerChange(null);downloadCheckTicket.current++;setDownloadChecking(false);
+    onePageOffer.cancel();
     incomingLink.current?.abort();incomingLink.current=null;incomingCode.current=null;setResumeOffer(null);setWelcomeOffer(null);
     setCommercialOrigin(null);
     workspaceAttempt.current++;setWorkspace(null);
@@ -1248,12 +1507,22 @@ export function useVelFlow(suspendPayments = false) {
     setImportFile({ ai: null, ct: null }); setImportErr(null); setImportState(null);
     setAgree(false); setTerms(false); setCoupon(''); setAppliedCoupon(null); setCouponMsg(null);
     setPix(null); setPixState('idle'); setPixNote(null); setDl({}); setRating(0); setRateTags([]); setRateText('');
-  }, []);
+  }, [persistDraft]);
+
+  useEffect(()=>{
+    const owner=paidSource.current?.ownerId||editorOwner.current;
+    if(!suspendPayments&&historyAuthReady&&owner&&owner!==historyOwnerId&&(!googleSignedIn||!!historyOwnerId))hardReset();
+  },[suspendPayments,googleSignedIn,historyAuthReady,historyOwnerId,hardReset]);
 
   const continueDraft = useCallback(() => {
+    onePageOffer.cancel();
     // A conversa pode alterar o currículo enquanto este card está recolhido.
     const d = resumeOffer || (welcomeOffer ? {...welcomeOffer,resume:resumeRef.current,flow:flowRef.current} : null);
     if (!d) return;
+    conversationId.current=d.conversationId||conversationId.current;
+    editorOwner.current=d.ownerId;
+    const saved=historyRef.current.find(c=>c.id===conversationId.current);
+    if(saved)paidSource.current={resume:saved.paidResume,paymentId:saved.paymentId,ownerId:saved.ownerId,createdAt:saved.createdAt};
     setCommercialOrigin(d.commercial||null);
     chatEpoch.current++;
     journal.current.reset(createId());dialogue.current={session:journal.current.session,revision:journal.current.revision,touchedAt:Date.now()};
@@ -1261,9 +1530,11 @@ export function useVelFlow(suspendPayments = false) {
     setTyping(false);
     setToast(null);
     const next = pending(d.flow.done, d.flow.bin)[0];
+    if(d.couponCode){setCoupon(d.couponCode);setCouponFromLink(true);}
     setResume(d.resume);
     resumeRef.current = d.resume;
-    setFlow({ ...d.flow, expIdx: d.flow.expIdx || 0, eduIdx: d.flow.eduIdx || 0, view: d.flow.phase === 2 ? 'cv' : 'chat', step: d.flow.phase === 2 && readPaidSnapshots().includes(versionId(d.resume)) ? 'download' : d.flow.phase === 1 ? d.flow.step : next || 'pay', open: true, list: false, edit: d.flow.phase === 1 && d.flow.edit });
+    const canReuse=readPaidSnapshots().includes(versionId(d.resume))||historyRef.current.some(c=>assessResumeOwnership(c.paidResume,d.resume).decision==='same_person');
+    setFlow({ ...d.flow, expIdx: d.flow.expIdx || 0, eduIdx: d.flow.eduIdx || 0, view: d.flow.phase === 2 ? 'cv' : 'chat', step: d.flow.phase === 2 && canReuse ? 'download' : d.flow.phase === 1 ? d.flow.step : next || 'pay', open: true, list: false, edit: d.flow.phase === 1 && d.flow.edit });
     setResumeOffer(null);
     setWelcomeOffer(null);
 
@@ -1294,7 +1565,14 @@ export function useVelFlow(suspendPayments = false) {
     hardReset();
   }, [hardReset]);
 
-  const openSaved = useCallback((saved: SavedResume) => {
+  const openSaved = useCallback((saved: ResumeConversation) => {
+    persistDraft();
+    downloadCheckTicket.current++;setDownloadChecking(false);setOwnerChange(null);
+    timers.current.forEach(clearTimeout);timers.current=[];
+    conversationId.current=saved.id;
+    editorOwner.current=saved.ownerId;
+    paidSource.current={resume:saved.paidResume,paymentId:saved.paymentId,ownerId:saved.ownerId,createdAt:saved.createdAt};
+    onePageOffer.cancel();
     incomingLink.current?.abort();incomingLink.current=null;incomingCode.current=null;setResumeOffer(null);setWelcomeOffer(null);
     setCommercialOrigin(null);
     chatEpoch.current++;
@@ -1302,16 +1580,21 @@ export function useVelFlow(suspendPayments = false) {
     aiUndo.current = null;
     setTyping(false);
     setToast(null);
-    const { savedAt: _savedAt, ...data } = saved;
+    const data=saved.resume;
     setResume(data);
     setFlow({
-      ...initialFlow(), phase: 2, view: 'cv', open: true, step: 'download',
-      done: [...FORM_STEPS], bin: data.experiences.length ? 'yes' : 'no', period: periodFromExperience(data.experiences[0]), rateShown: true,
+      ...(saved.flow||{...initialFlow(),msgs:[{role:'asst' as const,text:'Recuperei o currículo da sua compra. A conversa antiga não estava salva, mas você pode continuar editando por aqui.'}],done:[...FORM_STEPS],bin:data.experiences.length?'yes':'no',period:periodFromExperience(data.experiences[0])}), phase:2,view:'chat',open:false,list:false,edit:false,step:'download',rateShown:true,
     });
     setIntro(null);
     setDl({});
-    setPixState(state => state === 'confirmed' ? 'idle' : state);
-  }, []);
+    clearPixSession();setPix(null);setPixState('idle');setPixNote(null);setPicker(false);setCropping(false);setUnread(0);
+  }, [persistDraft]);
+
+  useEffect(()=>{
+    if(history.length&&intro==='show'&&!resumeOffer&&!flow.done.length){
+      setIntro(null);setFlow(f=>({...f,open:true}));
+    }
+  },[history.length,intro,resumeOffer,flow.done.length]);
 
   const beginIntro = useCallback((templateIndex: number) => {
     const t = TEMPLATES[templateIndex] || TEMPLATES[1];
@@ -1325,13 +1608,13 @@ export function useVelFlow(suspendPayments = false) {
   }, [later, patchResume]);
 
   return {
-    resume, flow, setFlow, order, pending, typing, processingText, voiceContext: chatEpoch.current, toast, setToast, unread, setUnread, flash, intro, resumeOffer, history,workspace,setWorkspace,developerAccess,openDeveloper,
+    resume, flow, setFlow, onePageOffer, order, pending, typing, processingText, voiceContext: chatEpoch.current, toast, setToast, unread, setUnread, flash, intro, resumeOffer, history,historyLoading,historyError,refreshHistory,activeConversationId:conversationId.current,ownerChange,downloadPaidVersion,payForOtherPerson,workspace,setWorkspace,developerAccess,openDeveloper,
     picker, setPicker, cropping, setCropping, periodTab, setPeriodTab, qrEditor, setQrEditor, finishQrLink,
     importFile, importErr, importState, chooseImportFile, runImport, setImportErr,
     importSocials,resolveImportSocial,selectImportSocials,setImportSocialState,
-    agree, setAgree, terms, setTerms, checkoutDocument, setCheckoutDocument, nudge, coupon, setCoupon, appliedCoupon, couponMsg, couponBusy, applyCoupon,
+    agree, setAgree, terms, setTerms, checkoutDocument, setCheckoutDocument, nudge, coupon, setCoupon, appliedCoupon:activeCoupon, couponMsg:couponNeedsValidation?{ok:false,text:'O currículo mudou. O cupom será validado novamente no pagamento.'}:couponMsg, couponBusy, couponNeedsValidation, applyCoupon, finishCoupon,
     pix, pixState, pixNote, startPix, checkPix, price, isPaid,
-    dl, download, downloadAvailable, canOpenDownload, openDownload, rating, setRating, rateTags, setRateTags, rateText, setRateText, finishRate,
+    dl, download, downloadAvailable, canOpenDownload, openDownload, finishGoogleInvite, rating, setRating, rateTags, setRateTags, rateText, setRateText, finishRate,
     first, user, asst, commit, openStep, close, openCard, cardNonce, focus, clearFocus, canEditFromPreview, runAction, pickStart, handleText, welcomeOffer,
     patchResume, setQrLinks, setPersonal, patchExperience, setPeriod, setEducation, setBin,
     selectExperience, addExperience, removeExperience, reorderExperiences, updateExperience, patchEducation, selectEducation, addEducation, removeEducation, reorderEducation,

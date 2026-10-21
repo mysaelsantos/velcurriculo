@@ -1,4 +1,6 @@
 import UnpaidPrintGuard from '../../components/UnpaidPrintGuard';
+import ResumeFitStatus from '../../components/ResumeFitStatus';
+import { isLegacyResumeFitEnabled } from '../../shared/resumeLayoutSettings';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FileText } from 'lucide-react';
 import type { ResumeData } from '../../types';
@@ -24,7 +26,7 @@ const CanvaEnginePreview = React.lazy(() => import('../../components/CanvaEngine
  * Tocar numa parte do currículo (`onEditTarget`) também não mexe neles: a camada
  * `PreviewTargetLayer` fica na moldura desta tela e lê o documento que já temos aqui.
  */
-export default function VelResumePreview({ resume, isPaid, showFillHints, onEditTarget, editEnabled = false, keyboardOpen = false,onEdgeSwipe }: {
+export default function VelResumePreview({ resume, isPaid, showFillHints, onEditTarget, editEnabled = false, keyboardOpen = false,onEdgeSwipe, showFitStatus = true }: {
   resume: ResumeData;
   isPaid: boolean;
   showFillHints: boolean;
@@ -34,6 +36,7 @@ export default function VelResumePreview({ resume, isPaid, showFillHints, onEdit
   /** Preserva o enquadramento anterior enquanto a área do preview rola acima do teclado. */
   keyboardOpen?: boolean;
   onEdgeSwipe?: (direction:SwipeDirection)=>void;
+  showFitStatus?: boolean;
 }) {
   const layoutRef = useRef<HTMLDivElement>(null);
   const fullHeight = useRef(0);
@@ -44,6 +47,7 @@ export default function VelResumePreview({ resume, isPaid, showFillHints, onEdit
   const slotRef = useRef<HTMLDivElement>(null);
   const [fitHeight, setFitHeight] = useState(1);
   const [canvaDocument, setCanvaDocument] = useState<CanvasDocument | null>(null);
+  const [renderedResume, setRenderedResume] = useState<ResumeData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
@@ -95,6 +99,7 @@ export default function VelResumePreview({ resume, isPaid, showFillHints, onEdit
         const result = await buildCanvaResumeDocument(resume);
         if (cancelled) return;
         setCanvaDocument(result.documentModel);
+        setRenderedResume(resume);
         setPreviewError(null);
         setCurrentPage(previous => Math.min(Math.max(1, previous), Math.max(1, result.documentModel.pages.length)));
       } catch (error) {
@@ -203,6 +208,7 @@ export default function VelResumePreview({ resume, isPaid, showFillHints, onEdit
           {canvaDocument ? 'O preview anterior foi mantido enquanto tentamos atualizar de novo.' : previewError}
         </div>
       )}
+      {showFitStatus && (isLegacyResumeFitEnabled(resume.style) || (renderedResume === resume && canvaDocument?.metadata.adjustment?.status === 'rejected')) && <ResumeFitStatus result={canvaDocument?.metadata.fitToOnePage} adjustment={canvaDocument?.metadata.adjustment} pending={renderedResume !== resume} error={Boolean(previewError)} />}
       <div className="vel-preview-pagination" data-visible={pageCount > 1} aria-hidden={pageCount <= 1}>
         <nav className="vel-preview-pagination-inner" aria-label="Páginas do currículo">
           <div className="vel-preview-pagination-buttons">

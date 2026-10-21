@@ -43,7 +43,8 @@ import {
   XAxis,
   YAxis
 } from 'recharts';
-import { hasSupabaseBrowserConfig, supabaseBrowser } from '../services/supabaseClient';
+import { hasSupabaseBrowserConfig, supabaseBrowser,signInWithGoogle,initialGoogleAuthError } from '../services/supabaseClient';
+import {GoogleSignInButton} from './GoogleSignInButton';
 import { WhatsAppPanel } from './admin/WhatsAppPanel';
 
 type AdminSession = {
@@ -358,9 +359,7 @@ const AdminDashboardV2: React.FC = () => {
   });
   const [range, setRange] = useState(defaultRange);
   const [tab, setTab] = useState<AdminTab>('overview');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState(initialGoogleAuthError);
   const [isLoading, setIsLoading] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -561,14 +560,11 @@ const AdminDashboardV2: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [admin, loadTabData, search, tab]);
 
-  const login = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!supabaseBrowser) return;
-    setError('');
-    setIsLoading(true);
-    const { error: loginError } = await supabaseBrowser.auth.signInWithPassword({ email, password });
-    setIsLoading(false);
-    if (loginError) setError('E-mail ou senha inválidos.');
+  const login = async () => {
+    if (isLoading) return;
+    setError('');setIsLoading(true);
+    try {await signInWithGoogle('admin');}
+    catch(error){setError(error instanceof Error?error.message:'Não foi possível entrar com Google.');setIsLoading(false);}
   };
 
   const logout = async () => {
@@ -689,28 +685,17 @@ const AdminDashboardV2: React.FC = () => {
   if (!admin && sessionReady) {
     return (
       <div style={adminShellStyle} className="min-h-screen bg-[#f7f7f8] flex items-center justify-center p-4 font-poppins text-zinc-950">
-        <form onSubmit={login} className="w-full max-w-[380px] rounded-lg border border-zinc-200 bg-white p-7 shadow-sm">
+        <div className="w-full max-w-[380px] rounded-lg border border-zinc-200 bg-white p-7 shadow-sm">
           <div>
             <img src="/logo-azul.png" alt="Vel Curriculo" className="mx-auto mb-8 h-9" />
             <h1 className="text-center text-2xl font-semibold tracking-tight">Entrar no Admin</h1>
             <p className="mx-auto mt-2 max-w-xs text-center text-sm leading-relaxed text-zinc-500">Operacao, vendas, qualidade e suporte em uma mesa limpa.</p>
             {error && <AlertCard className="mt-5" tone="red" text={error} />}
             <div className="mt-6 space-y-4">
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-zinc-500">E-mail</label>
-                <input value={email} onChange={(event) => setEmail(event.target.value)} type="email" autoComplete="email" className={`${inputClass} border-zinc-200 bg-zinc-50 focus-visible:ring-zinc-300`} />
-              </div>
-              <div>
-                <label className="mb-1.5 block text-xs font-medium text-zinc-500">Senha</label>
-                <input value={password} onChange={(event) => setPassword(event.target.value)} type="password" autoComplete="current-password" className={`${inputClass} border-zinc-200 bg-zinc-50 focus-visible:ring-zinc-300`} />
-              </div>
-              <button disabled={isLoading} className={`${primaryButtonClass} w-full`}>
-                {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-                Continuar
-              </button>
+              <GoogleSignInButton onClick={()=>void login()} busy={isLoading}/>
             </div>
           </div>
-        </form>
+        </div>
       </div>
     );
   }

@@ -2,6 +2,184 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "crons": [
+    {
+      "path": "/api/jobs/maintenance",
+      "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/api/jobs/indexing",
+      "schedule": "0 8 * * *"
+    },
+    {
+      "path": "/api/jobs/sync-empregando",
+      "schedule": "0 18 * * *"
+    },
+    {
+      "path": "/api/jobs/sync-free/0",
+      "schedule": "0 0 * * *"
+    },
+    {
+      "path": "/api/jobs/sync-free/1",
+      "schedule": "0 2 * * *"
+    },
+    {
+      "path": "/api/jobs/sync-free/2",
+      "schedule": "0 4 * * *"
+    },
+    {
+      "path": "/api/jobs/sync-free/3",
+      "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/api/jobs/sync-free/4",
+      "schedule": "0 8 * * *"
+    },
+    {
+      "path": "/api/jobs/sync-free/5",
+      "schedule": "0 10 * * *"
+    },
+    {
+      "path": "/api/jobs/sync-free/6",
+      "schedule": "0 12 * * *"
+    },
+    {
+      "path": "/api/jobs/sync-free/7",
+      "schedule": "0 14 * * *"
+    },
+    {
+      "path": "/api/jobs/sync-free/8",
+      "schedule": "0 16 * * *"
+    },
+    {
+      "path": "/api/jobs/sync-free/9",
+      "schedule": "0 18 * * *"
+    },
+    {
+      "path": "/api/jobs/sync-free/10",
+      "schedule": "0 20 * * *"
+    },
+    {
+      "path": "/api/jobs/sync-free/11",
+      "schedule": "0 22 * * *"
+    },
+    {
+      "path": "/api/jobs/indexing/0",
+      "schedule": "0 0 * * *"
+    },
+    {
+      "path": "/api/jobs/indexing/4",
+      "schedule": "0 4 * * *"
+    },
+    {
+      "path": "/api/jobs/indexing/12",
+      "schedule": "0 12 * * *"
+    },
+    {
+      "path": "/api/jobs/indexing/16",
+      "schedule": "0 16 * * *"
+    },
+    {
+      "path": "/api/jobs/indexing/20",
+      "schedule": "0 20 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/0",
+      "schedule": "15 0 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/1",
+      "schedule": "15 1 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/2",
+      "schedule": "15 2 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/3",
+      "schedule": "15 3 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/4",
+      "schedule": "15 4 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/5",
+      "schedule": "15 5 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/6",
+      "schedule": "15 6 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/7",
+      "schedule": "15 7 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/8",
+      "schedule": "15 8 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/9",
+      "schedule": "15 9 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/10",
+      "schedule": "15 10 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/11",
+      "schedule": "15 11 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/12",
+      "schedule": "15 12 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/13",
+      "schedule": "15 13 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/14",
+      "schedule": "15 14 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/15",
+      "schedule": "15 15 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/16",
+      "schedule": "15 16 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/17",
+      "schedule": "15 17 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/18",
+      "schedule": "15 18 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/19",
+      "schedule": "15 19 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/20",
+      "schedule": "15 20 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/21",
+      "schedule": "15 21 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/22",
+      "schedule": "15 22 * * *"
+    },
+    {
+      "path": "/api/jobs/audit-google/23",
+      "schedule": "15 23 * * *"
+    }
+  ],
   "functions": {
     "api/**/*.ts": {
       "maxDuration": 60,
@@ -12,15 +190,39 @@
   "headers": [
     {
       "source": "/models/vel-intent/:model/:asset*",
-      "headers": [{"key":"Cache-Control","value":"public, max-age=31536000, immutable"}]
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
     },
     {
       "source": "/models/vel-intent/manifest.json",
-      "headers": [{"key":"Cache-Control","value":"no-store"}]
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    },
+    {
+      "source": "/models/vel-intent/extraction/manifest.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
     },
     {
       "source": "/intent-release.json",
-      "headers": [{"key":"Cache-Control","value":"no-store"}]
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
     },
     {
       "source": "/(.*)",
@@ -76,6 +278,78 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/vagas",
+      "destination": "/api/profile?route=jobs-directory"
+    },
+    {
+      "source": "/vagas/:jobId/:slug",
+      "destination": "/api/profile?route=job-page&jobId=:jobId&slug=:slug"
+    },
+    {
+      "source": "/vagas/:jobId",
+      "destination": "/api/profile?route=job-page&jobId=:jobId"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/profile?route=sitemap-index"
+    },
+    {
+      "source": "/sitemap-paginas.xml",
+      "destination": "/api/profile?route=sitemap-pages"
+    },
+    {
+      "source": "/sitemap-vagas.xml",
+      "destination": "/api/profile?route=sitemap-jobs"
+    },
+    {
+      "source": "/sitemap-vagas-google.xml",
+      "destination": "/api/profile?route=sitemap-google-jobs"
+    },
+    {
+      "source": "/api/jobs/maintenance",
+      "destination": "/api/profile?route=jobs-maintenance"
+    },
+    {
+      "source": "/api/jobs/indexing",
+      "destination": "/api/profile?route=jobs-indexing"
+    },
+    {
+      "source": "/api/jobs/sync-empregando",
+      "destination": "/api/profile?route=jobs-empregando-sync"
+    },
+    {
+      "source": "/api/jobs/sync-free/:slot",
+      "destination": "/api/profile?route=jobs-free-sync&slot=:slot"
+    },
+    {
+      "source": "/api/jobs/indexing/:slot",
+      "destination": "/api/profile?route=jobs-indexing&slot=:slot"
+    },
+    {
+      "source": "/api/jobs/eligibility",
+      "destination": "/api/profile?route=jobs-qualification"
+    },
+    {
+      "source": "/api/jobs/automation",
+      "destination": "/api/profile?route=jobs-automation-status"
+    },
+    {
+      "source": "/api/jobs/audit-google/:slot",
+      "destination": "/api/profile?route=jobs-google-audit&slot=:slot"
+    },
+    {
+      "source": "/api/jobs/:jobId",
+      "destination": "/api/profile?route=job-detail&jobId=:jobId"
+    },
+    {
+      "source": "/api/admin/job-publication",
+      "destination": "/api/profile?route=admin-job-publication"
+    },
+    {
+      "source": "/api/jobs",
+      "destination": "/api/profile?route=jobs-feed"
+    },
     {
       "source": "/api/profile/setup-pin",
       "destination": "/api/profile?route=setup-pin"

@@ -59,13 +59,20 @@ export function nameFromAnswer(text: string, allowSingle = false): string | null
   return t;
 }
 
-const NOT_ROLE_START = /^(?:tudo|oi|ol[aá]|opa|bom dia|boa tarde|boa noite|obrigad|valeu|sim\b|n[aã]o\b|ok\b|como|qual|quais|quem|quanto|quando|onde|por ?qu|o que|oque|voc[eê]|vc\b|pode|posso|me ajud|ajud|preciso\b|quero\b|queria\b|gostaria\b|meu\b|minha\b|mude\b|mudar\b|troque\b|trocar\b|altere\b|alterar\b|adicione\b|adicionar\b|remova\b|remover\b|coloque\b|colocar\b|escreva\b|melhore\b|revise\b|sugira\b|abra\b|abrir\b|editar\b|preencher\b|n[aã]o sei|teste)/i;
+const NOT_ROLE_START = /^(?:tudo|oi|ol[aá]|opa|bom dia|boa tarde|boa noite|obrigad|valeu|sim\b|n[aã]o\b|ok\b|como\b|qual\b|quais\b|quem\b|quanto\b|quando\b|onde\b|por ?qu|o que|oque|voc[eê]|vc\b|pode|posso|me ajud|ajud|preciso\b|quero\b|queria\b|gostaria\b|meu\b|minha\b|mude\b|mudar\b|troque\b|trocar\b|altere\b|alterar\b|adicione\b|adicionar\b|remova\b|remover\b|coloque\b|colocar\b|escreva\b|melhore\b|revise\b|sugira\b|abra\b|abrir\b|editar\b|preencher\b|n[aã]o sei|teste)/i;
+
+/** Reject conversation inside a role, without shortening explicit job titles. */
+export function isLiteralRole(text: string): boolean {
+  const t = String(text ?? '').trim();
+  if (t.length < 3 || /[?=\n]/.test(t)) return false;
+  if (!/\p{L}{2,}/u.test(t)) return false;
+  if (/\b(?:eu|meu|minha|procurando|buscando|procuro|busco|estou|trabalhar|trabalhei|atuei|n[aã]o|talvez|porque|certeza|ou|mas)\b/iu.test(t)) return false;
+  if (/^(?:o cargo|a vaga|a fun[cç][aã]o|tchau|at[eé] logo)\b/iu.test(t)) return false;
+  return !NOT_ROLE_START.test(norm(t));
+}
 
 /** A resposta parece um cargo ("Auxiliar administrativo"), e não uma pergunta ou conversa. */
 export function looksLikeRole(text: string): boolean {
   const t = String(text ?? '').trim();
-  if (t.length < 3 || t.length > 60 || /[?]/.test(t)) return false;
-  if (t.split(/\s+/).length > 7) return false;
-  if (!/\p{L}{2,}/u.test(t)) return false;
-  return !NOT_ROLE_START.test(norm(t));
+  return t.length <= 60 && t.split(/\s+/).length <= 7 && isLiteralRole(t);
 }

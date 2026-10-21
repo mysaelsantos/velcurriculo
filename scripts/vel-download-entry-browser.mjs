@@ -12,6 +12,7 @@ const resume = {
   personalInfo: { name: 'Ana Teste', jobTitle: 'Atendente', email: 'controlled@example.invalid', phone: '', address: '', age: '', maritalStatus: '', cnh: '', linkedin: '', profilePicture: '' },
   summary: '', experiences: [], education: [], courses: [], languages: [], skills: [], style: { template: 'template-modern', color: '#002e9e' },
 };
+if (process.env.DOWNLOAD_TEST_COMPACT === '1') Object.assign(resume.style, { fontScale: .95, spacingScale: .9 });
 const draft = { resume, flow: { phase: 2, step: 'contact', done: ['name', 'role', 'bin'], bin: 'yes', view: 'cv', edit: false, open: true, list: false, dir: 1, expIdx: 0, eduIdx: 0, rateShown: false, period: { start: { m: 0, y: 2020 }, end: { m: 0, y: 2024 }, current: false }, msgs: [{ role: 'user', text: 'Histórico preservado' }] } };
 const key = versionId(resume);
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
@@ -60,9 +61,14 @@ try {
     const { page, errors, calls } = await createPage(viewport);
     assert.equal(await header(page).getByRole('button', { name: 'Baixar currículo', exact: true }).count(), 0, 'No download before the restored preview is accepted');
     const initialPlus = await header(page).getByRole('button', { name: 'Novo currículo', exact: true }).boundingBox();
-    await page.getByRole('button', { name: 'Continuar editando', exact: true }).click();
-    await header(page).getByRole('button', { name: 'Baixar currículo', exact: true }).waitFor();
-    const frames = await header(page).evaluate(async element => {
+    // Instala a observação antes do clique: esperar a visibilidade do botão pode
+    // consumir a animação inteira em máquinas ocupadas e produzir falso negativo.
+    const capture = header(page).evaluate(async element => {
+      const deadline = performance.now() + 30000;
+      while (element.getAttribute('data-expanded') !== 'true') {
+        if (performance.now() > deadline) throw new Error('Download header did not expand');
+        await new Promise(requestAnimationFrame);
+      }
       const frames = [], started = performance.now();
       while (performance.now() - started < 600) {
         const button = element.querySelector('.vel-header-new');
@@ -71,6 +77,9 @@ try {
       }
       return frames;
     });
+    await page.getByRole('button', { name: 'Continuar editando', exact: true }).click();
+    await header(page).getByRole('button', { name: 'Baixar currículo', exact: true }).waitFor();
+    const frames = await capture;
     assert(frames.some(frame => frame.width > 44 && frame.width < 87.5), 'Circle grows gradually into a pill');
     assert(Math.abs(frames.at(-1).width - 88) < .1);
     assert(frames.some(frame => frame.iconOpacity < 1) && frames.at(-1).iconOpacity === 1, 'Download icon appears during the expansion');

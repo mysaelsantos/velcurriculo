@@ -50,6 +50,11 @@ export interface Style {
   color: string;
   showQRCode: boolean;
   showLinkedinQr?: boolean;
+  /** Ausente nos currículos antigos; foto e QR mantêm suas dimensões. */
+  fitToOnePage?: boolean;
+  /** Ajustes independentes; 1/ausente preserva o tamanho original. */
+  fontScale?: number;
+  spacingScale?: number;
 }
 
 /**
@@ -219,6 +224,7 @@ export interface UserProfile {
   id: string;
   email: string;
   name?: string | null;
+  avatarUrl?: string | null;
   authUserId?: string | null;
   pinSet: boolean;
   createdAt?: string;
@@ -283,6 +289,14 @@ export interface UserNotification {
   createdAt: string;
 }
 
+export interface JobBaseSalary {
+  currency: string;
+  unitText: 'HOUR' | 'DAY' | 'WEEK' | 'MONTH' | 'YEAR';
+  value?: number;
+  minValue?: number;
+  maxValue?: number;
+}
+
 export interface JobPost {
   id: string;
   title: string;
@@ -290,6 +304,8 @@ export interface JobPost {
   location?: string | null;
   workMode?: string | null;
   salary?: string | null;
+  /** Employer-supplied amount, currency and payment period; never an estimate. */
+  baseSalary?: JobBaseSalary;
   description?: string | null;
   applyUrl?: string | null;
   tags: string[];
@@ -298,6 +314,26 @@ export interface JobPost {
   publishedAt?: string | null;
   createdAt: string;
   updatedAt?: string;
+  sourceName?: string;
+  originName?: string | null;
+  fetchedAt?: string;
+  descriptionIsSnippet?: boolean;
+  publicUrl?: string;
+  validThrough?: string;
+  locationDetails?: {addressLocality:string;addressRegion?:string;addressCountry:string;streetAddress?:string;postalCode?:string};
+  applicantCountries?: string[];
+  employmentType?: string;
+  externalId?: string;
+  sourceUrl?: string;
+  category?: string;
+  publicationDateIsOriginal?: boolean;
+  /** Explicit source setting for this posting; separate from date evidence. */
+  googleJobsAllowed?: boolean;
+  descriptionNeedsLoading?: boolean;
+  /** Server-only immutable source snapshot; omitted from public API projections. */
+  sourceSnapshot?: string;
+  /** Server-only digest of the full description, used to detect content changes. */
+  descriptionHash?: string;
 }
 
 export interface SavedJob {

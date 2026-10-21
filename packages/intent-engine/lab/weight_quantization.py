@@ -10,8 +10,11 @@ from prepare import LAB
 
 def quantize(size=32768):
     root=LAB/f'candidate-{size}/onnx'
-    temporary=root/'model_gather_quantized.onnx'
-    quantize_dynamic(str(root/'model.onnx'),str(temporary),weight_type=QuantType.QUInt8,op_types_to_quantize=['Gather'])
+    quantize_file(root/'model.onnx',root/'model_quantized_weights.onnx')
+
+def quantize_file(source,target):
+    temporary=target.with_name(target.stem+'_gather.onnx')
+    quantize_dynamic(str(source),str(temporary),weight_type=QuantType.QUInt8,op_types_to_quantize=['Gather'])
     graph=onnx.load(temporary)
     names={node.input[1] for node in graph.graph.node if node.op_type=='MatMul' and len(node.input)>1}
     initializers=[];dequantizers=[];count=0
@@ -29,7 +32,7 @@ def quantize(size=32768):
     del graph.graph.initializer[:];graph.graph.initializer.extend(initializers)
     original=list(graph.graph.node);del graph.graph.node[:];graph.graph.node.extend(dequantizers+original)
     onnx.checker.check_model(graph)
-    target=root/'model_quantized_weights.onnx';onnx.save(graph,target)
+    onnx.save(graph,target)
     print('Weight-only uint8 matrices:',count,'bytes:',target.stat().st_size,flush=True)
 
 if __name__=='__main__':

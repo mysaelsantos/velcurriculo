@@ -105,6 +105,13 @@ try {
     assert.equal(requests.filter(url => url.includes('download-authorize')).length, 1);
     assert.equal(requests.filter(url => url === '/api/pdf/render').length, 1);
     assert.equal(requests.filter(url => url.includes('create-pix-payment')).length, 0);
+    await page.locator('.vel-google-invite').waitFor();
+    assert.equal(await page.locator('.vel-step-scroll').getByText('Baixar currículo', { exact: true }).count(), 0);
+    assert.equal(await page.getByText('Como foi criar seu currículo?', { exact: true }).count(), 0, 'The invitation is a dedicated step after the download');
+    await page.screenshot({ path: `${output}/post-download-google-${variant.width}${variant.reload ? '-reduced' : ''}.png` });
+    await page.locator('.vel-google-invite').getByRole('button', { name: 'Agora não', exact: true }).click();
+    await page.getByText('Como foi criar seu currículo?', { exact: true }).waitFor();
+    assert.equal(await page.locator('.vel-google-invite').count(), 0, 'Dismissing the invitation opens the separate rating step');
     assert.equal(errors.length, 0, errors.join('\n'));
     await page.close();
     console.log(`PASS production flow ${variant.width}${variant.reload ? ' reduced motion + reload' : ''}: pending, server success, full green card, concurrent confirmations, authorized download`);

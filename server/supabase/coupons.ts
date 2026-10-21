@@ -2,11 +2,13 @@ import type { Coupon } from '../../types.js';
 import { verifyPin } from '../security/pins.js';
 import { getSupabaseServerClient, hasSupabaseServerConfig } from './serverClient.js';
 import { BASE_PRICE } from '../../shared/paymentPricing.js';
+import { COUPON_REJECTIONS, type CouponRejectionReason } from '../../shared/velCouponPolicy.js';
 export { BASE_PRICE } from '../../shared/paymentPricing.js';
 
 export interface CouponValidationResult {
   valid: boolean;
   message?: string;
+  reason?: CouponRejectionReason;
   coupon?: Pick<Coupon, 'code' | 'type' | 'value' | 'isActive'>;
   discount?: number;
   amount?: number;
@@ -117,35 +119,32 @@ export async function requestAffiliateWithdraw(input: { code?: unknown; pin?: un
 }
 
 export async function validateCoupon(code: unknown, email?: unknown, snapshot?: unknown): Promise<CouponValidationResult> {
-  if (typeof code !== 'string' || code.length > 120) return { valid: false, message: 'Código de cupom inválido.' };
-  if (email !== undefined && email !== null && typeof email !== 'string') return { valid: false, message: 'E-mail inválido.' };
+  const reject = (reason: CouponRejectionReason): CouponValidationResult => ({ valid: false, reason, message: COUPON_REJECTIONS[reason].message });
+  if (typeof code !== 'string' || code.length > 120) return reject('invalid_code');
+  if (email !== undefined && email !== null && typeof email !== 'string') return reject('invalid_email');
   const cleanCode = code.toUpperCase().trim();
   const userEmail = typeof email === 'string' ? email.toLowerCase().trim() : undefined;
-  if (userEmail && (userEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(userEmail))) return { valid: false, message: 'E-mail inválido.' };
+  if (userEmail && (userEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(userEmail))) return reject('invalid_email');
 
-  if (!cleanCode) return { valid: false, message: 'Digite um código de cupom' };
-  if (!hasSupabaseServerConfig()) return { valid: false, message: 'Supabase não configurado.' };
+  if (!cleanCode) return reject('invalid_code');
+  if (!hasSupabaseServerConfig()) return reject('validation_error');
 
   const supabase = getSupabaseServerClient();
   const { data, error } = await supabase.from('coupons').select('*').eq('code', cleanCode).maybeSingle();
 
   if (error) throw error;
-  if (!data) return { valid: false, message: 'Cupom não encontrado' };
+  if (!data) return reject('not_found');
 
   const coupon = mapCoupon(data);
 
-  if (!coupon.isActive) return { valid: false, message: 'Este cupom não está mais ativo' };
-  const unavailable = 'Este cupom não está disponível para este currículo.';
-  if (coupon.usageCount >= coupon.maxUses) return { valid: false, message: unavailable };
+  if (!coupon.isActive) return reject('inactive');
+  if (coupon.usageCount >= coupon.maxUses) return reject('limit_reached');
 
   if (userEmail && Array.isArray(coupon.usedBy)) {
     const userUsageCount = coupon.usedBy.filter(item => item === userEmail).length;
     const maxUsesPerUser = coupon.maxUsesPerUser || 1;
     if (userUsageCount >= maxUsesPerUser) {
-      return {
-        valid: false,
-        message: unavailable
-      };
+      return reject('already_used');
     }
   }
 
@@ -154,7 +153,7 @@ export async function validateCoupon(code: unknown, email?: unknown, snapshot?: 
       code_value:cleanCode,email_value:userEmail||'',snapshot_value:snapshot,
     });
     if(identityError)throw identityError;
-    if(eligible!==true)return {valid:false,message:unavailable};
+    if(eligible!==true)return reject('not_eligible');
   }
 
   const discount = Number(calculateDiscount(coupon).toFixed(2));

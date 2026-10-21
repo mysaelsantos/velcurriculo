@@ -22,8 +22,8 @@ async function fixture(){
    return actualFetch(...args);
   };
   window.Worker=class {
-   constructor(){if(window.rejectConstructor){window.rejectConstructor=false;throw new Error('Controlled Worker constructor failure');}this.jobs=[];this.terminated=false;window.workers.push(this);}
-   postMessage(job){if(window.rejectPost){window.rejectPost=false;throw new Error('Controlled postMessage failure');}this.jobs.push(job);if(!window.holdJobs)setTimeout(()=>this.finish(job),0);}
+   constructor(url){this.extraction=String(url).includes('velExtraction.worker');if(this.extraction)return;if(window.rejectConstructor){window.rejectConstructor=false;throw new Error('Controlled Worker constructor failure');}this.jobs=[];this.terminated=false;window.workers.push(this);}
+   postMessage(job){if(this.extraction){queueMicrotask(()=>this.onmessage?.({data:{id:job.id,extraction:null}}));return;}if(window.rejectPost){window.rejectPost=false;throw new Error('Controlled postMessage failure');}this.jobs.push(job);if(!window.holdJobs)setTimeout(()=>this.finish(job),0);}
    finish(job=this.jobs.at(-1)){
     if(window.jobError){window.jobError=false;this.onmessage?.({data:{id:job.id,error:'Controlled job failure',fatal:window.jobFatal}});return;}
     this.onmessage?.({data:{type:'telemetry',event:'ready',at:performance.timeOrigin+performance.now(),model:job.model}});

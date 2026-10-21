@@ -11,6 +11,7 @@
 export {};
 
 import { createHash } from 'node:crypto';
+import { hashResumeSnapshot } from '../server/security/resumeAuthorization.js';
 
 process.env.SUPABASE_URL = 'https://fake.supabase.co';
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'fake-service-role';
@@ -34,6 +35,7 @@ const conferir = (ok: unknown, nome: string) => {
 type Chamada = { url: string; method: string; body: any };
 let chamadas: Chamada[] = [];
 let tokenDisponivel = true;
+let authorizedSnapshot:any=null,claimHash='hash-1';
 let transactionReads=0, revokeDuringRender=false, failSecondClaim=false, claimCalls=0, loseTokenClaim=false;
 const storedBytes=new Map<string,Buffer>();
 const cache = new Map<string|null,any>();
@@ -50,7 +52,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => 
     if (method === 'PATCH' && body?.claim_id) {
       if (!tokenDisponivel) return json([]);
       tokenDisponivel = false;
-      return json([{ payment_id: 'pay-1', customer_email: resume.personalInfo.email, resume_hash: 'hash-1' }]);
+      return json([{ payment_id: 'pay-1', customer_email: resume.personalInfo.email, resume_hash: claimHash,...(authorizedSnapshot?{authorized_snapshot:authorizedSnapshot,source_resume_hash:'hash-1'}:{}) }]);
     }
     if (method === 'PATCH' && body?.used_at) return json(loseTokenClaim?[]:[{id:'controlled-token'}]);
     if (method === 'PATCH' && body?.claimed_at===null) return json(null,204);
@@ -199,6 +201,22 @@ tokenDisponivel=true;chamadas=[];loseTokenClaim=true;
 const lost=await chamar(renderHandler,{body:{renderToken:'a'.repeat(64),formats:['pdf']}});
 conferir(lost.statusCode===503,'lost token ownership cannot report a completed delivery');
 loseTokenClaim=false;
+
+// Revised downloads use only the exact server-authorized payload and keep the paid anchor.
+authorizedSnapshot={...structuredClone(resume),personalInfo:{...resume.personalInfo,name:resume.personalInfo.name+' de Souza'},style:{...resume.style,color:'#ef4444'}};
+claimHash=hashResumeSnapshot(authorizedSnapshot);tokenDisponivel=true;chamadas=[];
+const revised=await chamar(renderHandler,{body:{renderToken:'d'.repeat(64),formats:['pdf'],resume:{personalInfo:{name:'Unrelated attacker'}}}});
+conferir(revised.statusCode===200,'a new version for the purchased person renders without a second payment');
+conferir(chamadas.some(c=>c.url.includes('/pdf_renders')&&c.body?.customer_name===authorizedSnapshot.personalInfo.name),'renderer uses the authorized revised snapshot instead of arbitrary request data');
+conferir(chamadas.filter(c=>c.url.includes('/rest/v1/transactions')).every(c=>new URL(c.url).searchParams.get('resume_hash')==='eq.hash-1'),'payment checks stay bound to the immutable original hash');
+tokenDisponivel=true;claimHash='forged-hash';chamadas=[];
+const forgedRevision=await chamar(renderHandler,{body:{renderToken:'d'.repeat(64),formats:['pdf']}});
+conferir(forgedRevision.statusCode===403,'tampering with the revised hash prevents rendering');
+authorizedSnapshot={...authorizedSnapshot,personalInfo:{...authorizedSnapshot.personalInfo,name:'Unrelated Person'}};
+claimHash=hashResumeSnapshot(authorizedSnapshot);tokenDisponivel=true;chamadas=[];
+const unrelatedRevision=await chamar(renderHandler,{body:{renderToken:'d'.repeat(64),formats:['pdf']}});
+conferir(unrelatedRevision.statusCode===403,'a revised token cannot render a different person under an old purchase');
+authorizedSnapshot=null;claimHash='hash-1';
 
 console.log(`canva-routes: ${verificacoes - falhas}/${verificacoes} PASS`);
 if (falhas || verificacoes < 16) process.exit(1);

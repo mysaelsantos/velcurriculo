@@ -15,7 +15,7 @@ const GROUPS: { title: string; steps: FormStep[] }[] = [
 export default function VelStepNavigation({ v }: { v: VelFlow }) {
   const { flow, order } = v;
   const currentGroup = GROUPS.findIndex(group => group.steps.some(step => step === flow.step)
-    || (flow.step === 'qr' && group.title === 'Visual e complementos'));
+    || ((flow.step === 'qr' || flow.step === 'layout') && group.title === 'Visual e complementos'));
   const [expanded, setExpanded] = useState<number[]>(() => currentGroup < 0 ? [] : [currentGroup]);
   useEffect(() => {
     if (currentGroup >= 0) setExpanded(previous => previous.includes(currentGroup) ? previous : [...previous, currentGroup]);
@@ -37,7 +37,7 @@ export default function VelStepNavigation({ v }: { v: VelFlow }) {
           </>,
         };
       }),
-      ...(index === GROUPS.length - 1 ? [{ value: 'qr', label: QR_STEP_LABEL, trailing: <span className="vel-branched-menu__pill" data-state="optional">Opcional</span> }] : []),
+      ...(index === GROUPS.length - 1 ? [{ value: 'layout', label: 'Espaços e fontes', trailing: <span className="vel-branched-menu__pill" data-state="optional">Opcional</span> }, { value: 'qr', label: QR_STEP_LABEL, trailing: <span className="vel-branched-menu__pill" data-state="optional">Opcional</span> }] : []),
     ],
   })), [flow.done, order, next]);
 
@@ -51,9 +51,12 @@ export default function VelStepNavigation({ v }: { v: VelFlow }) {
           active={flow.list ? undefined : flow.step}
           onOpenChange={setExpanded}
           onToggle={index => setExpanded(previous => previous.includes(index) ? previous.filter(value => value !== index) : [...previous, index])}
-          onSelect={value => { const step = value as StepKey; v.openStep(step, step === 'qr' || flow.done.includes(step as FormStep)); }}
+          onSelect={value => { const step = value as StepKey; v.openStep(step, step === 'qr' || step === 'layout' || flow.done.includes(step as FormStep)); }}
         />
       </div>
+      {v.downloadAvailable && (
+        <button onClick={()=>v.openStep('coupon',true)} style={{border:0,background:'none',color:'#0056d6',fontSize:13,padding:'12px 0',cursor:'pointer'}}>{v.appliedCoupon?`Cupom ${v.appliedCoupon.code}`:'Tenho um cupom'}</button>
+      )}
       {v.downloadAvailable && (
         <button className="vel-steps-download" onClick={v.openDownload} disabled={!v.canOpenDownload}>
           {v.isPaid ? 'Baixar currículo' : `Baixar currículo · ${formatBRL(v.price)}`}

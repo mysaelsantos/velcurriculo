@@ -1,3 +1,5 @@
+import ResumeLayoutCard from './ResumeLayoutCard';
+import { withResumeScales } from '../shared/resumeLayoutSettings';
 import React, { useState, useRef, useEffect } from 'react';
 import type { ResumeData, Experience, Education, Course, Language, PaymentProduct } from '../types';
 import { hexToRgb as hexToRgbCompartilhado, normalizeHexColor } from '../shared/hexColor';
@@ -43,6 +45,8 @@ interface ResumeFormProps {
   useAgendaWizardNav?: boolean;
   hasSeparatedNav?: boolean;
   liquidNavConfig?: LiquidNavConfig;
+  layoutAdjustmentEnabled?: boolean;
+  onComplete?: () => void;
 }
 
 const WIZARD_STEPS = [
@@ -299,7 +303,7 @@ const ResumeForm: React.FC<ResumeFormProps> = ({
   // Props do sistema de cupom
   couponCode, setCouponCode, appliedCoupon, couponError, isValidatingCoupon,
   onValidateCoupon, onRemoveCoupon, paymentAmount, useAgendaWizardNav = false, hasSeparatedNav = false,
-  liquidNavConfig
+  liquidNavConfig, layoutAdjustmentEnabled = false, onComplete
 }) => {
   const [aiLoading, setAiLoading] = useState<Record<string, boolean>>({});
   const [openAccordion, setOpenAccordion] = useState<{ experience: string | null; education: string | null; course: string | null; language: string | null; }>({ experience: null, education: null, course: null, language: null });
@@ -465,6 +469,7 @@ const ResumeForm: React.FC<ResumeFormProps> = ({
       setCurrentStep(currentStep + 1);
     } else {
       setIsFinished(true);
+      if (!isFinished) onComplete?.();
     }
   };
 
@@ -872,6 +877,7 @@ const ResumeForm: React.FC<ResumeFormProps> = ({
                   </button>
                 </div>
               </div>
+              {layoutAdjustmentEnabled && <div className="mt-4 rounded-xl border border-gray-200 p-4"><ResumeLayoutCard resume={data} onChange={scales => setData(prev => ({ ...prev, style: withResumeScales(prev.style, scales) }))} /></div>}
             </>
           );
           break;

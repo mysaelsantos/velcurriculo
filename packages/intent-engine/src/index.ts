@@ -9,6 +9,9 @@ export interface Segment<O = unknown> {
   choices?: Array<{ id: string; label: string; message: string }>;
   pending?: PendingIntent<O>;
   subfield?: string;
+  extraction?: { field: string; value: string; start: number; end: number; reference?: string };
+  extractions?: Array<{ field: string; value: string; start: number; end: number; reference?: string }>;
+  requiresExtraction?: boolean;
   issue?: 'missing_value' | 'ambiguous_target' | 'unsupported' | 'invalid_value' | 'condition' | 'stale_context';
 }
 export interface PendingIntent<O = unknown> {

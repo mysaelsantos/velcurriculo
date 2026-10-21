@@ -1,6 +1,7 @@
 import { RequestSecurityError } from '../http/requestSecurity.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { getSupabaseServerClient, hasSupabaseServerConfig } from './serverClient.js';
+import type { ResumeData } from '../../types.js';
 
 const DEFAULT_TOKEN_TTL_SECONDS = 15 * 60;
 const CLAIM_TTL_SECONDS = 2 * 60;
@@ -9,7 +10,7 @@ function hashToken(token: string) {
   return createHash('sha256').update(token).digest('hex');
 }
 
-export async function createRenderToken(paymentId: string, email?: string | null, resumeHash?: string | null) {
+export async function createRenderToken(paymentId: string, email?: string | null, resumeHash?: string | null, revision?: {snapshot:ResumeData;sourceResumeHash:string}) {
   if (!hasSupabaseServerConfig()) return null;
   if (!resumeHash) throw new Error('Resume hash is required for render token.');
 
@@ -22,7 +23,8 @@ export async function createRenderToken(paymentId: string, email?: string | null
     payment_id: String(paymentId),
     customer_email: email?.toLowerCase().trim() || null,
     resume_hash: resumeHash,
-    expires_at: expiresAt
+    expires_at: expiresAt,
+    ...(revision ? {authorized_snapshot:revision.snapshot,source_resume_hash:revision.sourceResumeHash} : {})
   });
 
   if (error) throw error;
@@ -50,7 +52,7 @@ export async function claimRenderToken(token?: string | null) {
     .is('used_at', null)
     .gt('expires_at', now.toISOString())
     .or(`claimed_at.is.null,claim_expires_at.lt.${now.toISOString()}`)
-    .select('payment_id, customer_email, resume_hash')
+    .select('payment_id, customer_email, resume_hash, authorized_snapshot, source_resume_hash')
     .maybeSingle();
 
   if (error) throw new RequestSecurityError(503, 'Autorização temporariamente indisponível.');
@@ -61,7 +63,9 @@ export async function claimRenderToken(token?: string | null) {
     claimId,
     paymentId: data.payment_id as string,
     customerEmail: data.customer_email as string | null,
-    resumeHash: data.resume_hash as string
+    resumeHash: data.resume_hash as string,
+    authorizedSnapshot: data.authorized_snapshot as ResumeData | null,
+    sourceResumeHash: data.source_resume_hash as string | null
   };
 }
 

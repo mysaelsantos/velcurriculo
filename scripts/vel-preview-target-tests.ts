@@ -316,6 +316,23 @@ function verificarDocumento(falhar: Falhar, rotulo: string, doc: CanvasDocument,
 console.log('Algoritmo do hit-test (paginas sinteticas)');
 verificarAlgoritmo(registrarFalha);
 
+// Os bindings continuam abrindo o mesmo card após fontes/espaços mudarem o fluxo.
+for (const [nome, scales] of [
+  ['ajuste só de espaços', { fontScale: 1, spacingScale: .8 }],
+  ['ajuste só de fontes', { fontScale: .85, spacingScale: 1 }],
+  ['ajuste combinado', { fontScale: .9, spacingScale: .8 }],
+] as const) {
+  CENARIOS.push({ nome, resume: t => {
+    const base = curriculo(t);
+    return { ...base, style: { ...base.style, ...scales } };
+  } });
+}
+const divided = CENARIOS.find(c => c.nome === 'divide de pagina')!;
+CENARIOS.push({ nome: 'continuação com ajuste ativo', minimoPaginas: 2, resume: t => {
+  const base = divided.resume(t);
+  return { ...base, style: { ...base.style, fontScale: .9, spacingScale: .8 } };
+} });
+
 const totais: Record<string, { sondados: number; faixa: number }> = {};
 const documentos: Array<{ rotulo: string; doc: CanvasDocument; resume: ResumeData; cenario: Cenario }> = [];
 
@@ -323,6 +340,7 @@ for (const template of TEMPLATES) {
   for (const cenario of CENARIOS) {
     const resume = cenario.resume(template);
     const doc = buildCanvasDocument(resume);
+    if (resume.style.fontScale !== undefined) igual(registrarFalha, `${cenario.nome}: ajuste aplicado`, doc.metadata.adjustment?.status, 'applied');
     const rotulo = `${template.replace('template-', '')}/${cenario.nome}`;
     documentos.push({ rotulo, doc, resume, cenario });
 

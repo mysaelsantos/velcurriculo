@@ -1,15 +1,15 @@
 import {useEffect,useRef,type RefObject} from 'react';
-import {horizontalSwipe,swipeAxis,viewAfterSwipe,type SwipeDirection} from '../shared/horizontalSwipe';
+import {horizontalSwipe,swipeAxis,viewAfterSwipe,type SwipeDirection,type ScreenView} from '../shared/horizontalSwipe';
 
 const ignored='.vel-page-frame,[data-view-swipe-ignore],button,a,input,textarea,select,[contenteditable="true"],[role="slider"],[role="dialog"],[role="alertdialog"]';
 export const hasSwipeDialog=()=>Boolean(document.querySelector('[aria-modal="true"]'));
 /** Screen gestures own only the background/chat. The preview owns page gestures
  * and explicitly delegates its last-page edge through the same selection action. */
-export function useVelViewSwipe(root:RefObject<HTMLDivElement>,options:{enabled:boolean;view:'cv'|'chat';context:unknown;onSwipe:(direction:SwipeDirection)=>void}) {
+export function useVelViewSwipe(root:RefObject<HTMLDivElement>,options:{enabled:boolean;view:ScreenView;context:unknown;onSwipe:(direction:SwipeDirection)=>void}) {
  const live=useRef(options);live.current=options;
  useEffect(()=>{
   const element=root.current;if(!element)return;
-  let gesture:{id:number;x:number;y:number;dx:number;dy:number;t:number;axis:'horizontal'|'vertical'|null;view:'cv'|'chat';context:unknown}|null=null;
+  let gesture:{id:number;x:number;y:number;dx:number;dy:number;t:number;axis:'horizontal'|'vertical'|null;view:ScreenView;context:unknown}|null=null;
   const cancel=()=>{gesture=null;};
   const valid=()=>gesture&&live.current.enabled&&gesture.view===live.current.view&&gesture.context===live.current.context&&!hasSwipeDialog()&&!document.getSelection()?.toString();
   const start=(e:TouchEvent)=>{

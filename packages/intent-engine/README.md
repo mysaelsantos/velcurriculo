@@ -2,7 +2,15 @@
 
 O núcleo de ranking (`src/index.ts`) independe do React. O adaptador `src/vel.ts` usa o contrato fechado do VelCurrículo. Regras locais funcionam sem download, DeepSeek ou servidor. O modelo opcional reconhece intenções; valores continuam sujeitos a extração literal e validação.
 
+A [revisão transversal de preenchimento](docs/estudo-preenchimento-semantico-2026-10-19.md) registra limitações de extração e contexto em frases naturais, a auditoria reproduzível de 199 frases/1.424 execuções e a arquitetura proposta. `npm run audit:intent-all-fields` gera diagnóstico; acrescente `-- --strict` para terminar com erro enquanto houver preenchimentos não realizados ou gravações incorretas. A bateria é exploratória, sem embeddings ou provedor, e não mede a taxa de erro dos usuários.
+
 ## Uso
+
+O preenchimento possui uma [camada comum de extração local](docs/preenchimento-local-validacao-2026-10-19.md), com prioridade do campo explícito, evidência literal e proteção de pendências. A [versão 2 do extrator está ativa como experimento local](docs/preenchimento-local-v2-validacao-2026-10-19.md): aprende campo e valor, usa validadores antes de preencher e pede esclarecimento quando não consegue interpretar. O primeiro checkpoint foi substituído. Preenchimento e novo extrator não dependem de DeepSeek.
+
+A [revisão do motor local](docs/revisao-motor-local-2026-10-19.md) valida preservação de pedidos mistos, referências entre subcampos, completude das frases, Unicode e recuperação de falhas. O serviço consulta o extrator nas partes ainda não entendidas e preserva operações já reconhecidas. A ativação verifica se os relatórios correspondem ao código e aos pesos atuais.
+
+Pedidos de reversão aceitam “Reverta a última alteração”, “Volte como estava”, “Volte atrás”, “Desfaz isso” e formas educadas como “Pode reverter meu telefone?”. Pedidos por campo ou item usam o mesmo histórico e a mesma proteção contra edições manuais posteriores do botão Desfazer. Com uma edição ainda pendente, “Volte como estava” cancela esse pedido; “Reverta a última alteração” desfaz uma edição já aplicada. O histórico interno guarda até 20 pedidos na sessão, em memória. Negação, condições, referências ambíguas e frases escritas explicitamente como conteúdo de um campo não executam reversão. Validação: `npm run test:intent-undo` e `npm run test:intent-undo:browser`.
 
 ```ts
 import { interpret, VEL_CATALOG_VERSION } from './src/vel.js';

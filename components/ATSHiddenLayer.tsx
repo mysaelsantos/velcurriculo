@@ -1,4 +1,5 @@
 import React from 'react';
+import { presentResume } from '../shared/resumePresentation.js';
 import type { ResumeData } from '../types';
 import { MAX_PROFESSIONAL_EXPERIENCES } from '../shared/resumeLimits';
 
@@ -12,7 +13,7 @@ import { MAX_PROFESSIONAL_EXPERIENCES } from '../shared/resumeLimits';
  * invisível para humanos mas legível para parsers de texto de PDF.
  */
 const ATSHiddenLayer = ({ data }: { data: Partial<ResumeData> }) => {
-    const { personalInfo, summary, experiences, education, courses, languages, skills } = data;
+    const { personalInfo, summary, experiences, education, courses, languages, skills } = presentResume(data);
 
     // Formata as experiências em texto estruturado
     const formatExperiences = () => {

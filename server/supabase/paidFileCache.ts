@@ -6,7 +6,7 @@ import { RequestSecurityError } from '../http/requestSecurity.js';
 import { validatePdfResponseSize } from '../http/guards.js';
 // Renderer changes need a new cache namespace so previously paid drafts get fixed files
 // on their next download, without changing their resume hash or payment authorization.
-export const PAID_ENGINE_VERSION = 'canva-2026-10-text-metrics-v3';
+export const PAID_ENGINE_VERSION = 'canva-2026-10-presentation-phone-v4';
 type Claim = { format: CanvaFileFormat; key: string; owned: boolean };
 async function discardIncomplete(claims: Claim[], owner: string) {
  await Promise.allSettled(claims.filter(claim => claim.owned).map(claim => getSupabaseServerClient()
@@ -71,7 +71,7 @@ export async function cachedPaidFiles(resume: ResumeData, resumeHash: string, fo
 // PDF bytes stay in storage rather than in PostgreSQL.
 export async function cachedPaidLegacyPdf(resume: ResumeData, resumeHash: string): Promise<PdfRenderResult> {
  const db=getSupabaseServerClient(),owner=randomUUID();
- const [claim]=await claimFormats('pdfmake-2026-10-security-v1',resumeHash,['pdf'],owner);
+ const [claim]=await claimFormats('pdfmake-2026-10-presentation-phone-v2',resumeHash,['pdf'],owner);
  try {
   if(claim.owned) {
    const {renderResumePdf}=await import('../pdf/resumePdf.js');

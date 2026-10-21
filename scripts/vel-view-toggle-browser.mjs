@@ -28,11 +28,15 @@ try {
     const group = page.getByRole('group', { name: 'Visualização do currículo' });
     await group.waitFor(); await aligned(page); await page.waitForTimeout(450);
     assert.equal((await group.boundingBox()).height, 44);
-    assert.equal((await group.boundingBox()).width, 232);
+    assert.equal((await group.boundingBox()).width, Math.min(312,width-24));
     assert.equal(await page.locator('.vel-view-toggle').evaluate(el=>getComputedStyle(el).animationFillMode),'none');
     await page.screenshot({path:`artifacts/vel-view-toggle/glass-${width}-${reducedMotion}.png`});
     const cv = group.getByRole('button', { name: 'Currículo', exact: true });
     const chat = group.getByRole('button', { name: 'Conversa 43', exact: true });
+    const jobs = group.getByRole('button', { name: 'Vagas', exact: true });
+    assert.equal(await group.getByRole('button').count(),3);
+    await jobs.click(); await aligned(page);
+    assert.equal(await jobs.getAttribute('aria-pressed'),'true');
     assert.equal((await cv.boundingBox()).height, 36, 'Currículo keeps its approved inner height');
     await chat.click(); await aligned(page);
     const chatBox = await chat.boundingBox();

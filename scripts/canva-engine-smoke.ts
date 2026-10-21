@@ -71,7 +71,7 @@ assert(appSource.includes("downloadPaidResume(dataToExport, 'docx', proof)") && 
 assert(appSource.includes('!hasCanvaLabAccess') && appSource.includes('delete window.__velCanvaMainExportForTest'), 'Hook de export Canva nao pode ficar exposto na producao.');
 assert(profilePageSource.includes('downloadPaidResume(resume.resumeSnapshot, format, { bearer: sessionToken })') && !profilePageSource.includes('renderCleanServerPdf'), 'ProfilePage deve baixar o snapshot pelo renderer autorizado.');
 assert(profileModalSource.includes('downloadPaidResume(resume.resumeSnapshot, format, { bearer: sessionToken })') && !profileModalSource.includes('renderCleanServerPdf'), 'ProfileModal deve baixar o snapshot pelo renderer autorizado.');
-assert(publicSiteSource.includes("downloadPaidResume(resume, 'pdf', { publicSlug: slug })") && !publicSiteSource.includes('captureLegacyResumePages'), 'Site publico deve baixar pelo renderer autorizado, sem captura legado.');
+assert(publicSiteSource.includes("downloadPaidResume(sourceResume, 'pdf', { publicSlug: slug })") && publicSiteSource.includes('presentResume(sourceResume)') && !publicSiteSource.includes('captureLegacyResumePages'), 'Site publico deve baixar o snapshot original pelo renderer autorizado e formatar somente a apresentação.');
 const canvaLabSource = readFileSync('components/CanvaLabPage.tsx', 'utf8');
 assert(canvaLabSource.includes('function useHashValue()'), 'Canva Lab deve acompanhar mudancas de hash/query enquanto esta montado.');
 assert(canvaLabSource.includes('getCanvaLabFixture(hashValue)'), 'Fixture QR deve ser recalculada quando o hash mudar.');
@@ -638,7 +638,7 @@ skillPillTexts.forEach(textNode => {
   }
 });
 
-const longSummary = Array.from({ length: 140 }, (_, index) => `linha ${index + 1} com conteudo suficiente para testar split deterministico`).join(' ');
+const longSummary = Array.from({ length: 140 }, (_, index) => `${index===0?'Linha':'linha'} ${index + 1} com conteudo suficiente para testar split deterministico`).join(' ');
 const longDocument = resumeToCanvasDocumentSync(baseResume({
   summary: longSummary,
   experiences: [],
@@ -659,7 +659,7 @@ assertContinuationSectionRulesHaveMaxContentGap(longDocument, 18, 'resumo longo'
 assertContinuationPagesDoNotRepeatHeader(longDocument, 'resumo longo');
 assertTextPreserved(longDocument, 'summary-text', longSummary, 'resumo longo');
 
-const longExperienceDescription = Array.from({ length: 110 }, (_, index) => `experiencia ${index + 1} descreve entrega tecnica com produto e usuario`).join(' ');
+const longExperienceDescription = Array.from({ length: 110 }, (_, index) => `${index===0?'Experiencia':'experiencia'} ${index + 1} descreve entrega tecnica com produto e usuario`).join(' ');
 const longExperienceDocument = resumeToCanvasDocumentSync(baseResume({
   summary: '',
   experiences: [{

@@ -8,7 +8,7 @@ function scan(bytes:Buffer,label:string){
  const value=bytes.toString('utf8');
  for(const[key,secret]of secrets)if(value.includes(secret))hits.push({file:label,kind:'configured:'+key});
  if(/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/.test(value))hits.push({file:label,kind:'private_key'});
- if(/\b(?:sk-proj-[A-Za-z0-9_-]{40,}|APP_USR-\d{8,}-\d{6,}-[A-Za-z0-9]{20,})/.test(value))hits.push({file:label,kind:'provider_key_pattern'});
+ if(/\b(?:sk-proj-[A-Za-z0-9_-]{40,}|APP_USR-\d{8,}-\d{6,}-[A-Za-z0-9]{20,}|GOCSPX-[A-Za-z0-9_-]{20,})/.test(value))hits.push({file:label,kind:'provider_key_pattern'});
  for(const jwt of value.match(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g)||[]){
   try{if(JSON.parse(Buffer.from(jwt.split('.')[1],'base64url').toString()).role==='service_role'){hits.push({file:label,kind:'service_role_jwt'});break;}}catch{}
  }

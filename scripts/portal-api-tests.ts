@@ -1,3 +1,4 @@
+import {googleToken,tokenLabel,googleMetadata} from './helpers/googleAuthFixture';
 import assert from 'node:assert/strict';
 process.env.SUPABASE_URL='https://controlled.supabase.invalid';process.env.SUPABASE_SERVICE_ROLE_KEY='controlled-service-token';process.env.NODE_ENV='test';process.env.ADMIN_EMAILS='';
 const profileId='00000000-0000-4000-8000-000000000001',userId='00000000-0000-4000-8000-000000000002',jobId='00000000-0000-4000-8000-000000000003';
@@ -6,10 +7,10 @@ const calls:Array<{path:string;method:string;body:any;query:URLSearchParams}>=[]
 let rpcFailure:string|null=null,wrongOwner=false,missingJobs=false;
 globalThis.fetch=(async(input:any,init:RequestInit={})=>{
  const url=new URL(String(input));assert.equal(url.hostname,'controlled.supabase.invalid','Only controlled provider requests');
- const headers=new Headers(init.headers),token=headers.get('authorization')?.replace(/^Bearer\s+/i,'');
+ const headers=new Headers(init.headers),token=tokenLabel(headers.get('authorization')?.replace(/^Bearer\s+/i,''));
  const body=typeof init.body==='string'?JSON.parse(init.body):null;calls.push({path:url.pathname,method:init.method||'GET',body,query:url.searchParams});
  const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json'}});
- if(url.pathname==='/auth/v1/user')return ['account','viewer','owner','unconfirmed'].includes(token||'')?json({id:token==='viewer'?'controlled-viewer':userId,email:profile.email,email_confirmed_at:token==='unconfirmed'?null:'2026-10-08',user_metadata:{role:'owner'}}):json({message:'invalid'},401);
+ if(url.pathname==='/auth/v1/user')return ['account','viewer','owner','unconfirmed'].includes(token||'')?json({id:token==='viewer'?'controlled-viewer':userId,email:profile.email,email_confirmed_at:token==='unconfirmed'?null:'2026-10-08',app_metadata:googleMetadata,user_metadata:{role:'owner'}}):json({message:'invalid'},401);
  if(url.pathname.endsWith('/admin_users'))return json([{user_id:url.searchParams.get('user_id')?.slice(3),email:profile.email,role:url.searchParams.get('user_id')==='eq.controlled-viewer'?'viewer':'owner',is_active:true}]);
  if(url.pathname.endsWith('/profile_sessions'))return json([]);
  if(url.pathname.endsWith('/resolve_verified_profile'))return json(profile);
@@ -27,7 +28,7 @@ globalThis.fetch=(async(input:any,init:RequestInit={})=>{
 const {default:handler}=await import('../api/profile.js');
 async function invoke(route:string,token?:string,method='POST',body:any={}){
  let status=0,payload:any;const response={setHeader(){},status(value:number){status=value;return this;},json(value:any){payload=value;return this;}};
- await handler({query:{route},method,body,headers:token?{authorization:'Bearer '+token}:{}} as any,response as any);
+ await handler({query:{route},method,body,headers:token?{authorization:'Bearer '+googleToken(token)}:{}} as any,response as any);
  return {status,payload};
 }
 assert.equal((await invoke('portal-me','account','GET')).payload.access,'account');
@@ -56,4 +57,6 @@ assert.equal((await invoke('admin-portal-settings','viewer','GET')).status,200);
 assert.equal((await invoke('admin-portal-settings','viewer','POST',{settings:[]})).status,403);
 assert.equal((await invoke('portal-upload','viewer','POST',{video:'invalid'})).status,403,'Viewer cannot reach the upload processor');
 assert.equal((await invoke('portal-upload','owner','POST',{video:'invalid'})).status,400);
+for(const route of ['affiliate-login','affiliate-withdraw'])assert.equal((await invoke(route,undefined,'POST',{code:'TEST',pin:'123456'})).status,401);
+for(const route of ['login','setup-pin'])assert.equal((await invoke(route,undefined,'POST',{email:profile.email,pin:'123456'})).status,410);
 console.log('PASS actual portal API: verified account/PIN separation, server identity, malformed actions, unavailable RPCs, published projection, owner-scoped notices and viewer denial; no live provider requests');

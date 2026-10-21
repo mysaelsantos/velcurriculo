@@ -1,4 +1,5 @@
 import UnpaidPrintGuard from './UnpaidPrintGuard';
+import { presentResume } from '../shared/resumePresentation.js';
 import React, { useEffect, forwardRef, useImperativeHandle, useRef, useMemo, useState } from 'react';
 import type { PageData } from '../types';
 import QRCodeComponent from './QRCode';
@@ -38,7 +39,7 @@ interface ResumePreviewProps {
 }
 
 const ResumePreview = forwardRef<any, ResumePreviewProps>(({ data, isDemoMode, isFirstPage, isMeasurement, hideEmptySections, isPrint, enableProtection = false, contentScale = 1, hidePlaceholders = false, onCaptureIntent }, ref) => {
-    const safeData = data || {};
+    const safeData = useMemo(()=>presentResume(data || {}),[data]);
     const { personalInfo, summary, experiences, education, courses, languages, skills = [], style, qrCodeOffsets } = safeData;
 
     const previewRef = useRef<HTMLDivElement>(null);

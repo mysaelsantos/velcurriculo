@@ -1,4 +1,5 @@
 import type { PdfRenderRequest, ResumeData } from '../../types.js';
+import { MIN_RESUME_FONT_SCALE, MIN_RESUME_SPACING_SCALE } from '../../shared/resumeLayoutSettings.js';
 
 export const MAX_JSON_BODY_BYTES = 1_500_000;
 export const MAX_PDF_RESPONSE_BYTES = 3_200_000;
@@ -27,11 +28,15 @@ export function isValidResumePayload(resume: unknown): resume is ResumeData {
   if (candidate.summary !== undefined && (typeof candidate.summary !== 'string' || candidate.summary.length > 20000)) return false;
   if (typeof candidate.style.template !== 'string' || typeof candidate.style.color !== 'string') return false;
   if (!/^#[a-f0-9]{3,8}$/i.test(candidate.style.color) || candidate.style.template.length > 80) return false;
-  for (const key of ['showQRCode', 'showLinkedinQr']) {
+  for (const key of ['showQRCode', 'showLinkedinQr', 'fitToOnePage']) {
     const value = (candidate.style as any)[key];
     if (value !== undefined && typeof value !== 'boolean') return false;
   }
   const arrays = ['experiences', 'education', 'courses', 'languages', 'skills', 'qrLinks'];
+  for (const [key, minimum] of [['fontScale', MIN_RESUME_FONT_SCALE], ['spacingScale', MIN_RESUME_SPACING_SCALE]] as const) {
+    const value = candidate.style[key];
+    if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || value < minimum || value > 1)) return false;
+  }
   for (const key of arrays) {
     const value = (candidate as any)[key];
     if (value !== undefined && (!Array.isArray(value) || value.length > 100)) return false;

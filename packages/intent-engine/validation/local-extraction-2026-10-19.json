@@ -1,0 +1,410 @@
+{
+  "date": "2026-10-19",
+  "direction": "Entirely local filling; no external extraction provider",
+  "modelEnabled": false,
+  "audit": {
+    "cases": 199,
+    "executions": 1424,
+    "counts": {
+      "exact": 1072,
+      "safe_refusal": 352,
+      "missed": 0,
+      "incorrect_write": 0
+    },
+    "limitation": "Synthetic regression cases inspected during development; not real-user or independent generalization accuracy.",
+    "sources": {
+      "scripts/intent-all-fields-audit.ts": "b89b569b57dc7312f69d8aad368dc649ca735c920f445c3bf894ebb40611db96",
+      "packages/intent-engine/catalog.json": "e4a449ca0f53e1b8a2273128741a4a5e3032f70b70b8361fd6e94b1852deb596",
+      "packages/intent-engine/src/analysis.ts": "ea3e1686aea5e9075771c15007d623872a5cba2e6ce19f1d259bf573c692a605",
+      "packages/intent-engine/src/vel.ts": "f33732870cef19d785ced8065653ec34e991c17c4be86f704a593c84c55b463f",
+      "packages/intent-engine/src/extraction.ts": "dd72139f6057cfeda532ca3d3630913077ddb0c4c231448d92a984deceaae653",
+      "packages/intent-engine/src/natural.ts": "c761b5ab09a4edf19602d45143e9dd0bd6b85901e0075dd909e257b0f5b2e05c",
+      "packages/intent-engine/src/semantic.ts": "6325dc5144c8ce8f06ddeb983e8bf242d18c3efb1def335deb3a928b3888b97b",
+      "packages/intent-engine/src/execution.ts": "13a12e39b33088f6797936f70f8989b078c8ae8b5e5fe21c3687e3fbb5e599af",
+      "packages/intent-engine/src/index.ts": "9147bf353266d095e91c6ea563540dc702d6c55cbff9d17a4f1fd09582450f67",
+      "shared/velText.ts": "cf02c3da7b33ad49735a515b483b3f55049ec3a67dafa1e23a99e7cb0f0cfa3e",
+      "shared/velRole.ts": "a1cba18d1f37843256ca8c4964307aaf2456492bccbb57f430f7ba7ca3c5970f",
+      "shared/velChatEdits.ts": "54efcfa2f0d8e16ac87d89ebf18cd4ab02fe2bdb320e64aee6b8120042df6a0c"
+    }
+  },
+  "model": {
+    "task": "Value span extraction; destination resolved by catalog, not by neural labels",
+    "syntheticOnly": true,
+    "seed": 771,
+    "train": 2860,
+    "calibration": 196,
+    "test": {
+      "total": 397,
+      "exact": 274,
+      "accepted": 55,
+      "incorrectAccepted": 9,
+      "missed": 114,
+      "errors": [
+        {
+          "text": "Em relaÃ§Ã£o ao empresa da primeira experiÃªncia, o dado correto seria Mercado Primavera.",
+          "expected": [
+            [
+              68,
+              85
+            ]
+          ],
+          "predicted": []
+        },
+        {
+          "text": "Prefiro informar Instituto Federal para instituiÃ§Ã£o da primeira formaÃ§Ã£o.",
+          "expected": [
+            [
+              17,
+              34
+            ]
+          ],
+          "predicted": []
+        },
+        {
+          "text": "O que deve ficar registrado para nome Ã© Bia Almeida.",
+          "expected": [
+            [
+              40,
+              51
+            ]
+          ],
+          "predicted": []
+        },
+        {
+          "text": "O que deve ficar registrado para fim da primeira experiÃªncia Ã© Jun 2025.",
+          "expected": [
+            [
+              63,
+              71
+            ]
+          ],
+          "predicted": []
+        },
+        {
+          "text": "Prefiro informar 2020 para conclusÃ£o da primeira formaÃ§Ã£o.",
+          "expected": [
+            [
+              17,
+              21
+            ]
+          ],
+          "predicted": []
+        },
+        {
+          "text": "O que deve ficar registrado para resumo Ã© ServiÃ§os administrativos.",
+          "expected": [
+            [
+              42,
+              66
+            ]
+          ],
+          "predicted": []
+        },
+        {
+          "text": "O que deve ficar registrado para empresa da primeira experiÃªncia Ã© FÃ¡brica Beta.",
+          "expected": [
+            [
+              67,
+              79
+            ]
+          ],
+          "predicted": []
+        },
+        {
+          "text": "Prefiro informar Universidade Oeste para instituiÃ§Ã£o da primeira formaÃ§Ã£o.",
+          "expected": [
+            [
+              17,
+              35
+            ]
+          ],
+          "predicted": []
+        },
+        {
+          "text": "O que deve ficar registrado para instituiÃ§Ã£o do segundo curso Ã© Centro de Ensino.",
+          "expected": [
+            [
+              64,
+              80
+            ]
+          ],
+          "predicted": [
+            [
+              71,
+              73
+            ],
+            [
+              74,
+              80
+            ]
+          ]
+        },
+        {
+          "text": "O que deve ficar registrado para estado civil Ã© viÃºva.",
+          "expected": [
+            [
+              48,
+              53
+            ]
+          ],
+          "predicted": []
+        },
+        {
+          "text": "Prefiro informar Jul 2023 para inÃ­cio da primeira experiÃªncia.",
+          "expected": [
+            [
+              17,
+              25
+            ]
+          ],
+          "predicted": []
+        },
+        {
+          "text": "O que deve ficar registrado para habilidade Ã© Vendas.",
+          "expected": [
+            [
+              46,
+              52
+            ]
+          ],
+          "predicted": []
+        }
+      ]
+    },
+    "quantizedTest": {
+      "total": 397,
+      "exact": 274,
+      "accepted": 54,
+      "incorrectAccepted": 8,
+      "missed": 115,
+      "errors": [
+        {
+          "text": "Em relaÃ§Ã£o ao empresa da primeira experiÃªncia, o dado correto seria Mercado Primavera.",
+          "expected": [
+            [
+              68,
+              85
+            ]
+          ],
+          "predicted": []
+        },
+        {
+          "text": "Prefiro informar Instituto Federal para instituiÃ§Ã£o da primeira formaÃ§Ã£o.",
+          "expected": [
+            [
+              17,
+              34
+            ]
+          ],
+          "predicted": []
+        },
+        {
+          "text": "O que deve ficar registrado para nome Ã© Bia Almeida.",
+          "expected": [
+            [
+              40,
+              51
+            ]
+          ],
+          "predicted": []
+        },
+        {
+          "text": "Em relaÃ§Ã£o ao WhatsApp, o dado correto seria 85999887766.",
+          "expected": [
+            [
+              45,
+              56
+            ]
+          ],
+          "predicted": []
+        },
+        {
+          "text": "O que deve ficar registrado para fim da primeira experiÃªncia Ã© Jun 2025.",
+          "expected": [
+            [
+              63,
+              71
+            ]
+          ],
+          "predicted": []
+        },
+        {
+          "text": "Prefiro informar 2020 para conclusÃ£o da primeira formaÃ§Ã£o.",
+          "expected": [
+            [
+              17,
+              21
+            ]
+          ],
+          "predicted": []
+        },
+        {
+          "text": "O que deve ficar registrado para resumo Ã© ServiÃ§os administrativos.",
+          "expected": [
+            [
+              42,
+              66
+            ]
+          ],
+          "predicted": []
+        },
+        {
+          "text": "O que deve ficar registrado para empresa da primeira experiÃªncia Ã© FÃ¡brica Beta.",
+          "expected": [
+            [
+              67,
+              79
+            ]
+          ],
+          "predicted": []
+        },
+        {
+          "text": "Prefiro informar Universidade Oeste para instituiÃ§Ã£o da primeira formaÃ§Ã£o.",
+          "expected": [
+            [
+              17,
+              35
+            ]
+          ],
+          "predicted": []
+        },
+        {
+          "text": "O que deve ficar registrado para instituiÃ§Ã£o do segundo curso Ã© Centro de Ensino.",
+          "expected": [
+            [
+              64,
+              80
+            ]
+          ],
+          "predicted": []
+        },
+        {
+          "text": "O que deve ficar registrado para estado civil Ã© viÃºva.",
+          "expected": [
+            [
+              48,
+              53
+            ]
+          ],
+          "predicted": []
+        },
+        {
+          "text": "Prefiro informar Jul 2023 para inÃ­cio da primeira experiÃªncia.",
+          "expected": [
+            [
+              17,
+              25
+            ]
+          ],
+          "predicted": []
+        }
+      ]
+    },
+    "threshold": 0.99,
+    "calibrationOptions": [
+      {
+        "threshold": 0.8,
+        "total": 196,
+        "exact": 174,
+        "accepted": 69,
+        "incorrectAccepted": 7,
+        "missed": 15
+      },
+      {
+        "threshold": 0.9,
+        "total": 196,
+        "exact": 164,
+        "accepted": 56,
+        "incorrectAccepted": 4,
+        "missed": 28
+      },
+      {
+        "threshold": 0.95,
+        "total": 196,
+        "exact": 158,
+        "accepted": 49,
+        "incorrectAccepted": 3,
+        "missed": 35
+      },
+      {
+        "threshold": 0.97,
+        "total": 196,
+        "exact": 149,
+        "accepted": 40,
+        "incorrectAccepted": 3,
+        "missed": 44
+      },
+      {
+        "threshold": 0.98,
+        "total": 196,
+        "exact": 147,
+        "accepted": 37,
+        "incorrectAccepted": 2,
+        "missed": 47
+      },
+      {
+        "threshold": 0.99,
+        "total": 196,
+        "exact": 141,
+        "accepted": 29,
+        "incorrectAccepted": 0,
+        "missed": 55
+      },
+      {
+        "threshold": 0.995,
+        "total": 196,
+        "exact": 134,
+        "accepted": 22,
+        "incorrectAccepted": 0,
+        "missed": 62
+      },
+      {
+        "threshold": 0.999,
+        "total": 196,
+        "exact": 124,
+        "accepted": 12,
+        "incorrectAccepted": 0,
+        "missed": 72
+      }
+    ],
+    "encoder": "ptbr-slots-532b73cf6a38d65a",
+    "encoderBytes": 34802658,
+    "headBytes": 2068476,
+    "trainedLayers": 4,
+    "epochs": 6,
+    "elapsedSeconds": 309.5,
+    "limitations": "Synthetic templates and literal values split; development families already inspected in earlier failed experiments. Not real-user accuracy or physical Android validation."
+  },
+  "browser": {
+    "encoder": "ptbr-slots-532b73cf6a38d65a",
+    "checkpointEnabled": false,
+    "cases": 40,
+    "spanParity": true,
+    "disabledWeightsNotLoaded": true,
+    "inFlightCancellation": true,
+    "providerCalls": 0,
+    "desktopHeadless": true,
+    "physicalAndroid": false,
+    "p95Ms": 178.0999999642372,
+    "errors": []
+  },
+  "assets": {
+    "version": 1,
+    "path": "extraction/slots-22c8a1d577fcd28d.json",
+    "sha256": "22c8a1d577fcd28d9fefaa6bf8b9f75094e7c86e72e34ec7a681b06e282e52e4",
+    "encoder": "ptbr-slots-532b73cf6a38d65a",
+    "encoderFiles": {
+      "config.json": "42fae0555957a8513db5da742a96e61dcb9543475e83df53cff7c9856c613b79",
+      "LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "NOTICE.json": "65427a38ecb0972d74286e4e00b0ddfa88b15b2dcdeb8e4b12bcfd0c3c0f1452",
+      "special_tokens_map.json": "66715ae6a0dd4aff4fe228bcaaccac6e52c83fd0ba80992c2be7d0e43b362307",
+      "tokenizer.json": "09d31c961bf01224d44d19abfc1e0b116d80debf1614b16b8c88e8dca42df29c",
+      "tokenizer_config.json": "09202f92597826004426d5d01b570cb3acb22dd56e0fc088800a67b27191bb1c",
+      "onnx/model_quantized.onnx": "532b73cf6a38d65ae843d0f055e6980fbd9f95a424f05221724273ab94179ecd"
+    },
+    "experimental": true,
+    "syntheticOnly": true,
+    "enabled": false
+  },
+  "datasetSha256": "ade4adb95473a5e589f4fa259f903ab4a477ec063655f9e217919a228aa19246"
+}

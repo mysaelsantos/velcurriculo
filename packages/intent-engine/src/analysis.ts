@@ -1,5 +1,7 @@
 import { normalize, type Descriptor } from './index.js';
 import { resolveVelGreetingReply } from '../../../shared/velConversation.js';
+import { roleFromDeclaration } from '../../../shared/velRole.js';
+import { canUseLiteralAnswer } from './extraction.js';
 
 export interface MessageAnalysis {
   original: string;
@@ -45,7 +47,7 @@ const spokenActions: Record<string,string> = {
 };
 export const spokenActionPattern = Object.keys(spokenActions).concat(['mantém','incluísse','excluísse','substituísse']).join('|');
 export const requestPrefixPattern = '(?:(?:por favor|por gentileza|gentileza|favor)[,:\\s]+|(?:eu )?(?:quero|queria|preciso|gostaria)(?: de)? que (?:(?:você|voce|vc) )?|(?:eu )?(?:quero|queria|preciso|gostaria de)\\s+|(?:(?:você|voce|vc) )?(?:pode|poderia|consegue|conseguiria)\\s+)';
-const commandAfterGreeting=new RegExp(`^(?:(?:oi{1,3}|ol[aá]|opa|e a[ií]|bom dia|boa tarde|boa noite)(?:[, ]+vel)?(?:[, ]+tudo (?:bem|bom|certo))?|(?:muito )?obrigad[oa]|valeu|sim|ok)(?:[, ]+vel)?[,!.?…]*\\s+(?=${requestPrefixPattern}{0,4}(?:n[aã]o\\s+)?(?:${assignWords.join('|')}|${spokenActionPattern}|remova|remover|retire|retirar|tire|tirar|apague|apagar|exclua|excluir|substitua|copie|mantenha|ative|desative|escreva|gere|melhore|reescreva|revise|meu|minha|me chamo|tenho|sou|estou)\\b)`,'iu');
+const commandAfterGreeting=new RegExp(`^(?:(?:oi{1,3}|ol[aá]|opa|e a[ií]|bom dia|boa tarde|boa noite)(?:[, ]+vel)?(?:[, ]+tudo (?:bem|bom|certo))?|(?:muito )?obrigad[oa]|valeu|sim|ok)(?:[, ]+vel)?[,!.?…]*\\s+(?=${requestPrefixPattern}{0,4}(?:n[aã]o\\s+)?(?:${assignWords.join('|')}|${spokenActionPattern}|desfa[cç]a|desfaz|desfazer|reverta|reverte|reverter|volte|volta|voltar|retorne|retornar|remova|remover|retire|retirar|tire|tirar|apague|apagar|exclua|excluir|substitua|copie|mantenha|ative|desative|escreva|gere|melhore|reescreva|revise|meu|minha|me chamo|tenho|sou|estou)\\b)`,'iu');
 export const stripCommandGreeting=(message:string)=>message.trim().replace(commandAfterGreeting,'');
 /** Only command/field text may be approximated. Literal values are never passed here. */
 export function damerauLevenshtein(a: string, b: string): number {
@@ -105,6 +107,11 @@ export function analyzeMessage(message:string, descriptors:Descriptor[]=[]):Mess
   const n=normalize(outsideQuotes(text));
   result.condition=/\b(?:se (?:voce|achar|for|ficar|puder)|caso|talvez|se necessario|dependendo)\b/.test(n);
   if(result.condition){result.reason='Essa alteração depende de uma condição. Confirme o valor que deseja usar.';return result;}
+  // A self-declared job goal names its own target, even during another intake
+  // step or after “Não, ...”. Never treat its wrapper as a literal field value.
+  const role = /\?\s*$/.test(message) ? undefined : roleFromDeclaration(text)
+    ?? roleFromDeclaration(stripCommandGreeting(message).replace(/[.!…]+$/u, '').trim());
+  if(role !== undefined)text=`Meu cargo é ${role}`;
   const preferred=text.match(/,?\s+mas\s+prefiro\s+ser\s+chamad[oa]\s+de\s+(.+)$/iu);
   if(preferred&&/^(?:mas|,)/.test(outsideQuotes(text).slice(preferred.index).trim())){result.preferredName=preferred[1].trim().replace(/^[“"]|[”"]$/g,'');text=text.slice(0,preferred.index).trim();}
   const correction=text.match(correctionPattern);
@@ -112,7 +119,7 @@ export function analyzeMessage(message:string, descriptors:Descriptor[]=[]):Mess
   const marital=text.match(/^(?:eu )?n[aã]o sou\s+(?:casad[oa]|solteir[oa]|divorciad[oa]|vi[uú]v[oa]),?\s*(?:mas )?sou\s+(casad[oa]|solteir[oa]|divorciad[oa]|vi[uú]v[oa])$/iu);
   if(marital){text=`Meu estado civil é ${marital[1]}`;result.correction=true;}
   // A separately negated instruction must not become part of a literal value.
-  const negativeInstruction='(?:nao|não) (?:(?:quero|desejo|preciso|gostaria de) (?:que (?:(?:voce|você) )?)?)?(?:ativ\\w*|desativ\\w*|lig\\w*|deslig\\w*|ocult\\w*|mostr\\w*|exib\\w*|escond\\w*|habilit\\w*|desabilit\\w*|alter\\w*|mud\\w*|tro\\w*|rem\\w*|apag\\w*|col\\w*|atual\\w*|adic\\w*|excl\\w*|retir\\w*|tir\\w*|limp\\w*|substit\\w*|copi\\w*|defin\\w*|inclu\\w*|corr\\w*|preench\\w*|ajust\\w*|registr\\w*|ponh\\w*|insir\\w*|salv\\w*|deix\\w*|aprimore|reformule|revise|revisar|melhore|melhorar|reescreva|reescrever|escreva|escrever|gere|gerar|adapte|adaptar|use|usar)';
+  const negativeInstruction='(?:nao|não) (?:(?:quero|desejo|preciso|gostaria de) (?:que (?:(?:voce|você) )?)?)?(?:desfa[cç]a|desfaz|desfazer|reverta|reverte|reverter|volte|volta|voltar|retorne|retornar|ativ\\w*|desativ\\w*|lig\\w*|deslig\\w*|ocult\\w*|mostr\\w*|exib\\w*|escond\\w*|habilit\\w*|desabilit\\w*|alter\\w*|mud\\w*|tro\\w*|rem\\w*|apag\\w*|col\\w*|atual\\w*|adic\\w*|excl\\w*|retir\\w*|tir\\w*|limp\\w*|substit\\w*|copi\\w*|defin\\w*|inclu\\w*|corr\\w*|preench\\w*|ajust\\w*|registr\\w*|ponh\\w*|insir\\w*|salv\\w*|deix\\w*|aprimore|reformule|revise|revisar|melhore|melhorar|reescreva|reescrever|escreva|escrever|gere|gerar|adapte|adaptar|use|usar)';
   const negatedTail=outsideQuotes(text).match(new RegExp(',?\\s+(?:mas|e)\\s+'+negativeInstruction+'\\b','iu'));
   if(negatedTail)text=text.slice(0,negatedTail.index).trim();
   result.negated=new RegExp('^(?:'+negativeInstruction+'|nunca)\\b','iu').test(text);
@@ -152,5 +159,5 @@ export function isFreeIntakeAnswer(message:string):boolean {
   if(resolveVelGreetingReply(message))return false;
   const n=normalize(message).replace(/[.!?…]+$/u,'');
   const analysis=analyzeMessage(message);
-  return !/^(?:oi|ola|opa|bom dia|boa tarde|boa noite|obrigad[oa]|valeu|sim|ok|certo|beleza|entendi|tudo bem|nao sei)$/.test(n)&&!analysis.explicit&&!analysis.condition&&!analysis.reason&&!analysis.negated&&!/^(?:trabalhei|atuei|nao|se|caso|esquece|desfaca|deixa|qual|como)\b/.test(n)&&!/[?=:]/.test(message)&&!message.includes('\n');
+  return canUseLiteralAnswer(message)&&!/^(?:oi|ola|opa|bom dia|boa tarde|boa noite|obrigad[oa]|valeu|sim|ok|certo|beleza|entendi|tudo bem|nao sei)$/.test(n)&&!analysis.explicit&&!analysis.condition&&!analysis.reason&&!analysis.negated&&!/^(?:trabalhei|atuei|nao|se|caso|esquece|desfaca|deixa|qual|como)\b/.test(n)&&!/[?=:]/.test(message)&&!message.includes('\n');
 }

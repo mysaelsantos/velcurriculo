@@ -774,6 +774,7 @@ const compareImages = async (
   janelaQr: Janela | null,
   janelasDeTextoJustificado: Janela[],
   pillWindows: Array<Janela & { id: string; fontSize: number }>,
+  continuationBody?: Janela,
 ) => {
   const { default: sharp } = await import('sharp');
   const reference = sharp(referencePath).ensureAlpha();
@@ -823,7 +824,7 @@ const compareImages = async (
   }
   const meanDiff = diff / ((refRaw.length / 4) * 3);
 
-  const janelaCorpo: Janela = { x: 80, y: 420, width: 1300, height: 620 };
+  const janelaCorpo: Janela = continuationBody ?? { x: 80, y: 420, width: 1300, height: 620 };
   const janelaHeader: Janela = { x: 80, y: 80, width: 1200, height: 260 };
 
   const bodyRef = densidadeEscura(refRaw, janelaCorpo);
@@ -948,6 +949,19 @@ cases.push({ label: 'modern-reported-skills', resume: reportedSkills });
 const multilineSkills = structuredClone(reportedSkills);
 multilineSkills.skills = ['Organização, comunicação e atendimento ao cliente com planejamento de atividades e acompanhamento de equipes de trabalho '.repeat(3), ...reportedSkills.skills];
 cases.push({ label: 'modern-multiline-skills', resume: multilineSkills });
+for (const template of ['template-modern', 'template-classic', 'template-minimalist'] as const) {
+  const resume = structuredClone(PERFIS[0].resume);
+  resume.style.template = template;
+  resume.style.fitToOnePage = true;
+  resume.personalInfo.profilePicture = '/perfil.png';
+  resume.experiences = Array.from({ length: template === 'template-minimalist' ? 5 : 4 }, (_, i) => ({ ...resume.experiences[0], id: `fit-${i}` }));
+  cases.push({ label: `${template}-fit`, resume });
+  const manual = structuredClone(resume);
+  delete manual.style.fitToOnePage;
+  manual.style.fontScale = .95;
+  manual.style.spacingScale = .85;
+  cases.push({ label: `${template}-manual`, resume: manual });
+}
 
 let vite: ChildProcess | null = null;
 const rendered: string[] = [];
@@ -1018,6 +1032,12 @@ try {
         const pillWindows = textosDaPagina(browserResult.documentModel.pages[pageIndex].nodes)
           .filter(({ node }) => node.id.startsWith('skills-pill-text-'))
           .map(({ node, x, y }) => ({ id: node.id, fontSize: node.fontSize, x: Math.floor(x * ESCALA_PAGINA), y: Math.floor(y * ESCALA_PAGINA), width: Math.ceil(node.width * ESCALA_PAGINA), height: Math.ceil(node.height * ESCALA_PAGINA) }));
+        // Continuação curta pode terminar antes de y=420. Mede a união dos textos
+        // reais da referência, sem relaxar as tolerâncias nem aceitar comparação vazia.
+        const textBoxes = textosDaPagina(browserResult.documentModel.pages[pageIndex].nodes).filter(({node}) => node.text.trim());
+        const top = Math.max(0, Math.floor(Math.min(...textBoxes.map(b => b.y)) * ESCALA_PAGINA) - 4);
+        const bottom = Math.min(PAGINA_ALTURA_PX, Math.ceil(Math.max(...textBoxes.map(b => b.y + b.node.height)) * ESCALA_PAGINA) + 4);
+        const continuationBody = pageIndex > 0 ? {x:0,y:top,width:PAGINA_LARGURA_PX,height:bottom-top} : undefined;
         const comparison = await compareImages(
           referencePaths[pageIndex],
           pngPath,
@@ -1025,6 +1045,7 @@ try {
           janelaDoQr(browserResult.documentModel, pageIndex),
           janelasJustificadas(browserResult.documentModel, pageIndex),
           pillWindows,
+          continuationBody,
         );
         pillComparisons += pillWindows.length;
         rendered.push(

@@ -6,6 +6,7 @@ import {
 } from '../services/canvaDocument';
 import { createCanvasQrContract } from '../services/canvaQrContract';
 import { A4_HEIGHT_PX, A4_WIDTH_PX } from '../shared/a4';
+import { resumeText } from '../shared/resumePresentation';
 import type { ResumeData, Style } from '../types';
 
 type QrMode = 'none' | 'linkedin' | 'whatsapp' | 'both' | 'invalid';
@@ -495,12 +496,19 @@ function assertDocument(
   if (inlineSkillNodes.length > 0) {
     const renderedSkills = inlineSkillNodes.map(node => String(node.text || '')).join('\n');
     const normalizedRenderedSkills = renderedSkills.replace(/\s+/g, ' ');
+    const renderedCharacters = renderedSkills.replace(/\s/g, '');
     (resume.skills || []).forEach(skill => {
-      const value = String(skill || '').trim();
+      const value = resumeText(String(skill || '').trim());
       if (!value) return;
       const family = documentModel.theme.template === 'template-minimalist' ? 'Lato' : 'Poppins';
       const normalizedValue = value.replace(/\s+/g, ' ');
-      if (measureCanvasText(value, 14, '400', family) < 520 && !normalizedRenderedSkills.includes(normalizedValue)) {
+      if (!renderedCharacters.includes(value.replace(/\s/g, ''))) {
+        failures.push(`${label}: skill perdeu caracteres: ${value.slice(0, 80)}`);
+      }
+      // A QR column may be narrower than the full page. Long words may wrap,
+      // but short skills that fit every available line must stay whole.
+      const fitsAvailableLines = inlineSkillNodes.every(node => measureCanvasText(value, node.fontSize, node.fontWeight, node.fontFamily || family, node.letterSpacing || 0) + 16 < node.width);
+      if (fitsAvailableLines && !normalizedRenderedSkills.includes(normalizedValue)) {
         failures.push(`${label}: skill curta foi quebrada/cortada: ${value.slice(0, 80)}`);
       }
     });

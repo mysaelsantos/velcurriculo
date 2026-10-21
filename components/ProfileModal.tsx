@@ -1,10 +1,11 @@
-import { downloadPaidResume, profilePaymentProofs } from '../services/paidDownloads';
-import React, { useEffect, useMemo, useState } from 'react';
+import { downloadPaidResume } from '../services/paidDownloads';
+import React, { useMemo, useState } from 'react';
 import { Download, ExternalLink, FileText, Globe2, Lock, LogOut, Save, UserRound } from 'lucide-react';
 import type { PublicResumeSite, ResumeData, UserProfile, UserResume } from '../types';
 import { downloadCanvaResumePdf } from '../services/canvaPdfDownload';
 import { downloadCanvaResumeDocx } from '../services/canvaDocxExport';
 import { useProfileSession } from './useProfileSession';
+import {GoogleSignInButton} from './GoogleSignInButton';
 import { ProfileLoadError } from './ProfileLoadError';
 
 type DashboardResume = UserResume & { renderToken?: string | null };
@@ -39,8 +40,6 @@ function profileFromResume(resume?: ResumeData | null) {
 }
 
 export default function ProfileModal({ isOpen, onClose, initialEmail = '', setupToken, showToast }: ProfileModalProps) {
-  const [email, setEmail] = useState(initialEmail);
-  const [pin, setPin] = useState('');
   const [isSavingSite, setIsSavingSite] = useState(false);
   const [selectedResumeId, setSelectedResumeId] = useState('');
   const [slug, setSlug] = useState('');
@@ -72,28 +71,13 @@ export default function ProfileModal({ isOpen, onClose, initialEmail = '', setup
     () => dashboard?.resumes.find(resume => resume.id === selectedResumeId) || dashboard?.resumes[0],
     [dashboard?.resumes, selectedResumeId]
   );
-  const selectedBase = profileFromResume(selectedResume?.resumeSnapshot);
+  const selectedBase = {...profileFromResume(selectedResume?.resumeSnapshot),photo:dashboard?.profile.avatarUrl||profileFromResume(selectedResume?.resumeSnapshot).photo};
   const canOpenSavedSite = Boolean(
     dashboard?.site?.isPublished
     && dashboard.site.slug
     && dashboard.site.slug === slug
     && dashboard.site.resumeId === selectedResume?.id
   );
-
-  useEffect(() => {
-    if (!isOpen) return;
-    setEmail(initialEmail || email);
-  }, [isOpen]);
-
-  const submitAccess = async () => {
-    try {
-      if(!await authenticate({email,pin,setupToken,paymentProofs:profilePaymentProofs()}))return;
-      setPin('');
-      showToast(setupToken ? 'PIN criado. Seu perfil está pronto.' : 'Perfil aberto com sucesso.', 'success');
-    } catch (error) {
-      showToast((error as Error).message, 'error');
-    }
-  };
 
   const downloadResume = async (resume: DashboardResume, format: 'pdf' | 'docx' = 'pdf') => {
     if (!resume.resumeSnapshot) {
@@ -168,15 +152,11 @@ export default function ProfileModal({ isOpen, onClose, initialEmail = '', setup
         {!sessionToken ? (
           <div className="mx-auto max-w-md p-6">
             <div className="mb-5 rounded-2xl bg-blue-50 p-4 text-sm text-blue-900">
-              {setupToken ? 'Crie um PIN numérico de 6 dígitos para acessar seu perfil.' : 'Entre com o e-mail do currículo e seu PIN numérico.'}
+              Entre com Google para acessar seus currículos e seu site.
             </div>
-            <label className="mb-2 block text-sm font-semibold text-gray-700">E-mail</label>
-            <input value={email} onChange={event => setEmail(event.target.value)} className="mb-4 w-full rounded-xl border border-gray-200 px-4 py-3 outline-none focus:border-blue-500" />
-            <label className="mb-2 block text-sm font-semibold text-gray-700">PIN de 6 dígitos</label>
-            <input value={pin} onChange={event => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" type="password" className="mb-5 w-full rounded-xl border border-gray-200 px-4 py-3 tracking-[0.35em] outline-none focus:border-blue-500" />
-            <button onClick={submitAccess} disabled={isLoading || pin.length !== 6} className="w-full rounded-full bg-blue-700 px-5 py-3 font-bold text-white hover:bg-blue-800 disabled:bg-blue-300">
-              {isLoading ? 'Aguarde...' : setupToken ? 'Criar PIN e entrar' : 'Entrar'}
-            </button>
+            <p className="mb-5 text-sm text-gray-500">Use a conta Google com o mesmo e-mail da compra.</p>
+            <GoogleSignInButton onClick={()=>void authenticate()} busy={isLoading}/>
+            {loadError&&<p role="alert">{loadError}</p>}
           </div>
         ) : loadError && !dashboard ? (
           <ProfileLoadError message={loadError} onRetry={()=>void loadDashboard(sessionToken)} onLogout={logout} />

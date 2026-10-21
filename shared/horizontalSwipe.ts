@@ -8,6 +8,8 @@ export function swipeAxis(dx:number,dy:number):'horizontal'|'vertical'|null {
 export function horizontalSwipe(dx:number,dy:number,threshold=64):SwipeDirection|null {
  return Math.abs(dx)>=threshold&&swipeAxis(dx,dy)==='horizontal'?(dx<0?'left':'right'):null;
 }
-export function viewAfterSwipe(view:'cv'|'chat',direction:SwipeDirection):'cv'|'chat'|null {
- return view==='cv'&&direction==='left'?'chat':view==='chat'&&direction==='right'?'cv':null;
+export type ScreenView='cv'|'chat'|'jobs';
+export function viewAfterSwipe(view:ScreenView,direction:SwipeDirection):ScreenView|null {
+ const views:ScreenView[]=['cv','chat','jobs'];
+ return views[views.indexOf(view)+(direction==='left'?1:-1)]??null;
 }

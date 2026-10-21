@@ -18,6 +18,7 @@
  * le nao tem valor nenhum. Por isso a URL vai limpa.
  */
 import type { ResumeData } from '../types.js';
+import { brazilPhone } from './brazilPhone.js';
 import { getQrPlatform, MAX_QR_TOTAL, normalizeQrUrl, qrPlatformIconFile } from './qrPlatforms.js';
 
 export const QR_ERROR_CORRECTION = 'M' as const;
@@ -56,7 +57,10 @@ export function buildLinkedinQrUrl(linkedin?: string): string {
 }
 
 export function buildWhatsappQrUrl(phone?: string): string {
+  const parsed=brazilPhone(String(phone||''));
+  if(parsed)return `https://wa.me/${parsed.international}`;
   const digits = String(phone || '').replace(/\D/g, '');
+  if(!/^[\d\s()+.-]+$/.test(String(phone||''))||String(phone).trim().startsWith('+'))return '';
   if (digits.length < 10 || digits.length > 11) return '';
   return `https://wa.me/55${digits}`;
 }

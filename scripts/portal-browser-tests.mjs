@@ -5,16 +5,18 @@ assert(['localhost','127.0.0.1','[::1]'].includes(new URL(origin).hostname));
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE_PATH?pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href:'playwright');
 const browser=await chromium.launch({channel:'chrome',headless:true});
 const storageKey='@velcurriculo:profile_session_v1';
+const makeToken=n=>[Buffer.from('{}').toString('base64url'),Buffer.from(JSON.stringify({amr:[{method:'oauth'}],n})).toString('base64url'),'controlled'].join('.');
+const accountToken=makeToken(1),refreshedToken=makeToken(2);
 const profile={id:'controlled-profile',email:'controlled@example.invalid',name:'Controlled User',pinSet:true};
 const job={id:'controlled-job',title:'Controlled opportunity',company:'Example',description:'Description',status:'published',tags:[],featured:false,createdAt:'2026-10-08',applyUrl:'https://example.invalid/apply'};
 const resume={id:'controlled-resume',profileId:profile.id,product:'pdf_plus_site',resumeHash:'controlled-hash',createdAt:'2026-10-08',resumeSnapshot:{personalInfo:{name:'Controlled Resume',jobTitle:'Developer'},experiences:[],education:[],skills:[]}};
 const initial={access:'account',profile,resumes:[resume],site:null,suggestedSlug:'controlled-user',jobs:[job],savedJobs:[],applications:[],notifications:[]};
 try{
- for(const scenario of ['anonymous','purchase','recovery','account']){
+ for(const scenario of ['anonymous','recovery','account']){
   const page=await browser.newPage({viewport:{width:390,height:844}}),errors=[],calls=[];
   page.on('pageerror',error=>errors.push(error.message));
   let dashboardStatus=scenario==='recovery'?503:200,malformed=false,saveFails=false,siteFails=true,applicationFails=true,hold=false,release;
-  const dashboard=structuredClone({...initial,access:scenario==='account'?'account':'purchase'});
+  const dashboard=structuredClone({...initial,access:'account'});
   await page.route('**/*',async route=>{
    const request=route.request(),url=new URL(request.url());
    if(url.origin!==origin)return route.abort();
@@ -36,24 +38,24 @@ try{
    return fulfill({message:'Unexpected controlled API'},500);
   });
   await page.goto(origin+'/?ui=vel',{waitUntil:'networkidle'});
-  await page.evaluate(async({scenario,storageKey})=>{
+  await page.evaluate(async({scenario,storageKey,accountToken,refreshedToken})=>{
+   const {default:Portal}=await import('/components/portal/VelPortal.tsx');
    const resources=performance.getEntriesByType('resource').map(entry=>entry.name);
    const reactModule=await import(resources.find(url=>/\/react.js\?/.test(url))),React=reactModule.default??reactModule;
    const client=await import(resources.find(url=>/\/react-dom_client.js\?/.test(url)));
-   const {supabaseBrowser}=await import('/services/supabaseClient.ts');
+   const {supabaseBrowser}=await import(resources.filter(url=>/\/services\/supabaseClient\.ts(?:\?|$)/.test(url)).at(-1)||'/services/supabaseClient.ts');
    if(supabaseBrowser){
-    const controlled={access_token:'controlled-account',user:{id:'controlled-auth-user'}};
-    supabaseBrowser.auth.getSession=async()=>({data:{session:scenario==='account'?controlled:null},error:null});
+    const controlled={access_token:accountToken,user:{id:'controlled-auth-user',app_metadata:{provider:'google'}}};
+    supabaseBrowser.auth.getSession=async()=>({data:{session:scenario==='anonymous'?null:controlled},error:null});
     supabaseBrowser.auth.signOut=async()=>({error:null});
-    supabaseBrowser.auth.onAuthStateChange=callback=>{window.emitPortalAuth=(event,token)=>callback(event,{...controlled,access_token:token});return {data:{subscription:{unsubscribe(){}}}};};
+    supabaseBrowser.auth.onAuthStateChange=callback=>{window.emitPortalAuth=(event,token)=>callback(event,{...controlled,access_token:token==='controlled-refreshed'?refreshedToken:token});return {data:{subscription:{unsubscribe(){}}}};};
    }
    localStorage.removeItem(storageKey);
    if(['purchase','recovery'].includes(scenario))localStorage.setItem(storageKey,JSON.stringify({token:'controlled-purchase'}));
-   const {default:Portal}=await import('/components/portal/VelPortal.tsx');
    document.getElementById('root')?.remove();const host=document.createElement('div');document.body.append(host);
    const root=(client.createRoot??client.default.createRoot)(host);let mount=0;
    window.remountPortal=()=>root.render(React.createElement(Portal,{key:++mount}));window.remountPortal();
-  },{scenario,storageKey});
+  },{scenario,storageKey,accountToken,refreshedToken});
   await page.getByText('Controlled portal',{exact:true}).waitFor();
   assert.equal(await page.getByText('Agendar',{exact:true}).count(),0);
   assert.equal(await page.getByText('Assinaturas',{exact:true}).count(),0);
@@ -65,31 +67,26 @@ try{
    await page.getByRole('button',{name:'Vagas',exact:true}).click();await page.getByText(job.title,{exact:true}).waitFor();
    await page.getByRole('button',{name:'Salvar',exact:true}).click();await page.getByRole('heading',{name:'Meu Perfil'}).waitFor();
    assert.equal(calls.filter(call=>call.method!=='GET'&&/^\/api\/(portal|profile)\//.test(call.path)).length,0,'Anonymous action requires login before mutation');
-   await page.getByRole('button',{name:'Usar PIN',exact:true}).click();await page.getByLabel('E-mail',{exact:true}).fill(profile.email);await page.getByLabel('PIN',{exact:true}).fill('1234');
-   await page.locator('form').getByRole('button',{name:'Entrar',exact:true}).click();await page.getByRole('button',{name:'Currículos',exact:true}).click();await page.getByText('Controlled Resume',{exact:true}).waitFor();
+   await page.getByRole('button',{name:'Continuar com Google',exact:true}).waitFor();assert.equal(await page.locator('input[type=password]').count(),0);
   }else if(scenario==='recovery'){
    await page.getByText('Controlled temporary failure',{exact:true}).waitFor();
-   assert(await page.evaluate(key=>localStorage.getItem(key),storageKey),'Outage preserves session');
+   assert.equal(await page.getByRole('button',{name:'Sair',exact:true}).count(),1,'Outage preserves Google identity');
    dashboardStatus=200;await page.getByRole('button',{name:'Tentar novamente',exact:true}).click();await page.getByText('Controlled Resume',{exact:true}).waitFor();
    for(const invalid of [true,'nested']){
     malformed=invalid;await page.evaluate(()=>window.remountPortal());await page.getByText('Não foi possível carregar seu portal. Tente novamente.',{exact:true}).waitFor();
-    assert(await page.evaluate(key=>localStorage.getItem(key),storageKey),'Malformed response preserves session');
+    assert.equal(await page.getByRole('button',{name:'Sair',exact:true}).count(),1,'Malformed response preserves Google identity');
     malformed=false;await page.getByRole('button',{name:'Tentar novamente',exact:true}).click();await page.getByText('Controlled Resume',{exact:true}).waitFor();
    }
    await page.getByRole('button',{name:'Sair',exact:true}).click();
    assert.equal(await page.evaluate(key=>localStorage.getItem(key),storageKey),null);
    assert.equal(await page.getByText('Controlled Resume',{exact:true}).count(),0,'Logout clears private data immediately');
-  }else if(scenario==='purchase'){
+  }else{
    await page.getByText('Controlled Resume',{exact:true}).waitFor();
-   await page.getByRole('button',{name:'Avisos',exact:true}).click();await page.getByRole('heading',{name:'Seus avisos',exact:true}).waitFor();
-   assert.equal(calls.filter(call=>call.path.includes('notifications')).length,0,'Purchase session does not load account notices');
    await page.getByRole('button',{name:'Site',exact:true}).click();await page.getByLabel('Apresentação',{exact:true}).fill('Preserved site draft');
    await page.getByRole('button',{name:'Salvar site',exact:true}).click();await page.getByText('Controlled site failure',{exact:true}).waitFor();
    assert.equal(await page.getByLabel('Apresentação',{exact:true}).inputValue(),'Preserved site draft');
    siteFails=false;await page.getByRole('button',{name:'Salvar site',exact:true}).click();await page.getByText('Site salvo.',{exact:true}).waitFor();
-   assert.equal(calls.find(call=>call.path==='/api/profile/site').token,'Bearer controlled-purchase');
-  }else{
-   await page.getByText('Controlled Resume',{exact:true}).waitFor();
+   assert.equal(calls.find(call=>call.path==='/api/portal/site').token,'Bearer '+accountToken);
    await page.getByRole('button',{name:'Vagas',exact:true}).click();await page.getByText(job.title,{exact:true}).waitFor();
    saveFails=true;await page.getByRole('button',{name:'Salvar',exact:true}).click();await page.getByText('Controlled save failure',{exact:true}).waitFor();
    assert.equal(await page.getByRole('button',{name:'Salva',exact:true}).count(),0,'Failed API cannot claim saved state');
@@ -106,7 +103,7 @@ try{
    applicationFails=false;await dialog.getByRole('button',{name:'Salvar no perfil',exact:true}).click();await page.getByText('Registro salvo no seu perfil.',{exact:true}).waitFor();
    const submitted=calls.filter(call=>call.path==='/api/portal/job-application').at(-1);
    assert.equal(submitted.body.status,'started','Tracking is not falsely recorded as an external application');
-   assert.equal(submitted.token,'Bearer controlled-refreshed','Following action uses refreshed token');
+   assert.equal(submitted.token,'Bearer '+refreshedToken,'Following action uses refreshed token');
    hold=true;await page.getByRole('button',{name:'Salva',exact:true}).click();
    await page.waitForFunction(()=>document.querySelector('.vel-portal-actions button:disabled'));
    await page.getByRole('button',{name:'Sair',exact:true}).click();release();

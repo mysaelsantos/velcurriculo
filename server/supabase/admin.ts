@@ -1,6 +1,7 @@
 import { hashPin } from '../security/pins.js';
 import { checkAuthServiceError } from '../http/requestSecurity.js';
 import { getSupabaseServerClient, hasSupabaseServerConfig } from './serverClient.js';
+import {isGoogleSession} from '../../shared/googleIdentity.js';
 
 const PDF_BUCKET = process.env.SUPABASE_PDF_BUCKET || 'pdf-renders';
 
@@ -35,6 +36,7 @@ export async function verifySupabaseAdmin(token: string): Promise<AdminSession |
   const { data, error } = await supabase.auth.getUser(token);
   checkAuthServiceError(error);
   if (error || !data.user?.email || !data.user.email_confirmed_at) return null;
+  if (!isGoogleSession(data.user, token)) return null;
 
   const email = data.user.email.toLowerCase();
   const userId = data.user.id;

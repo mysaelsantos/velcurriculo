@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ClipboardCheck, UserRoundPlus } from 'lucide-react';
+import ResumeLayoutCard from '../../components/ResumeLayoutCard';
+import { withResumeScales } from '../../shared/resumeLayoutSettings';
+import { ClipboardCheck, FileText, UserRoundPlus } from 'lucide-react';
 import QRCode from 'qrcode';
 import PaymentConfirmation from '../../components/PaymentConfirmation';
 import { PublicInformationLink } from '../public/PublicInformationLinks';
-import { PUBLIC_DOCUMENTS } from '../../shared/publicInformation';
+import { PUBLIC_CONTACT, PUBLIC_DOCUMENTS } from '../../shared/publicInformation';
+import { COUPON_REJECTIONS, COUPON_TERMS } from '../../shared/velCouponPolicy';
 import VoiceInput from './VoiceInput';
 import GradualBlur from './GradualBlur';
 import type { Education, Experience } from '../../types';
@@ -25,6 +28,7 @@ import { MAX_QR_TOTAL, QR_LINK_MAX_URL, QR_SITE_GLOBE_MARKUP, buildQrLinkUrl, ge
 import {resolveImportedSocial} from '../../shared/importSocials';
 import { QR_GLYPHS } from '../../shared/qrPlatformGlyphs';
 import { noDashes } from '../../shared/velText';
+import { isJokeName } from '../../shared/velJokeNames';
 import { isAiSessionBlockedError } from '../../services/velAiSession';
 
 const MUTED = '#8a94a6';
@@ -88,7 +92,7 @@ export function useStepMeta(v: VelFlow): StepMeta {
       };
     }
     case 'ctpsHelp': return { ok: true, label: 'Entendi', ...sub('Siga os passos no app Carteira de Trabalho Digital'), go: () => v.setFlow(f => ({ ...f, step: 'ctps', dir: -1 })) };
-    case 'name': return { ok: words >= 2, ...(words === 1 ? sub('Inclua também o sobrenome', WARN) : sub('Como vai aparecer no topo do currículo')), go: commit('name') };
+    case 'name': return { ok: words >= 2 || (v.flow.phase === 1 && isJokeName(p.name)), ...(words === 1 ? sub('Inclua também o sobrenome', WARN) : sub('Como vai aparecer no topo do currículo')), go: commit('name') };
     case 'role': return { ok: !!p.jobTitle.trim(), ...sub(p.jobTitle ? `Selecionado: ${p.jobTitle}` : 'Escolha ou digite o seu'), go: commit('role') };
     case 'bin': return { auto: true, ...sub('Escolha uma opção') };
     case 'exp': return { ok: !!(exp?.jobTitle.trim() && exp?.company.trim()), ...sub('Cargo e empresa'), go: commit('exp') };
@@ -109,6 +113,17 @@ export function useStepMeta(v: VelFlow): StepMeta {
     case 'cnh': return { ok: !!p.cnh, sec: 'Pular', ...sub(p.cnh === 'Não possuo' ? 'Não vai aparecer no currículo' : 'Opcional · toque na categoria'), go: commit('cnh') };
     case 'contact': return { ok: emailValid || phoneValid, sec: 'Pular', ...(p.email.includes('@') && !emailValid ? sub('Confira o e-mail', ERR) : sub('Informe um e-mail ou telefone')), go: commit('contact') };
     case 'style': return { ok: !v.picker, auto: v.picker, ...sub(v.picker ? 'Ajuste o tom do currículo' : 'Veja a mudança no currículo'), go: commit('style') };
+    case 'layout': return { ok: true, label: 'Pronto', ...sub('Foto e QR Codes mantêm o tamanho'), go: v.close };
+    case 'coupon': {
+      const withoutCoupon=!v.coupon.trim()&&['pay','pix'].includes(flow.returnStep||'');
+      return {
+      ok:true, disabled:v.couponBusy||(!withoutCoupon&&!v.appliedCoupon&&(!v.coupon.trim()||!emailValid)),
+      label:v.appliedCoupon?'Pronto':v.couponBusy?'Validando…':withoutCoupon?'Continuar sem cupom':'Validar cupom',busy:v.couponBusy,
+      doneColor:!!v.appliedCoupon,
+      ...sub(''),
+      go:()=>{if(v.appliedCoupon||withoutCoupon)v.finishCoupon();else void v.applyCoupon();},
+    };}
+    case 'couponTerms': return { ok:true, label:'Entendi', ...sub(''), go:()=>v.setFlow(f=>({...f,step:'coupon',dir:-1})) };
     case 'photo': return { ok: !!p.profilePicture && !v.cropping, auto: v.cropping, sec: 'Pular', ...sub(v.cropping ? 'Arraste para posicionar e use o zoom' : p.profilePicture ? 'Ficou ótima' : 'Toque no círculo para enviar'), go: commit('photo') };
     case 'langs': return { ok: resume.languages.length > 0 && resume.languages.every(l=>LANG_LEVELS.includes(l.proficiency as typeof LANG_LEVELS[number])), sec: 'Não falo outro idioma', ...sub(resume.languages.length ? resume.languages.map(l => l.language).join(', ') : 'Toque para adicionar'), go: commit('langs') };
     case 'skills': return { ok: resume.skills.length > 0, sec: 'Pular', ...sub(resume.skills.length ? `${resume.skills.length} adicionadas` : 'Toque nas sugestões ou digite'), go: commit('skills') };
@@ -129,7 +144,7 @@ export function useStepMeta(v: VelFlow): StepMeta {
     case 'pay':
       if (v.checkoutDocument === 'privacy') return { ok: true, label: 'Voltar ao pagamento', ...sub('Saiba como seus dados são usados'), go: () => v.setCheckoutDocument(null) };
       if (v.terms) return { ok: true, label: 'Li e concordo', ...sub('Leia atentamente as condições de tratamento dos seus dados'), go: () => { v.setAgree(true); v.setTerms(false); } };
-      return { ok: v.agree && emailValid, sec: 'Continuar', ...sub('Pague uma vez e baixe em todos os formatos'), go: () => { void v.startPix(); } };
+      return { ok: v.agree && emailValid, disabled:v.couponBusy||v.couponNeedsValidation, sec: 'Continuar', ...sub(v.couponBusy||v.couponNeedsValidation?'Confirmando seu cupom…':'Pague uma vez e baixe em todos os formatos'), go: () => { void v.startPix(); } };
     case 'pix': {
       if (v.pixState === 'confirmed') return { auto: true, sub: '', subColor: '#fff' };
       const ready = v.pixState === 'waiting' || v.pixState === 'checking';
@@ -144,6 +159,8 @@ export function useStepMeta(v: VelFlow): StepMeta {
       };
     }
     case 'download': return { auto: true, ...(v.isPaid && !Object.keys(v.dl).length ? sub('Pagamento confirmado · escolha o formato', '#067647') : sub('Escolha o formato')) };
+    case 'googleLogin': return { auto: true, sub: '', subColor: MUTED };
+    case 'ownerChange': return { auto: true, sub: '', subColor: MUTED };
     case 'rate': return {
       ok: v.rating > 0, sec: 'Agora não', label: 'Enviar avaliação',
       ...sub(v.rating ? ['Ruim', 'Pode melhorar', 'Bom', 'Muito bom', 'Excelente'][v.rating - 1] : 'Toque nas estrelas', v.rating ? '#0f1729' : MUTED),
@@ -233,7 +250,7 @@ type ListOption = { value: string; label: string; hint?: string };
  * se desenha, rola e escolhe. O preventDefault no mousedown impede que tocar numa opção tire o
  * foco de quem a abriu.
  */
-function OptionList({ id, options, active, selected, onActive, onPick, maxHeight, empty }: {
+export function OptionList({ id, options, active, selected, onActive, onPick, maxHeight, empty }: {
   id: string; options: ListOption[]; active: number; selected?: string;
   onActive: (i: number) => void; onPick: (value: string) => void; maxHeight?: number; empty?: string;
 }) {
@@ -1457,6 +1474,7 @@ function StepStyle({ v, meta }: { v: VelFlow; meta: StepMeta }) {
       <StepTitle title={v.picker ? 'Escolha uma cor' : 'Escolha o visual'} meta={meta} />
       {!v.picker ? (
         <div style={col(16)}>
+          <button type="button" onClick={() => v.openStep('layout', true)} style={{ ...pill(false), fontSize: 13 }}>Ajustar espaços e fontes</button>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gap: 10 }}>
             {[
               { ...TEMPLATES[1], headH: 18, headBg: style.color, pad: '0 0 6px', align: 'flex-start' },
@@ -1791,6 +1809,40 @@ function StepSummary({ v, meta }: { v: VelFlow; meta: StepMeta }) {
 
 /* --- Pagamento (somente Pix) --- */
 
+function StepCoupon({v,meta}:{v:VelFlow;meta:StepMeta}) {
+  const [showEmail]=useState(()=>!isEmailValid(v.resume.personalInfo.email));
+  return <section aria-label="Cupom de desconto" style={col(14)}>
+    <StepTitle title="Cupom de desconto" meta={meta} />
+    <div style={{position:'relative'}}>
+      <input aria-label="Código do cupom" aria-describedby={v.couponMsg?'vel-coupon-feedback':undefined} aria-invalid={!!v.couponMsg&&!v.couponMsg.ok&&!!v.couponMsg.reason&&!['validation_error','invalid_email'].includes(v.couponMsg.reason)} className="vel-input" autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={64} value={v.coupon} disabled={v.couponBusy} onChange={e=>v.setCoupon(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();if(!meta.disabled)meta.go?.();}}} placeholder="Digite o código" style={inputStyle(50,{fontSize:16,paddingRight:46})}/>
+      {!!v.coupon&&<button type="button" aria-label="Limpar cupom" disabled={v.couponBusy} onClick={()=>v.setCoupon('')} style={{position:'absolute',right:8,top:7,width:36,height:36,border:0,borderRadius:999,background:'transparent',color:MUTED,fontSize:22,cursor:'pointer'}}>×</button>}
+    </div>
+    {showEmail&&<input aria-label="Seu e-mail" className="vel-input" type="email" autoComplete="email" disabled={v.couponBusy} value={v.resume.personalInfo.email} onChange={e=>v.setPersonal('email',e.target.value.trim().toLowerCase())} placeholder="Seu e-mail para validar" style={inputStyle(50,{fontSize:15})}/>}
+    {v.couponMsg&&<div id="vel-coupon-feedback" role={v.couponMsg.ok?'status':'alert'} style={{...col(4),fontSize:13,lineHeight:1.5,textAlign:'center',color:v.couponMsg.ok?'#067647':ERR}}>
+      {!v.couponMsg.ok&&v.couponMsg.reason&&<strong style={{fontWeight:600}}>{COUPON_REJECTIONS[v.couponMsg.reason].title}</strong>}
+      <span>{v.appliedCoupon?`Cupom aplicado · Total ${formatBRL(v.price)}`:v.couponMsg.text}</span>
+    </div>}
+    <button type="button" aria-label="Regras dos cupons" className="vel-hover-gray" onClick={()=>v.setFlow(f=>({...f,step:'couponTerms',dir:1}))} style={{display:'flex',alignItems:'center',gap:12,padding:'12px 16px',border:'none',borderRadius:16,background:'#f8f9fb',textAlign:'left',cursor:'pointer'}}>
+      <span style={{width:36,height:36,flex:'none',borderRadius:'50%',background:'#fff',display:'flex',alignItems:'center',justifyContent:'center'}}><FileText size={20} strokeWidth={1.8} color={BLUE} aria-hidden="true" /></span>
+      <span style={{...col(3),minWidth:0}}>
+        <span style={{fontSize:13,fontWeight:600,color:'#3b4558'}}>Regras dos cupons</span>
+        <span style={{fontSize:12,color:'#68758a'}}>Condições de uso e restrições</span>
+      </span>
+    </button>
+  </section>;
+}
+
+function StepCouponTerms({meta}:{meta:StepMeta}) {
+  return <section aria-label="Regras dos cupons" style={col(18)}>
+    <StepTitle title="Regras dos cupons" meta={meta} />
+    {COUPON_TERMS.map(section=><div key={section.title} style={col(5)}>
+      <span style={{fontSize:14,fontWeight:600,color:'#0f1729'}}>{section.title}</span>
+      <span style={{fontSize:13,lineHeight:1.55,color:'#3b4558'}}>{section.text}</span>
+    </div>)}
+    <a href={PUBLIC_CONTACT.whatsapp} target="_blank" rel="noopener noreferrer" style={{fontSize:13,color:BLUE,textAlign:'center'}}>Dúvidas ou recusa indevida? Fale com a Vel</a>
+  </section>;
+}
+
 function StepPay({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   const email = v.resume.personalInfo.email;
   const needsEmail = !isEmailValid(email);
@@ -1819,11 +1871,9 @@ function StepPay({ v, meta }: { v: VelFlow; meta: StepMeta }) {
         </div>
       )}
       <div style={col(6)}>
-        <div style={{ display: 'flex', gap: 8, background: '#f5f7fa', borderRadius: 999, padding: '4px 4px 4px 18px', alignItems: 'center' }}>
-          <input value={v.coupon} onChange={e => v.setCoupon(e.target.value.toUpperCase())} onKeyDown={e => { if (e.key === 'Enter') void v.applyCoupon(); }} placeholder="Cupom de desconto" style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', fontSize: 14, color: '#0f1729' }} />
-          <button onClick={() => void v.applyCoupon()} style={{ height: 38, border: 'none', borderRadius: 999, background: '#fff', color: '#0f1729', padding: '0 16px', fontSize: 13, fontWeight: 500, cursor: 'pointer' }}>{v.couponBusy ? 'Aplicando…' : 'Aplicar'}</button>
-        </div>
-        {v.couponMsg && <span style={{ fontSize: 12, color: v.couponMsg.ok ? '#067647' : ERR, paddingLeft: 18 }}>{v.couponMsg.text}</span>}
+        {v.appliedCoupon&&<span role="status" style={{fontSize:12,color:'#067647',paddingLeft:18}}>Cupom {v.appliedCoupon.code} aplicado · desconto de {formatBRL(v.appliedCoupon.discount)}</span>}
+        <button type="button" onClick={()=>v.openStep('coupon',true)} style={{alignSelf:'flex-start',background:'none',border:0,color:BLUE,fontSize:13,padding:'0 18px',cursor:'pointer'}}>{v.appliedCoupon?'Alterar cupom':'Tenho um cupom'}</button>
+        {!v.appliedCoupon&&v.couponMsg&&<span role={v.couponMsg.ok?'status':'alert'} style={{fontSize:12,color:v.couponMsg.ok?'#067647':ERR,paddingLeft:18}}>{v.couponMsg.text}</span>}
       </div>
       <div
         onClick={e => { if (e.target === e.currentTarget) v.setAgree(!v.agree); }}
@@ -1982,6 +2032,23 @@ function StepDownload({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   );
 }
 
+function StepOwnerChange({v}:{v:VelFlow}) {
+  const change=v.ownerChange;
+  if(!change)return null;
+  return <div style={col(14)}>
+    <StepTitle title="Este currículo parece ser de outra pessoa" meta={sub('A compra libera novas versões para a mesma pessoa')} />
+    <div style={{...col(12),background:'#f7f8fa',borderRadius:20,padding:16}}>
+      <div style={col(3)}><span style={{fontSize:11,color:MUTED}}>CURRÍCULO JÁ PAGO</span><span style={{fontSize:14,fontWeight:500}}>{change.paidResume.personalInfo.name}</span></div>
+      <div style={col(3)}><span style={{fontSize:11,color:MUTED}}>VERSÃO ATUAL</span><span style={{fontSize:14,fontWeight:500}}>{v.resume.personalInfo.name||'Nome não informado'}</span></div>
+    </div>
+    <p style={{margin:0,fontSize:13,lineHeight:1.55,color:'#5f6b7f'}}>Atualizações do seu próprio currículo continuam gratuitas. Como os dados desta versão mudaram, não conseguimos vinculá-la à pessoa do currículo pago.</p>
+    <div style={col(6)}>{change.assessment.reasons.map(reason=><span key={reason} style={{fontSize:12,lineHeight:1.5,color:MUTED}}>• {reason}</span>)}</div>
+    <button type="button" className="vel-press-sm" onClick={v.payForOtherPerson} style={{...pill(true),fontSize:14}}>Pagar R$ 5,00 por este currículo</button>
+    <button type="button" className="vel-hover-gray" onClick={v.downloadPaidVersion} disabled={v.dl.pdf==='busy'} style={{...pill(false),fontSize:14,background:'#f7f8fa'}}>{v.dl.pdf==='busy'?'Gerando versão paga…':'Baixar versão já paga (PDF)'}</button>
+    <button type="button" className="vel-hover-gray" onClick={()=>v.openStep('name',true)} style={{height:40,border:0,background:'transparent',borderRadius:999,fontSize:14,fontWeight:500,color:'#5f6b7f',cursor:'pointer'}}>Revisar alterações</button>
+  </div>;
+}
+
 function StepRate({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   const good = v.rating >= 4;
   const tags = good ? ['Rápido', 'Fácil de usar', 'Ficou bonito', 'Sugestões úteis', 'Preço justo'] : ['Demorou', 'Confuso', 'Faltou opção', 'Visual', 'Preço'];
@@ -2031,6 +2098,7 @@ export function StepList({ v, compact = false }: { v: VelFlow; compact?: boolean
             </button>
           );
         })}
+        <button onClick={() => v.openStep('layout', true)} className="vel-hover-soft" style={{ ...pill(false), fontSize: 14 }}>Espaços e fontes · Opcional</button>
         {/* Fora da numeração e da contagem: opcional, não bloqueia o download de ninguém. */}
         <button onClick={() => v.openStep('qr', true)} className="vel-hover-soft" style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 46, border: 'none', background: 'transparent', borderRadius: 999, padding: '0 14px 0 10px', cursor: 'pointer', textAlign: 'left' }}>
           <span style={{ width: 26, height: 26, borderRadius: '50%', flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 0 0 1.5px #d5dae2', fontSize: 15, lineHeight: 1, color: MUTED }}>+</span>
@@ -2054,6 +2122,10 @@ export function StepBody({ v, meta }: { v: VelFlow; meta: StepMeta }) {
     if (e.key === 'Enter' && meta.ok && !v.typing) meta.go?.();
   };
   switch (v.flow.step) {
+    case 'layout': return <div style={col(16)}>
+      <StepTitle title="Ajustar currículo" meta={meta} />
+      <ResumeLayoutCard showHeading={false} resume={v.resume} onChange={scales => v.patchResume(r => ({ ...r, style: withResumeScales(r.style, scales) }), [['style', 'fontScale'], ['style', 'spacingScale'], ['style', 'fitToOnePage']])} />
+    </div>;
     case 'attachments': return (
       <div style={col(12)}>
         <StepTitle title="Anexos" meta={sub('Escolha o que deseja adicionar ao currículo')} />
@@ -2084,9 +2156,12 @@ export function StepBody({ v, meta }: { v: VelFlow; meta: StepMeta }) {
     case 'langs': return <StepLangs v={v} meta={meta} />;
     case 'skills': return <StepSkills v={v} meta={meta} />;
     case 'summary': return <StepSummary v={v} meta={meta} />;
+    case 'coupon': return <StepCoupon v={v} meta={meta} />;
+    case 'couponTerms': return <StepCouponTerms meta={meta} />;
     case 'pay': return v.checkoutDocument ? <StepTerms v={v} meta={meta} /> : <StepPay v={v} meta={meta} />;
     case 'pix': return <StepPix v={v} meta={meta} />;
     case 'download': return <StepDownload v={v} meta={meta} />;
+    case 'ownerChange': return <StepOwnerChange v={v} />;
     case 'rate': return <StepRate v={v} meta={meta} />;
     default: return null;
   }

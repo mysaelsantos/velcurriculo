@@ -1,9 +1,11 @@
-import { interpret, VEL_CATALOG_VERSION,velEditableFields } from '../packages/intent-engine/src/vel';
+import { interpret, VEL_CATALOG_VERSION,velEditableFields,touchIntentDialogue } from '../packages/intent-engine/src/vel';
 import { catalogAsset,validateBank } from '../packages/intent-engine/src/assets';
 import type { Embed, InterpretRequest, SemanticBank } from '../packages/intent-engine/src/index';
 import type { ResumeData } from '../types';
 import { canUseSemanticModel } from '../packages/intent-engine/src/modelPolicy';
 import {activeIntentTrial,recordIntentLoad,resetIntentLoad,startIntentLoad,updateIntentTrial,type IntentLoadTrigger} from './velIntentTelemetry';
+import { extractOnDevice,disposeLocalExtraction } from './velLocalExtraction';
+import { requiresLocalExtraction, type ExtractionPlan } from '../packages/intent-engine/src/extraction';
 
 let worker: Worker | null = null;
 let bankPromise: Promise<SemanticBank | null> | null = null;
@@ -16,6 +18,7 @@ export function getIntentEngineStatus(){return {...status};}
 function report(values:Partial<typeof status>){Object.assign(status,values);window.dispatchEvent(new CustomEvent('vel:intent-status',{detail:getIntentEngineStatus()}));}
 const pending = new Map<number, { resolve:(v:number[][])=>void; reject:(e:Error)=>void; timer:ReturnType<typeof setTimeout>; trial?:number; cleanup:()=>void }>();
 export function disposeIntentEngine(failure?:string) {
+  disposeLocalExtraction();
   preparation=null;
   engineEpoch++;
   bankAbort?.abort();bankAbort=null;bankPromise=null;
@@ -92,19 +95,39 @@ export function prepareIntentEngine(trigger:IntentLoadTrigger='manual'):Promise<
  return request;
 }
 export async function interpretLocally(request: InterpretRequest<ResumeData>, signal?: AbortSignal) {
+  if(request.dialogue)request={...request,dialogue:touchIntentDialogue(request.dialogue,request.requestedAt??Date.now())};
   const started=performance.now(),trial=activeIntentTrial();
   const epoch=engineEpoch;
   const rules = await interpret(request);
   let result=rules;
-  if(rules.segments.some(s=>s.kind==='clarify'||s.kind==='open')) {
+  const extraction:ExtractionPlan={version:1,candidates:[]};
+  // Infer only unresolved clauses. A proposal cannot erase an already parsed
+  // edit, removal, generation request, or explicit choice elsewhere in the turn.
+  let cursor=0;
+  const extractionController=new AbortController(),abortExtraction=()=>extractionController.abort(signal?.reason);
+  signal?.addEventListener('abort',abortExtraction,{once:true});if(signal?.aborted)abortExtraction();
+  const extractionTimer=setTimeout(()=>extractionController.abort(),60000);
+  try{for(const s of rules.segments){
+    const at=request.message.indexOf(s.text,cursor);
+    if(at<0)continue;
+    cursor=at+s.text.length;
+    if(extractionController.signal.aborted||epoch!==engineEpoch)break;
+    if(!requiresLocalExtraction([s]))continue;
+    const plan=await extractOnDevice(s.text,extractionController.signal);
+    if(plan)extraction.candidates.push(...plan.candidates.map(c=>({...c,start:c.start+at,end:c.end+at})));
+    if(extraction.candidates.length>12){extraction.candidates=[];break;}
+  }}finally{clearTimeout(extractionTimer);signal?.removeEventListener('abort',abortExtraction);}
+  if(extraction.candidates.length&&epoch===engineEpoch&&!signal?.aborted)result=await interpret(request,{extraction,extractionFallback:true});
+  if(result.segments.some(s=>s.kind==='clarify'||s.kind==='open')&&!signal?.aborted&&epoch===engineEpoch) {
     if(status.state!=='ready'){void prepareIntentEngine('request').catch(()=>{});}
     else {
       const controller=new AbortController(),abort=()=>controller.abort(signal?.reason);
       signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
       let timer:ReturnType<typeof setTimeout>|undefined;
       try {
-        const work=(async()=>{const bank=await loadBank();return bank&&epoch===engineEpoch?interpret(request,{bank,embed:embedding(bank.model,trial),signal:controller.signal}):rules;})();
-        result=await Promise.race([work,new Promise<typeof rules>(resolve=>{timer=setTimeout(()=>{controller.abort();resolve(rules);},2000);})]);
+        const fallback=result;
+        const work=(async()=>{const bank=await loadBank();return bank&&epoch===engineEpoch?interpret(request,{bank,embed:embedding(bank.model,trial),signal:controller.signal,...(extraction.candidates.length?{extraction,extractionFallback:true}:{})}):fallback;})();
+        result=await Promise.race([work.catch(()=>fallback),new Promise<typeof rules>(resolve=>{timer=setTimeout(()=>{controller.abort();resolve(fallback);},2000);})]);
       }finally{if(timer)clearTimeout(timer);signal?.removeEventListener('abort',abort);}
     }
   }

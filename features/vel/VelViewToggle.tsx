@@ -1,10 +1,11 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 
+export type VelView = 'cv' | 'chat' | 'jobs';
 type Props = {
-  view: 'cv' | 'chat';
+  view: VelView;
   count: number;
   unread: boolean;
-  onSelect: (view: 'cv' | 'chat') => void;
+  onSelect: (view: VelView) => void;
 };
 type Bounds = { x: number; y: number; width: number; height: number };
 
@@ -13,11 +14,12 @@ export default function VelViewToggle({ view, count, unread, onSelect }: Props) 
   const container = useRef<HTMLDivElement>(null);
   const cv = useRef<HTMLButtonElement>(null);
   const chat = useRef<HTMLButtonElement>(null);
+  const jobs = useRef<HTMLButtonElement>(null);
   const [bounds, setBounds] = useState<Bounds | null>(null);
 
   useLayoutEffect(() => {
     const measure = () => {
-      const option = view === 'cv' ? cv.current : chat.current;
+      const option = view === 'cv' ? cv.current : view === 'chat' ? chat.current : jobs.current;
       if (!option) return;
       // Layout coordinates remain correct during the header's entrance animation.
       const next = { x: option.offsetLeft, y: option.offsetTop, width: option.offsetWidth, height: option.offsetHeight };
@@ -25,7 +27,7 @@ export default function VelViewToggle({ view, count, unread, onSelect }: Props) 
     };
     measure();
     const observer = new ResizeObserver(measure);
-    for (const element of [container.current, cv.current, chat.current]) if (element) observer.observe(element);
+    for (const element of [container.current, cv.current, chat.current, jobs.current]) if (element) observer.observe(element);
     return () => observer.disconnect();
   }, [view, count]);
 
@@ -39,5 +41,6 @@ export default function VelViewToggle({ view, count, unread, onSelect }: Props) 
       <span>Conversa</span>
       <span className="vel-message-count" data-unread={unread}>{count}</span>
     </button>
+    <button ref={jobs} type="button" aria-pressed={view === 'jobs'} onClick={() => onSelect('jobs')}>Vagas</button>
   </div>;
 }

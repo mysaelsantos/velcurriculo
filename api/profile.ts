@@ -2,7 +2,8 @@ import { logServerError } from '../server/http/safeLogging.js';
 import type { VercelRequest, VercelResponse } from '../server/http/vercelTypes.js';
 import { protectLogin, recordLoginFailure, protectRequest, safeRequestError, limitSetting } from '../server/http/requestSecurity.js';
 import { validateRequestBodySize,jsonSize } from '../server/http/guards.js';
-import { authorizeDownload } from '../server/security/downloadAuthorization.js';
+import { authorizeDownload, ResumeOwnershipError } from '../server/security/downloadAuthorization.js';
+import { listResumeConversations,saveResumeConversation } from '../server/supabase/resumeConversations.js';
 import { uploadPortalAsset,uploadPortalVideo } from '../server/security/portalAssets.js';
 import { isValidResumePayload } from '../server/http/guards.js';
 import { bearerToken } from '../server/http/auth.js';
@@ -26,24 +27,26 @@ import {
 import { getAffiliateDashboard, requestAffiliateWithdraw, validateCoupon } from '../server/supabase/coupons.js';
 import {
   checkPublicSlugAvailability,
-  getProfileBySession,
-  getProfileDashboard,
+  getOrCreateAuthProfile,
   getPortalSettings,
   getPublicResumeSite,
   getUserPortalDashboard,
   getPublishedPortalJobs,
-  loginProfile,
   markPortalNotificationRead,
   revokeProfileSession,
   saveAuthPublicResumeSite,
   savePortalSettings,
-  savePublicResumeSite,
   startPortalJobApplication,
-  setupProfilePin,
   togglePortalSavedJob
 } from '../server/supabase/profiles.js';
 import { curriculoDoWhatsapp } from '../server/supabase/whatsappLinks.js';
 import {enterWorkspace,exportWorkspace,shareWorkspaceResume} from '../server/security/workspaceTools.js';
+import {getJobsCatalog} from '../server/jobs/catalog.js';
+import {handleJobRoutes} from '../server/jobs/http.js';
+import {getPublicJobs,hydratePublicJob} from '../server/jobs/registry.js';
+import {parseJobSearch,searchJobs,publicJobProjection} from '../server/jobs/search.js';
+import {jobUrl} from '../server/jobs/publication.js';
+import {reviewJob} from '../server/jobs/review.js';
 
 function routeName(req: VercelRequest) {
   return String(req.query.route || '').trim();
@@ -75,9 +78,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'no-store');
 
   try {
+    if(route==='jobs-maintenance'||route==='jobs-indexing'||route==='jobs-empregando-sync'||route==='jobs-free-sync'||route==='jobs-automation-status'||route==='jobs-google-audit'||route==='jobs-qualification'){await handleJobRoutes(req,res,route);return;}
     const validBody=route==='portal-upload'&&req.body?.video?jsonSize(req.body)<=4_200_000:validateRequestBodySize(req.body);
     if (req.method !== 'GET' && !validBody) return res.status(413).json({ message: 'Pedido muito grande.' });
     await protectRequest(req, 'profile', limitSetting('PROFILE_RATE_LIMIT_PER_HOUR', 2400));
+    if(await handleJobRoutes(req,res,route))return;
+    if(route==='admin-job-publication'){
+      if(req.method!=='POST')return res.status(405).json({message:'Método não permitido.'});
+      const admin=await verifySupabaseAdmin(bearerToken(req));
+      if(!admin||admin.role==='viewer')return res.status(403).json({message:'Admin não autorizado.'});
+      return res.status(200).json(await reviewJob(req.body,admin.userId));
+    }
     if (['login', 'affiliate-login', 'affiliate-withdraw', 'setup-pin'].includes(route)) await protectLogin(req, req.body?.email || req.body?.code);
     if (route === 'whatsapp-continuar') await protectRequest(req, 'whatsapp-link', 240);
     if (route === 'coupons-validate') await protectRequest(req, 'coupons', 60);
@@ -86,11 +97,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const result=route==='workspace-entry'?await enterWorkspace(req,res):route==='workspace-share'?await shareWorkspaceResume(req):await exportWorkspace(req);
       return res.status(200).json(result);
     }
-    if (route === 'download-authorize') {
+    if (route === 'resume-conversations') {
+      if(req.method==='GET')return res.status(200).json(await listResumeConversations(bearerToken(req)));
+      if(req.method==='PUT')return res.status(200).json(await saveResumeConversation(bearerToken(req),req.body));
+      return res.status(405).json({message:'Método não permitido.'});
+    }
+    if (route === 'download-authorize' || route === 'download-check') {
       if (req.method !== 'POST') return res.status(405).json({ message: 'Método não permitido.' });
       if (!isValidResumePayload(req.body?.resume)) return res.status(400).json({ message: 'Currículo inválido.' });
       await protectRequest(req, 'download-authorize', 180);
-      return res.status(200).json(await authorizeDownload(req.body, bearerToken(req)));
+      try { return res.status(200).json(await authorizeDownload(req.body,bearerToken(req),route==='download-authorize')); }
+      catch(error){
+        if(error instanceof ResumeOwnershipError)return res.status(409).json({code:'RESUME_OWNER_CHANGED',message:error.message,paidResume:error.paidResume,paymentId:error.paymentId,assessment:error.assessment});
+        throw error;
+      }
     }
     if (route === 'portal-upload') {
       if(req.method!=='POST')return res.status(405).json({message:'Método não permitido.'});
@@ -99,18 +119,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       await protectRequest(req,'portal-upload',limitSetting('PORTAL_UPLOAD_RATE_LIMIT_PER_HOUR',60));
       return res.status(200).json(req.body?.video?await uploadPortalVideo(req.body.video):await uploadPortalAsset(req.body?.image));
     }
-    if (route === 'setup-pin') {
-      if (req.method !== 'POST') return res.status(405).json({ message: 'Metodo nao permitido.' });
-      const session = await setupProfilePin({ email: req.body?.email, setupToken: req.body?.setupToken, pin: req.body?.pin, paymentProofs:req.body?.paymentProofs });
-      if (!session) { await recordLoginFailure(req, req.body?.email); return res.status(401).json({ message: 'Token ou PIN invalido.' }); }
-      return res.status(200).json(session);
-    }
-
-    if (route === 'login') {
-      if (req.method !== 'POST') return res.status(405).json({ message: 'Metodo nao permitido.' });
-      const session = await loginProfile(req.body?.email, req.body?.pin, req.body?.paymentProofs);
-      if (!session) { await recordLoginFailure(req, req.body?.email); return res.status(401).json({ message: 'Email ou PIN invalido.' }); }
-      return res.status(200).json(session);
+    if (route === 'setup-pin' || route === 'login') {
+      return res.status(410).json({message:'O acesso ao perfil agora é feito somente com Google.'});
     }
 
     if (route === 'logout') {
@@ -121,30 +131,30 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (route === 'me') {
       if (req.method !== 'GET') return res.status(405).json({ message: 'Metodo nao permitido.' });
-      const dashboard = await getProfileDashboard(bearerToken(req));
+      const dashboard = await getUserPortalDashboard(bearerToken(req));
       if (!dashboard) return res.status(401).json({ message: 'Sessao invalida.' });
       return res.status(200).json(dashboard);
     }
 
     if (route === 'resumes') {
       if (req.method !== 'GET') return res.status(405).json({ message: 'Metodo nao permitido.' });
-      const dashboard = await getProfileDashboard(bearerToken(req));
+      const dashboard = await getUserPortalDashboard(bearerToken(req));
       if (!dashboard) return res.status(401).json({ message: 'Sessao invalida.' });
       return res.status(200).json({ resumes: dashboard.resumes, site: dashboard.site });
     }
 
     if (route === 'site') {
       if (req.method !== 'POST') return res.status(405).json({ message: 'Metodo nao permitido.' });
-      const site = await savePublicResumeSite(bearerToken(req), req.body || {});
+      const site = await saveAuthPublicResumeSite(bearerToken(req), req.body || {});
       if (!site) return res.status(401).json({ message: 'Sessao invalida.' });
       return res.status(200).json({ site });
     }
 
     if (route === 'check-slug') {
       if (req.method !== 'POST') return res.status(405).json({ message: 'Metodo nao permitido.' });
-      const auth = await getProfileBySession(bearerToken(req));
+      const auth = await getOrCreateAuthProfile(bearerToken(req));
       if (!auth) return res.status(401).json({ message: 'Sessao invalida.' });
-      return res.status(200).json(await checkPublicSlugAvailability(req.body?.slug, auth.profile.id));
+      return res.status(200).json(await checkPublicSlugAvailability(req.body?.slug, auth.id));
     }
 
     if (route === 'public-site') {
@@ -183,6 +193,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const dashboard = await getUserPortalDashboard(bearerToken(req));
       if (!dashboard) return res.status(401).json({ message: 'Sessao Supabase invalida.' });
       return res.status(200).json(dashboard);
+    }
+    if (route === 'jobs-feed') {
+      if(req.method!=='GET')return res.status(405).json({message:'Método não permitido.'});
+      const catalog=await getJobsCatalog();
+      return res.status(200).json({...searchJobs(await getPublicJobs(catalog),parseJobSearch(req.query)),source:catalog.provider,sources:catalog.sources,unavailableSources:catalog.unavailableSources,updatedAt:catalog.fetchedAt});
+    }
+    if(route==='job-detail'){
+      if(req.method!=='GET')return res.status(405).json({message:'Método não permitido.'});
+      const id=typeof req.query.jobId==='string'?req.query.jobId:'';
+      if(!/^[a-f0-9-]{36}$/i.test(id))return res.status(404).json({message:'Vaga não encontrada.'});
+      const catalog=await getJobsCatalog().catch(()=>undefined),entry=(await getPublicJobs(catalog)).find(entry=>entry.job.id===id);
+      if(!entry)return res.status(404).json({message:'Vaga não encontrada.'});
+      const full=await hydratePublicJob(entry);return res.status(200).json({job:publicJobProjection(full.job),state:full.state});
     }
     if (route === 'portal-jobs') {
       if(req.method!=='GET')return res.status(405).json({message:'Método não permitido.'});
@@ -232,12 +255,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (req.method !== 'POST') return res.status(405).json({ message: 'Method not allowed.' });
       if(req.body?.resume!==undefined&&!isValidResumePayload(req.body.resume))return res.status(400).json({message:'Currículo inválido.'});
       const result = await validateCoupon(req.body?.code ?? '', req.body?.email,req.body?.resume);
-      if (!result.valid) return res.status(400).json({ message: result.message || 'Cupom invalido.' });
+      if (!result.valid) return res.status(400).json({ valid: false, reason: result.reason, message: result.message || 'Cupom invalido.' });
       return res.status(200).json(result);
     }
 
     if (route === 'affiliate-login') {
       if (req.method !== 'POST') return res.status(405).json({ message: 'Metodo nao permitido.' });
+      if (!await getOrCreateAuthProfile(bearerToken(req))) return res.status(401).json({message:'Entre com Google para acessar seus cupons.'});
       const dashboard = await getAffiliateDashboard(req.body?.code, req.body?.pin);
       if (!dashboard) { await recordLoginFailure(req, req.body?.code); return res.status(401).json({ message: 'Cupom ou PIN invalido.' }); }
       return res.status(200).json(dashboard);
@@ -245,6 +269,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (route === 'affiliate-withdraw') {
       if (req.method !== 'POST') return res.status(405).json({ message: 'Metodo nao permitido.' });
+      if (!await getOrCreateAuthProfile(bearerToken(req))) return res.status(401).json({message:'Entre com Google para acessar seus cupons.'});
       const result = await requestAffiliateWithdraw({
         code: req.body?.code,
         pin: req.body?.pin,

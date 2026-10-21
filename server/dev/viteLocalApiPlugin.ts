@@ -70,7 +70,7 @@ const safeDecodeURIComponent = (value: string) => {
 };
 
 const compileRewrite = (rewrite: VercelRewrite): CompiledRewrite | null => {
-  if (!rewrite.source.startsWith('/api/') || !rewrite.destination.startsWith('/api/')) return null;
+  if (!rewrite.destination.startsWith('/api/')) return null;
 
   const paramNames: string[] = [];
   const patternSource = rewrite.source
@@ -299,7 +299,7 @@ export const localVercelApiPlugin = (): Plugin => ({
         return;
       }
 
-      if (!pathname.startsWith('/api/')) {
+      if (!pathname.startsWith('/api/') && !/^\/vagas(?:\/|$)/.test(pathname) && !/^\/sitemap(?:-paginas|-vagas)?\.xml$/.test(pathname)) {
         next();
         return;
       }

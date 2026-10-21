@@ -1,4 +1,5 @@
 .vel-portal { min-height: 100dvh; --portal-card:#222; }
+.vel-portal-profile-photo { width:80px; height:80px; border-radius:50%; object-fit:cover; }
 .vel-portal-container { height:100dvh; max-width:500px; margin:auto; display:flex; flex-direction:column; overflow:hidden; }
 .vel-portal-header { display:flex; justify-content:space-between; align-items:center; padding:calc(16px + env(safe-area-inset-top)) 20px 12px; }
 .vel-portal-header>span { font-weight:700; }

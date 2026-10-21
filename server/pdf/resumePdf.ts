@@ -11,6 +11,7 @@ import type {
   Style
 } from '../../types.js';
 import { MAX_PROFESSIONAL_EXPERIENCES } from '../../shared/resumeLimits.js';
+import { presentResume } from '../../shared/resumePresentation.js';
 import { resumeFileName } from '../../shared/resumeFileName.js';
 import { getResumeQrEntries, QR_ERROR_CORRECTION, qrPngDataUrl } from '../../shared/qrContract.js';
 import { MAX_JSON_BODY_BYTES } from '../http/guards.js';
@@ -447,6 +448,7 @@ export function buildDocDefinition(
   includeQrFooter: boolean,
   qrPngs: Map<string, string> = new Map()
 ): TDocumentDefinitions {
+  resume=presentResume(resume);
   const template = normalizeTemplate(resume.style?.template);
   const spec = TEMPLATE_SPECS[template];
   const color = themeColor(resume);

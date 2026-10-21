@@ -31,13 +31,25 @@ for(const entry of Object.values(manifest.catalogs||{})){
  const asset=`public/models/vel-intent/${entry.path}`;copy(asset);if(hashes[asset]!==entry.sha256)throw Error('Catalog asset hash mismatch');
 }
 // Retain previously published immutable model paths for already-open clients.
+const extractionManifest='public/models/vel-intent/extraction/manifest.json';
+if(fs.existsSync(extractionManifest)){
+ const extraction=JSON.parse(fs.readFileSync(extractionManifest,'utf8'));
+ if(extraction.version!==1||!/^ptbr-slots-[a-f0-9]{16}$/.test(extraction.encoder)||!/^extraction\/slots-[a-f0-9]{16}\.json$/.test(extraction.path)||!/^[a-f0-9]{64}$/.test(extraction.sha256))throw Error('Invalid extraction model manifest');
+ copy(extractionManifest);const head='public/models/vel-intent/'+extraction.path;copy(head);if(hashes[head]!==extraction.sha256)throw Error('Extraction head hash mismatch');
+ for(const [relative,expected]of Object.entries(extraction.encoderFiles||{})){
+  if(relative.includes('..')||relative.includes('\\')||path.isAbsolute(relative)||!/^[a-f0-9]{64}$/.test(expected))throw Error('Invalid extraction asset');
+  const asset=`public/models/vel-intent/${extraction.encoder}/${relative}`;copy(asset);if(hashes[asset]!==expected)throw Error('Extraction encoder hash mismatch');
+ }
+}
 const modelRoot=path.join(root,'public','models','vel-intent');
 function legacyFiles(directory){for(const item of fs.readdirSync(directory,{withFileTypes:true})){const filename=path.join(directory,item.name);if(item.isDirectory())legacyFiles(filename);else if(item.isFile()){const relative=path.relative(root,filename).split(path.sep).join('/');copy(relative);}}}
 for(const item of fs.readdirSync(modelRoot,{withFileTypes:true}))if(item.isDirectory()&&(item.name==='banks'||/^ptbr-minilm-[a-z0-9-]+$/.test(item.name)))legacyFiles(path.join(modelRoot,item.name));
 const runtimeRoot=path.join(root,'public','ort');
 if(!fs.existsSync(runtimeRoot))throw Error('Prepare the JS/WASM runtime with npm run prebuild before snapshotting');
 legacyFiles(runtimeRoot);
-fs.writeFileSync(path.join(stage,'public','intent-release.json'),JSON.stringify({sourceCommit:revision.stdout.trim(),model:manifest.model,catalogVersion:'vel-resume-2',queryVersion:4,experimental:true,createdAt:new Date().toISOString(),measurementVersion:2,workspaceDiagnostics:true,publicDiagnostics:false,voiceModes:['dictation','conversation'],voiceProvider:'groq',voiceSilenceMs:500,assistantReplyDelayMs:120,usagePanel:true,aiSessionToggle:true,collectionRemovalVersion:2,automaticPreparation:true,preparationRecoveryVersion:2}));
+const extractionRelease=fs.existsSync(extractionManifest)?JSON.parse(fs.readFileSync(extractionManifest,'utf8')):null;
+const sourceFingerprint=createHash('sha256').update(JSON.stringify(Object.entries(hashes).sort(([a],[b])=>a.localeCompare(b)))).digest('hex');
+fs.writeFileSync(path.join(stage,'public','intent-release.json'),JSON.stringify({sourceCommit:revision.stdout.trim(),sourceFingerprint,model:manifest.model,catalogVersion:'vel-resume-2',queryVersion:4,experimental:true,createdAt:new Date().toISOString(),measurementVersion:2,workspaceDiagnostics:true,publicDiagnostics:false,voiceModes:['dictation','conversation'],voiceProvider:'groq',voiceSilenceMs:500,assistantReplyDelayMs:120,usagePanel:true,aiSessionToggle:true,collectionRemovalVersion:2,automaticPreparation:true,preparationRecoveryVersion:2,undoRequestsVersion:1,localExtraction:extractionRelease?{enabled:extractionRelease.enabled===true,encoder:extractionRelease.encoder,headSha256:extractionRelease.sha256}:null}));
 const generatedFiles={'public/intent-release.json':createHash('sha256').update(fs.readFileSync(path.join(stage,'public','intent-release.json'))).digest('hex')};
 for(const [relative,expected]of Object.entries(hashes))if(createHash('sha256').update(fs.readFileSync(path.join(root,relative))).digest('hex')!==expected)throw Error('Workspace changed while preparing deployment: '+relative);
 const finalRevision=spawnSync('git',['rev-parse','HEAD'],{encoding:'utf8'}),finalList=spawnSync('git',['ls-files','--cached','--others','--exclude-standard','-z'],{encoding:'utf8',maxBuffer:100_000_000});

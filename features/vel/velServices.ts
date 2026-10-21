@@ -8,6 +8,7 @@ import { sanitizeVelOpen, type VelEdit, type VelOpen } from '../../shared/velCha
 import {runWithAiSession} from '../../services/velAiSession';
 import {activeIntentTrial,markIntentProvider} from '../../services/velIntentTelemetry';
 import { BASE_PRICE } from '../../shared/paymentPricing';
+import { isCouponRejectionReason, type CouponRejectionReason } from '../../shared/velCouponPolicy';
 
 /**
  * Chamadas de negócio da interface Vel. São as mesmas rotas e o mesmo motor que o `App.tsx`
@@ -38,7 +39,7 @@ export const versionId = (resume: ResumeData) => {
 /** Preço exibido antes de o servidor responder. O valor cobrado é sempre o que o servidor devolve. */
 export { BASE_PRICE } from '../../shared/paymentPricing';
 
-export type CouponResult = { ok: true; code: string; discount: number } | { ok: false; message: string };
+export type CouponResult = { ok: true; code: string; discount: number } | { ok: false; message: string; reason?: CouponRejectionReason };
 
 export async function validateCoupon(code: string, email: string, resume?:ResumeData): Promise<CouponResult> {
   const clean = code.trim().toUpperCase();
@@ -50,14 +51,15 @@ export async function validateCoupon(code: string, email: string, resume?:Resume
       body: JSON.stringify({ code: clean, email: email.toLowerCase().trim(),resume:resume?{...resume,personalInfo:{...resume.personalInfo,profilePicture:''}}:undefined }),
     });
     const data = await response.json();
-    if (!response.ok || !data.valid) return { ok: false, message: data.message || 'Cupom não encontrado' };
+    if (!response.ok || !data.valid) return { ok: false, reason: isCouponRejectionReason(data.reason) ? data.reason : 'validation_error', message: typeof data.message === 'string' ? data.message : 'Não foi possível validar o cupom. Tente novamente.' };
     const coupon = data.coupon || {};
-    if (coupon.isActive === false) return { ok: false, message: 'Este cupom não está mais ativo' };
-    if (coupon.maxUses && coupon.usageCount >= coupon.maxUses) return { ok: false, message: 'Este cupom atingiu o limite de usos' };
+    if (coupon.isActive === false) return { ok: false, reason: 'inactive', message: 'Este cupom não está mais ativo' };
+    if (coupon.maxUses && coupon.usageCount >= coupon.maxUses) return { ok: false, reason: 'limit_reached', message: 'Este cupom atingiu o limite de usos' };
     const discount = Number(Number(data.discount || 0).toFixed(2));
+    if(!Number.isFinite(discount)||discount<=0||discount>BASE_PRICE-0.01)return {ok:false,message:'Não foi possível confirmar o desconto. Tente novamente.'};
     return { ok: true, code: clean, discount };
   } catch {
-    return { ok: false, message: 'Erro ao validar cupom. Tente novamente.' };
+    return { ok: false, reason: 'validation_error', message: 'Erro ao validar cupom. Tente novamente.' };
   }
 }
 
@@ -70,6 +72,7 @@ export type PixSession = {
   renderToken?: string | null;
   amount: number;
   snapshotKey: string;
+  couponCode?: string | null;
   createdAt: number;
   /** Versão do currículo que foi paga — é ela que sai no download automático. */
   resume?: ResumeData;
@@ -127,6 +130,7 @@ export async function createPixPayment(resume: ResumeData, couponCode: string | 
     renderToken: data.renderToken ?? null,
     amount: Number(data.amount) || BASE_PRICE,
     snapshotKey: versionId(resume),
+    couponCode: couponCode?.trim().toUpperCase() || null,
     createdAt: Date.now(),
     resume,
   };
@@ -219,8 +223,9 @@ const downloadBlob = (blob: Blob, fileName: string) => {
 };
 
 export async function downloadResume(resume: ResumeData, format: DownloadFormat) {
-  await downloadPaidResume(resume, format);
+  const grant=await downloadPaidResume(resume, format);
   trackResumeGenerated(resume);
+  return grant;
 }
 
 export async function sendReview(rating: number, text: string, author: string, email: string) {

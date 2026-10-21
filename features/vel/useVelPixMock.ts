@@ -137,7 +137,7 @@ export function useVelPixMock(base: VelFlow, onActiveChange: (active: boolean) =
     agree: true, coupon: '', appliedCoupon: null, couponMsg: null, couponBusy: false,
     canEditFromPreview: false, downloadAvailable: true, canOpenDownload: mock.pixState !== 'confirmed',
     startPix, checkPix, download,
-    openDownload: () => setFlow(f => ({ ...f, step: mock.isPaid ? 'download' : mock.pixState === 'waiting' ? 'pix' : 'pay', open: true })),
+    openDownload: async () => setFlow(f => ({ ...f, step: mock.isPaid ? 'download' : mock.pixState === 'waiting' ? 'pix' : 'pay', open: true })),
     openStep: (...args: Parameters<VelFlow['openStep']>) => { stopPixMock(); original.current.setWorkspace(null); original.current.openStep(...args); },
     openCard: () => {}, runAction: (...args: Parameters<VelFlow['runAction']>) => { stopPixMock(); original.current.setWorkspace(null); original.current.runAction(...args); },
     handleText: async () => { setMock(s => s && ({ ...s, pixNote: 'Encerre a simulação para voltar à conversa e editar seu currículo.' })); return false; },
