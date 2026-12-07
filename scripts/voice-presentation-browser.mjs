@@ -41,7 +41,10 @@ try {
   assert.equal(geometry.fieldHeight, geometry.overlayHeight, 'quebra de linhas divergiu');
   await page.screenshot({ path: new URL('mobile-animation.png', output).pathname.replace(/^\/(\w:)/, '$1') });
   // Uma nova parcial não deve repetir a animação das palavras que já estavam na tela.
+  // A captura acima pode levar mais que os 450 ms da animação; uma parcial nova garante palavras animando.
   const animation = await page.evaluate(() => {
+    const current = document.querySelector('textarea').value;
+    window.showText(current, current + ' Gosto de pessoas.');
     const span = document.querySelector('.vel-voice-word');
     window.firstAnimation = span.getAnimations()[0];
     const previous = document.querySelector('textarea').value;

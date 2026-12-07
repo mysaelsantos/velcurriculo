@@ -63,18 +63,21 @@ try {
     const initialPlus = await header(page).getByRole('button', { name: 'Novo currículo', exact: true }).boundingBox();
     // Instala a observação antes do clique: esperar a visibilidade do botão pode
     // consumir a animação inteira em máquinas ocupadas e produzir falso negativo.
+    // Página em segundo plano tem requestAnimationFrame estrangulado (~1 quadro/s): traz para frente
+    // e amostra por timer, que mede o tempo real da transição.
+    await page.bringToFront();
     const capture = header(page).evaluate(async element => {
       const deadline = performance.now() + 30000;
       while (element.getAttribute('data-expanded') !== 'true') {
         if (performance.now() > deadline) throw new Error('Download header did not expand');
-        await new Promise(requestAnimationFrame);
+        await new Promise(resolve => setTimeout(resolve, 16));
       }
       const frames = [], started = performance.now();
-      // Pelo menos 600 ms e, sob carga, até a pílula assentar em 88 px (máximo 3 s).
-      while (performance.now() - started < 600 || (Math.abs(element.getBoundingClientRect().width - 88) > .05 && performance.now() - started < 3000)) {
+      // Pelo menos 600 ms e, sob carga, até a pílula assentar em 88 px (máximo 8 s).
+      while (performance.now() - started < 600 || (Math.abs(element.getBoundingClientRect().width - 88) > .05 && performance.now() - started < 8000)) {
         const button = element.querySelector('.vel-header-new');
         frames.push({ width: element.getBoundingClientRect().width, plusRight: button.getBoundingClientRect().right, iconVisible: (() => { const pill = element.getBoundingClientRect(), icon = element.querySelector('.vel-header-download').getBoundingClientRect(); return Math.max(0, Math.min(icon.right, pill.right) - Math.max(icon.left, pill.left)) / icon.width; })() });
-        await new Promise(requestAnimationFrame);
+        await new Promise(resolve => setTimeout(resolve, 16));
       }
       return frames;
     });
@@ -82,7 +85,7 @@ try {
     await header(page).getByRole('button', { name: 'Baixar currículo', exact: true }).waitFor();
     const frames = await capture;
     assert(frames.some(frame => frame.width > 44 && frame.width < 87.5), 'Circle grows gradually into a pill');
-    assert(Math.abs(frames.at(-1).width - 88) < .1);
+    assert(Math.abs(frames.at(-1).width - 88) < .1, `Pill settles at 88px (last ${frames.at(-1).width})`);
     // O ícone não esmaece: a pílula (overflow hidden) cresce para a esquerda e o revela aos poucos.
     assert(frames.some(frame => frame.iconVisible > 0 && frame.iconVisible < 1) && Math.abs(frames.at(-1).iconVisible - 1) < .01, 'Download icon appears during the expansion');
     assert(frames.every(frame => Math.abs(frame.plusRight - initialPlus.x - initialPlus.width) < .1), 'Plus keeps its position during the animation');

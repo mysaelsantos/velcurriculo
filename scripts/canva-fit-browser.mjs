@@ -57,6 +57,8 @@ try {
     await card.getByRole('button', { name: 'Restaurar tamanho original' }).click();
     await auto.waitFor();
     const range = card.getByRole('slider');
+    // O cartão pode ainda estar se movendo depois do ajuste: mede a barra só com a posição estável.
+    await range.evaluate(el => new Promise(resolve => { let last = '', since = performance.now(); const end = since + 5000; const tick = () => { const r = el.getBoundingClientRect(), key = r.x + ',' + r.y + ',' + r.width; if (key !== last) { last = key; since = performance.now(); } if (performance.now() - since > 300 || performance.now() > end) return resolve(); requestAnimationFrame(tick); }; tick(); }));
     const box = await range.boundingBox();
     await page.mouse.move(box.x + box.width - 8, box.y + box.height / 2);
     await page.mouse.down();
