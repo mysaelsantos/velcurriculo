@@ -20,7 +20,10 @@ try{
  const snapshotCpu=process.cpuUsage(),snapshotStart=performance.now();
  for(let i=0;i<20;i++)assert.equal(await readPublicJobSnapshot(undefined,now),snapshot);
  const snapshot20Ms=performance.now()-snapshotStart,snapshotUsage=process.cpuUsage(snapshotCpu);
- const legacySearch=(await import('../artifacts/egress-catalog-hotfix-20261024/server/jobs/search.js')).searchJobs;
+ // A copia publicada antes da otimizacao so existe na maquina local (artifacts/ nao vai para a
+ // Vercel). O caminho fica numa variavel para o TypeScript nao tentar resolve-lo no build.
+ const legacyPath='../artifacts/egress-catalog-hotfix-20261024/server/jobs/search.js';
+ const legacySearch=(await import(legacyPath)).searchJobs as typeof searchJobs;
  for(const query of [{pageSize:24},{q:'analista',pageSize:24},{q:'auxiliar',location:'São Paulo'},{mode:'Remoto'},{page:2,pageSize:24}])
    assert.deepEqual(searchJobs(snapshot,query),legacySearch([...entries],query),'Search optimization must match the published implementation');
  const searchCpu=process.cpuUsage(),searchStart=performance.now();
