@@ -164,7 +164,9 @@ test('preço: perguntas comuns usam o valor do pagamento; outros assuntos e pedi
   for(const message of ['Quanto custa o curso de Excel?','Quanto custa o site?','Qual o preço do Photoshop?','Qual o preço? E mude minha idade para 24','Qual o preço e revise meu resumo','Meu nome é Qual o Preço','Não fale o preço','Quanto custa com cupom?'])ok(resolveVelServiceReply(message)===null,`pergunta foi capturada indevidamente: ${message}`);
   const prompt=buildVelChatMessages('Qual o preço?',[],{},'start')[0].content;
   ok(prompt.includes(BASE_PRICE_LABEL)&&!prompt.includes('Não fale valores'),'instrução antiga de preço ainda está ativa');
-  ok(VEL_PRICE_REPLY.includes('essa versão'),'resposta promete liberar versões não pagas');
+  // Regra desde 21/10/2026 (shared/resumeOwnership.ts): o pagamento vale para o currículo de UMA
+  // pessoa, com novas versões dela sem pagar de novo. O risco é prometer download grátis para outra.
+  ok(VEL_PRICE_REPLY.includes('o currículo de uma pessoa')&&VEL_PRICE_REPLY.includes('Para outra pessoa, é necessário um novo pagamento'),'resposta não limita o pagamento a uma pessoa');
 });
 
 test('endpoint bastidores: resposta local sem provedor, edições ou abertura, inclusive no modo generate', async () => {
