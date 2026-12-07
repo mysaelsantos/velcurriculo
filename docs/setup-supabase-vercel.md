@@ -64,10 +64,10 @@ O script local de migracao Firebase foi removido apos a importacao, junto com `f
 Para teste local com rotas `/api`:
 
 ```bash
-npm run dev:vercel:lan
+npm run dev
 ```
 
-O Vite puro (`npm run dev` ou `npm run dev:lan`) nao executa as Vercel Functions.
+O `npm run dev` (ou `npm run dev:lan`, para outros aparelhos da rede) ja executa as rotas `/api/*`: o plugin `server/dev/viteLocalApiPlugin.ts` roda as funcoes de `api/` dentro do servidor do Vite e aplica os `rewrites` do `vercel.json`. Use `npm run dev:vercel` (ou `npm run dev:vercel:lan`) so quando precisar reproduzir exatamente o ambiente da Vercel.
 
 ## Checklist De Validacao
 

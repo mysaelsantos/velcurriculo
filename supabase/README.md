@@ -23,4 +23,4 @@ Required Vercel environment variables:
 
 The service role key must stay server-only. Do not expose it with a `VITE_` prefix.
 
-Use `npm run dev:vercel` for local integration testing of `/api/*` routes. Plain `npm run dev` runs only Vite and does not execute Vercel functions.
+Plain `npm run dev` already serves the `/api/*` routes locally: `server/dev/viteLocalApiPlugin.ts` runs the functions in `api/` inside the Vite dev server and applies the `rewrites` from `vercel.json`. Use `npm run dev:vercel` only when you need to reproduce the exact Vercel environment.
