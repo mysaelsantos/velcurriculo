@@ -32,6 +32,21 @@ type GeminiPayload = {
 
 const DEEPSEEK_BASE_URL = process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com';
 const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-v4-pro';
+
+/**
+ * A SubQ (api.subq.ai) fala o mesmo protocolo, mas recusa com 400 qualquer `temperature`
+ * diferente de 1 ("Unsupported value: 'temperature' must be 1"). Com ela, o campo nao vai:
+ * ausente vale o padrao do provedor. Os demais campos (top_p, response_format, thinking) ela
+ * aceita ou ignora — medido em 06/12/2026 com subq-savant-1.4.
+ */
+export const provedorTemTemperaturaFixa = (baseUrl: string) => {
+  try {
+    return /(^|\.)subq\.ai$/i.test(new URL(baseUrl).hostname);
+  } catch {
+    return false;
+  }
+};
+const OMITIR_TEMPERATURA = provedorTemTemperaturaFixa(DEEPSEEK_BASE_URL);
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-flash-latest';
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -138,7 +153,7 @@ export async function generateTextWithAI(options: GenerateTextOptions, maxTries 
         body: JSON.stringify({
           model: DEEPSEEK_MODEL,
           messages: options.messages,
-          temperature: options.temperature,
+          temperature: OMITIR_TEMPERATURA ? undefined : options.temperature,
           top_p: options.topP,
           max_tokens: options.maxTokens,
           response_format: options.responseFormat === 'json_object' ? { type: 'json_object' } : undefined,
