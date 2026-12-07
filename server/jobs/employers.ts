@@ -2,7 +2,8 @@ import {createHash} from 'node:crypto';
 import type {JobPost} from '../../types.js';
 import {plainJobHtml} from './jobicy.js';
 import {jobCategory} from '../../shared/jobCategories.js';
-import {readJobsObject,writeJobsObject,clearPublicationCache,type JobEntry,rememberedJob} from './registry.js';
+import {freezeCatalog} from './catalogJson.js';
+import {readJobsObject,readPublicJobsObject,writeJobsObject,clearPublicationCache,type JobEntry,rememberedJob} from './registry.js';
 import {acquireJobsWorker} from './workerLease.js';
 import {fetchLeverBoard} from './lever.js';
 import {fetchSolidesBoard} from './solides.js';
@@ -120,14 +121,20 @@ export function reconcileEmployerBoard(previous:EmployerRegistry,board:EmployerB
 let registryCache:{until:number;value:EmployerRegistry}|null=null;
 export async function readEmployerRegistry(fresh=false){
   if(!fresh&&registryCache&&Date.now()<registryCache.until)return registryCache.value;
-  const value=await readJobsObject<EmployerRegistry>(PATH)||{version:1 as const,entries:{},boards:{}};registryCache={until:Date.now()+60000,value};return value;
+  const value=await (fresh?readJobsObject<EmployerRegistry>(PATH):readPublicJobsObject<EmployerRegistry>(PATH))||{version:1 as const,entries:{},boards:{}};
+  // Fresh reads belong to writers and must never poison public snapshots.
+  if(!fresh)registryCache={until:Date.now()+60000,value};return value;
 }
 async function saveRegistry(value:EmployerRegistry){await writeJobsObject(PATH,value);registryCache=null;clearPublicationCache();}
 /** No provider requests on public reads. Failed refreshes never reconfirm old jobs. */
+type EmployerCatalog={version:1;provider:'Empregadores (ATS)';fetchedAt:string;jobs:JobPost[];complete:boolean};
+const employerCatalogs=new WeakMap<EmployerRegistry,EmployerCatalog>();
 export async function getEmployerCatalog(){
-  const registry=await readEmployerRegistry(),jobs=Object.values(registry.entries).map(entry=>entry.job).filter(job=>job.status==='published');
+  const registry=await readEmployerRegistry(),previous=employerCatalogs.get(registry);if(previous)return previous;
+  const jobs=Object.values(registry.entries).map(entry=>entry.job).filter(job=>job.status==='published');
   if(!Object.values(registry.boards).some(board=>board.checkedAt))throw Error('Employer feeds not initialized');
-  return {version:1 as const,provider:'Empregadores (ATS)' as const,fetchedAt:Object.values(registry.boards).map(board=>board.checkedAt||'1970-01-01T00:00:00Z').sort().at(-1)||'1970-01-01T00:00:00Z',jobs,complete:EMPLOYER_BOARDS.every(board=>registry.boards[board.token]?.checkedAt&&!registry.boards[board.token]?.pending&&!registry.boards[board.token]?.error)};
+  const catalog={version:1 as const,provider:'Empregadores (ATS)' as const,fetchedAt:Object.values(registry.boards).map(board=>board.checkedAt||'1970-01-01T00:00:00Z').sort().at(-1)||'1970-01-01T00:00:00Z',jobs,complete:EMPLOYER_BOARDS.every(board=>registry.boards[board.token]?.checkedAt&&!registry.boards[board.token]?.pending&&!registry.boards[board.token]?.error)};
+  freezeCatalog(catalog);employerCatalogs.set(registry,catalog);return catalog;
 }
 async function limitedJson(response:Response){
   if(!response.ok)throw Error('employer-feed-http-'+response.status);

@@ -45,7 +45,9 @@ export function isValidResumePayload(resume: unknown): resume is ResumeData {
   for (const key of ['experiences', 'education', 'courses', 'languages', 'qrLinks']) {
     const rows = (candidate as any)[key] as unknown[] | undefined;
     if (rows?.some(row => !row || typeof row !== 'object' || Array.isArray(row) ||
-        Object.values(row).some(value => value !== undefined && (typeof value !== 'string' || value.length > 20000)))) return false;
+        Object.entries(row).some(([field,value]) => key==='qrLinks'&&field==='enabled'
+          ? value!==undefined&&typeof value!=='boolean'
+          : value !== undefined && (typeof value !== 'string' || value.length > 20000)))) return false;
   }
   const scan = (value: unknown, depth = 0): boolean => {
     if (depth > 12) return false;

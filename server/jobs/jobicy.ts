@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {Parser} from 'htmlparser2';
 import type {JobPost} from '../../types.js';
 import {RequestSecurityError} from '../http/requestSecurity.js';
-import {jobsBucket,readJobsObject,writeJobsObject,rememberCatalog,type SourceCheck} from './registry.js';
+import {jobsBucket,readJobsObject,readPublicJobsObject,writeJobsObject,rememberCatalog,type SourceCheck} from './registry.js';
 import {salaryFromBounds,salaryLabel} from './structuredMetadata.js';
 
 const DAY=86_400_000,REFRESH=6*3_600_000,ROOT='jobs/jobicy-br';
@@ -83,7 +83,7 @@ export async function getJobicyCatalog():Promise<JobicyCatalog>{
   if(memory&&Date.now()<until)return memory;
   if(inflight)return inflight;
   inflight=(async()=>{
-    const value=await readJobsObject<JobicyCatalog>(`${ROOT}/catalog-v1.json`),cached=validCatalog(value)?value:null;
+    const value=await readPublicJobsObject<JobicyCatalog>(`${ROOT}/catalog-v1.json`),cached=validCatalog(value)?value:null;
     const age=cached?Date.now()-Date.parse(cached.fetchedAt):Infinity;
     const previous=()=>{if(cached&&age>=0&&age<2*DAY)return cached;throw new RequestSecurityError(503,'As vagas Jobicy estão sendo atualizadas.');};
     let catalog:JobicyCatalog;

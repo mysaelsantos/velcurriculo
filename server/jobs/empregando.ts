@@ -3,7 +3,7 @@ import {Parser} from 'htmlparser2';
 import type {JobPost} from '../../types.js';
 import {plainJobHtml} from './jobicy.js';
 import {jobCategory,normalizeJobText} from '../../shared/jobCategories.js';
-import {jobsBucket,readJobsObject,readImmutableJobsObject,writeJobsObject,rememberCatalog} from './registry.js';
+import {jobsBucket,readJobsObject,readPublicJobsObject,readImmutableJobsObject,writeJobsObject,rememberCatalog} from './registry.js';
 import {RequestSecurityError} from '../http/requestSecurity.js';
 const ROOT='jobs/empregando-br',HOUR=3_600_000;
 const UF=new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
@@ -69,7 +69,7 @@ let memory:EmpregandoCatalog|null=null,until=0,inflight:Promise<EmpregandoCatalo
 export async function getEmpregandoCatalog():Promise<EmpregandoCatalog>{
   if(memory&&Date.now()<until)return memory;if(inflight)return inflight;
   inflight=(async()=>{
-    const value=await readJobsObject<EmpregandoCatalog>(`${ROOT}/catalog-v1.json`),cached=valid(value)?value:null,age=cached?Date.now()-Date.parse(cached.fetchedAt):Infinity;
+    const value=await readPublicJobsObject<EmpregandoCatalog>(`${ROOT}/catalog-v1.json`),cached=valid(value)?value:null,age=cached?Date.now()-Date.parse(cached.fetchedAt):Infinity;
     const previous=()=>{if(cached&&age>=0&&age<48*HOUR)return cached;throw new RequestSecurityError(503,'As vagas Empregando Brasil estão sendo atualizadas.');};
     let catalog:EmpregandoCatalog;
     if(cached&&age>=0&&age<12*HOUR)catalog=cached;

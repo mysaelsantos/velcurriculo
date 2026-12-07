@@ -1,6 +1,6 @@
 /** Test fixtures use the authenticated developer-card entry; production UI is not modified. */
 export async function mockDeveloperAccess(page){await page.route('**/api/profile?route=workspace-entry',route=>route.fulfill({contentType:'application/json',headers:{'set-cookie':'vel_workspace=test-fixture; Path=/; HttpOnly; SameSite=Strict; Max-Age=900'},body:JSON.stringify({expiresAt:Date.now()+900000})}));}
-export async function collapseComposer(page){const composer=page.locator('.vel-composer-glass');if(await composer.getAttribute('data-collapsed')==='false')await composer.locator(':scope > div').first().click();await page.waitForFunction(()=>document.querySelector('.vel-composer-glass')?.getAttribute('data-collapsed')==='true');}
+export async function collapseComposer(page){const composer=page.locator('.vel-resume-dock .vel-composer-glass');if(await composer.getAttribute('data-collapsed')==='false')await composer.locator(':scope > div').first().click();await page.waitForFunction(()=>document.querySelector('.vel-resume-dock .vel-composer-glass')?.getAttribute('data-collapsed')==='true');}
 export async function openIntentPanel(page){
  const card=page.getByRole('region',{name:'Modo desenvolvedor'});
  if(!await card.isVisible()){

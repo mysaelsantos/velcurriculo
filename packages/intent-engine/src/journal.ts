@@ -13,6 +13,7 @@ const personalTargets=new Set(['name','jobTitle','email','phone','whatsappPhone'
 function matchesTarget(path:string[],target:string,itemId?:string):boolean {
   if(itemId&&path[1]!==`@${itemId}`)return false;
   const [section,field]=target.split('.');
+  if(target==='qr'&&path[0]==='style')return ['showQRCode','showLinkedinQr'].includes(path[1]);
   const root=section==='qr'?'qrLinks':section==='photo'?'personalInfo':section;
   if(field)return path[0]===root&&path.at(-1)===field;
   if(personalTargets.has(target))return path[0]==='personalInfo'&&path[1]===target;

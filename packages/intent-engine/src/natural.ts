@@ -103,6 +103,8 @@ export function interpretNatural(text:string,resume:ResumeData,options:NaturalOp
   }
   const removeSkill='(?:remova|remover|retire|retirar|tire|tirar|apague|apagar|exclua|excluir)';
   const skillLabel='(?:habilidades?|compet[eê]ncias?|aptid(?:ão|ao|ões|oes))(?: e compet[eê]ncias?)?';
+  const skillAddition=text.match(new RegExp(`^(?:adicione|adicionar|inclua|incluir|coloque|colocar|insira|inserir)\\s+(?:(?:a|as|minha|minhas)\\s+)?${skillLabel}\\s+(.+)$`,'iu'));
+  if(skillAddition&&!/^(?:para|pra|que|baseadas?|adequadas?|relacionadas?|compativeis|do cargo|de acordo|com base|com foco)\b/.test(normalize(skillAddition[1]))){const add=referenceList(skillAddition[1],()=>false);return add.length?result(text,'skills',[{op:'skills',add,remove:[]}]):pending(text,'skills','Informe as habilidades que deseja adicionar.');}
   const skillRemoval=text.match(new RegExp(`^${removeSkill}\\s+(?:(?:a |as |minha |minhas |a minha |as minhas )?${skillLabel})\\s+(.+)$`,'iu'))
     ||text.match(new RegExp(`^${removeSkill}\\s+(.+?)\\s+(?:das?|nas?|do campo|da se[cç][aã]o)\\s+(?:minhas?\\s+)?${skillLabel}$`,'iu'));
   if(skillRemoval&&!/^(?:menos|exceto|salvo|mas mantenha)\b/iu.test(skillRemoval[1])){
@@ -186,7 +188,7 @@ export function interpretNatural(text:string,resume:ResumeData,options:NaturalOp
     const s=pending(text,collection,'Qual é o cargo da nova experiência? A anterior será preservada até completar os dados.');
     s.pending={message:text,target:collection,slot:'jobTitle',operations:[remove,{op:'experience_add',fields:{company:replacing[3]}}],targetIds:[id],fingerprint:JSON.stringify(resume.experiences.find(x=>x.id===id))};return s;
   }
-  const sub=text.match(/^(?:mude|altere|troque|atualize|coloque|corrija)\s+(?:o |a |meu |minha )?(nome|título|curso|ano|data|conclusão|instituição|empresa|cargo|local|descrição|início|fim|grau)\s+(?:do|da)\s+(.+?)\s+(?:para|pra|como|em)\s+(.+)$/iu);
+  const sub=text.match(/^(?:mude|mudar|altere|alterar|troque|trocar|atualize|atualizar|coloque|colocar|corrija|corrigir)\s+(?:o |a |meu |minha )?(nome|título|curso|ano|data|conclusão|instituição|empresa|cargo|local|descrição|início|fim|grau)\s+(?:do|da)\s+(.+?)\s+(?:para|pra|como|em)\s+(.+)$/iu);
   if(sub){
     const ref=normalize(sub[2]),collection=/\bformacao\b/.test(ref)?'education':/\bcurso\b/.test(ref)?'courses':/\bexperiencia\b/.test(ref)?'experiences':undefined;
     if(!collection)return;

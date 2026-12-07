@@ -5,32 +5,35 @@
 .vel-root * { scrollbar-width: none; }
 .vel-root *::-webkit-scrollbar { display: none; }
 .vel-root button { -webkit-tap-highlight-color: transparent; }
+.vel-resume-row { display:flex; align-items:center; width:100%; border-radius:12px; }
+.vel-resume-row[data-current="true"] { background:#f5f9ff; }
+.vel-resume-row:hover { background:#f7f8fa; }
+.vel-resume-more { flex:none; display:flex; align-items:center; justify-content:center; width:44px; height:44px; border:0; border-radius:999px; color:#5f6b7f; background:transparent; cursor:pointer; }
+.vel-resume-action { display:flex; align-items:center; gap:12px; width:100%; min-height:44px; padding:0 16px; border:0; border-radius:999px; background:transparent; color:#0f1729; text-align:left; font-size:14px; cursor:pointer; }
+.vel-resume-action:hover,.vel-resume-action:focus-visible { background:#f2f6fd; outline:none; }
+.vel-resume-action[data-destructive="true"] { color:#b42318; }
 
 /* Release the opacity animation after entry: a retained animation creates a
    backdrop root around the toggle and prevents its glass from sampling chat. */
 .vel-view-toggle { animation: vin .4s ease; }
-.vel-view-switch { pointer-events: auto; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, .78fr); align-items: center; width: 312px; max-width: calc(100vw - 24px); min-height: 44px; box-sizing: border-box; padding: 3px; border-radius: 999px; background: #fff; }
+.vel-view-switch { pointer-events: auto; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, .78fr); align-items: center; width: 264px; max-width: calc(100vw - 24px); min-height: 44px; box-sizing: border-box; padding: 3px; border-radius: 999px; background: #fff; }
 .vel-view-selection { position: absolute; top: 0; left: 0; pointer-events: none; border-radius: 999px; background: #0056d6; transition: transform .4s cubic-bezier(.32,.72,0,1), width .4s cubic-bezier(.32,.72,0,1), height .4s cubic-bezier(.32,.72,0,1); }
 .vel-view-switch button { position: relative; z-index: 1; min-width: 0; min-height: 36px; box-sizing: border-box; padding: 4px 8px; border: 0; border-radius: 999px; background: transparent; font-size: 13px; line-height: 1.5; font-weight: 500; color: #5f6b7f; cursor: pointer; transition: color .2s; }
-.vel-view-switch .vel-view-chat { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 116px; padding: 5px 6px; }
 .vel-view-switch button[aria-pressed="true"] { color: #fff; }
 .vel-view-switch button:focus-visible { outline: 2px solid #0056d6; outline-offset: 2px; }
-.vel-view-switch .vel-message-count { flex: none; display: flex; align-items: center; justify-content: center; min-width: 28px; min-height: 28px; padding: 3px 5px; box-sizing: border-box; border-radius: 999px; background: rgba(15,23,41,.08); color: #5f6b7f; font-size: 10.5px; line-height: 1.5; font-weight: 600; }
-.vel-view-switch .vel-message-count[data-unread="true"] { background: #0056d6; color: #fff; }
-.vel-view-switch button[aria-pressed="true"] .vel-message-count { background: rgba(255,255,255,.22); color: #fff; }
 @media (prefers-reduced-motion: reduce) { .vel-view-selection, .vel-view-switch button { transition: none; } }
 
-.vel-header-actions { pointer-events: auto; position: relative; flex: none; width: 44px; height: 44px; border-radius: 999px; background: #fff; overflow: hidden; transition: width .48s cubic-bezier(.32,.72,0,1); }
+.vel-header-actions { pointer-events: auto; position: relative; flex: none; width: 44px; height: 44px; border-radius: 999px; background: #fff; overflow: hidden; transition: width .48s cubic-bezier(.32,.72,0,1),--vel-bar-position var(--vel-navigation-duration,280ms) cubic-bezier(.22,.8,.3,1); }
 .vel-header-actions[data-expanded="true"] { width: 88px; }
 .vel-header-actions button { position: absolute; top: 0; width: 44px; height: 44px; border: 0; border-radius: 999px; background: transparent; color: #0f1729; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .vel-header-new { right: 0; }
-.vel-header-download { right: 44px; }
-.vel-header-download svg { animation: vel-header-download-in .4s .12s cubic-bezier(.23,1,.32,1) both; }
+.vel-header-mode { position:absolute; top:0; right:44px; width:44px; height:44px; }
+.vel-header-mode>span { position:absolute; inset:0; }
+.vel-header-saved[aria-pressed="true"] { color:#0056d6; }
 .vel-header-actions button:focus-visible { outline: 2px solid #0056d6; outline-offset: -3px; }
 .vel-header-actions button:disabled { opacity: .4; cursor: default; }
 .vel-header-actions button:active:not(:disabled) { background: #f2f4f7; }
-@keyframes vel-header-download-in { from { opacity: 0; transform: translateX(8px) scale(.85); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .vel-header-actions { transition: none; } .vel-header-download svg { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .vel-header-actions { transition: none; } }
 
 .vel-account-screen { position: fixed; inset: 0; height: 100dvh; display: flex; flex-direction: column; background: #fff; }
 .vel-account-header { flex: none; display: flex; align-items: center; gap: 16px; min-height: 54px; padding: env(safe-area-inset-top) calc(10px + env(safe-area-inset-right)) 0 calc(10px + env(safe-area-inset-left)); }
@@ -101,6 +104,53 @@
 /* A folha inteira cabe entre o cabeçalho e a barra. Com o teclado aberto, a prévia rola. */
 .vel-view-layer { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .22s ease, visibility 0s linear .22s; }
 .vel-view-layer[data-active="true"] { opacity: 1; visibility: visible; pointer-events: auto; transition-delay: 0s; }
+/* Adjacent screens remain mounted and move together under the finger. */
+.vel-root[data-pager-ready="true"] .vel-view-layer[data-screen] { opacity:1; transform:translate3d(calc((var(--vel-view-index) - var(--vel-view-position, 0)) * var(--vel-view-width, 100vw)),0,0); transition:transform var(--vel-navigation-duration,280ms) cubic-bezier(.22,.8,.3,1); }
+.vel-view-layer[data-screen="cv"] { --vel-view-index:0; }
+.vel-view-layer[data-screen="chat"] { --vel-view-index:1; }
+.vel-view-layer[data-screen="jobs"] { --vel-view-index:2; }
+.vel-root[data-pager-ready="true"] .vel-view-layer[data-swipe-visible="true"] { visibility:visible; }
+.vel-root[data-pager-ready="true"] [data-screen="jobs"]>.vel-jobs-view { opacity:1; visibility:visible; transition:none; }
+.vel-root[data-pager-ready="true"] .vel-view-selection { transition:transform var(--vel-navigation-duration,280ms) cubic-bezier(.22,.8,.3,1),width var(--vel-navigation-duration,280ms) cubic-bezier(.22,.8,.3,1),height var(--vel-navigation-duration,280ms) cubic-bezier(.22,.8,.3,1); }
+/* Only the toggle inherits this animated number. All labels, including the
+   middle one when skipping a tab, follow the pill before aria-pressed commits. */
+@property --vel-tab-position { syntax:"<number>"; inherits:true; initial-value:0; }
+.vel-root[data-pager-ready="true"] .vel-view-switch { transition:--vel-tab-position var(--vel-navigation-duration,280ms) cubic-bezier(.22,.8,.3,1); }
+.vel-view-switch>button:nth-of-type(1) { --vel-tab-index:0; }
+.vel-view-switch>button:nth-of-type(2) { --vel-tab-index:1; }
+.vel-view-switch>button:nth-of-type(3) { --vel-tab-index:2; }
+.vel-root[data-pager-ready="true"] .vel-view-switch button {
+ --vel-tab-distance:max(calc(var(--vel-tab-position) - var(--vel-tab-index)),calc(var(--vel-tab-index) - var(--vel-tab-position)));
+ --vel-tab-weight:clamp(0,calc(1 - var(--vel-tab-distance)),1);
+ color:color-mix(in srgb,#5f6b7f,#fff calc(var(--vel-tab-weight)*100%)); transition:none;
+}
+.vel-root[data-swipe-phase="dragging"] .vel-view-switch { transition:none; }
+.vel-root[data-swipe-kind="views"] .vel-view-layer[data-screen] { will-change:transform; }
+.vel-root[data-swipe-kind="drawer"] [data-swipe-drawer] { will-change:transform; }
+.vel-resume-dock { transform:translate3d(var(--vel-dock-offset,0px),0,0); transition:transform var(--vel-navigation-duration,280ms) cubic-bezier(.22,.8,.3,1); }
+.vel-resume-dock[data-active="false"] { visibility:hidden; }
+.vel-root[data-swipe-kind="views"] .vel-resume-dock { visibility:visible; }
+.vel-drawer-backdrop { transition:opacity var(--vel-navigation-duration,280ms) cubic-bezier(.22,.8,.3,1); }
+[data-swipe-drawer] { transition:transform var(--vel-navigation-duration,280ms) cubic-bezier(.22,.8,.3,1); }
+.vel-root[data-swipe-phase="dragging"] .vel-view-layer[data-screen],.vel-root[data-swipe-phase="dragging"] .vel-view-selection,.vel-root[data-swipe-phase="dragging"] .vel-resume-dock,.vel-root[data-swipe-phase="dragging"] [data-swipe-drawer],.vel-root[data-swipe-phase="dragging"] .vel-drawer-backdrop { transition:none; }
+/* One anchored dock and one editable input. Only the controls change modes. */
+@property --vel-bar-position { syntax:"<number>"; inherits:true; initial-value:0; }
+[data-shared-dock] .vel-text-composer,[data-shared-dock] .vel-voice-call,.vel-header-actions { --vel-bar-jobs:clamp(0,calc(var(--vel-bar-position,0) - 1),1); }
+.vel-dock-mode-stack { position:relative; display:block; flex:none; width:40px; height:40px; }
+.vel-dock-mode-stack>.vel-dock-resume-controls,.vel-dock-mode-stack>.vel-dock-jobs-controls { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; }
+.vel-dock-resume-controls { opacity:calc(1 - var(--vel-bar-jobs,0)); transform:translateY(calc(var(--vel-bar-jobs,0)*-4px)) scale(calc(1 - var(--vel-bar-jobs,0)*.04)); }
+.vel-dock-jobs-controls { opacity:var(--vel-bar-jobs,0); transform:translateY(calc((1 - var(--vel-bar-jobs,0))*4px)) scale(calc(.96 + var(--vel-bar-jobs,0)*.04)); }
+.vel-dock-jobs-placeholder { position:absolute; left:2px; right:0; top:10px; line-height:22px; font-size:15px; color:#8a94a6; white-space:nowrap; overflow:hidden; pointer-events:none; opacity:var(--vel-bar-jobs,0); }
+.vel-dock-draft-preview { display:none; position:absolute; left:2px; right:0; top:10px; line-height:22px; white-space:pre; overflow:hidden; pointer-events:none; }
+[data-dock-morph="true"] .vel-dock-draft-preview { display:block; }
+[data-dock-morph="true"] .vel-dock-draft-preview.vel-dock-resume-controls { opacity:clamp(0,calc(1 - var(--vel-bar-jobs,0)*2),1); }
+[data-dock-morph="true"] .vel-dock-draft-preview.vel-dock-jobs-controls { opacity:clamp(0,calc(var(--vel-bar-jobs,0)*2 - 1),1); }
+[data-dock-morph="true"] .vel-message-input,[data-dock-morph="true"] .vel-dock-resume-placeholder,[data-dock-morph="true"] .vel-dock-jobs-placeholder { opacity:0!important; }
+[data-shared-dock] .vel-voice-call { transition:--vel-bar-position var(--vel-navigation-duration,280ms) cubic-bezier(.22,.8,.3,1); }
+[data-shared-dock] .vel-voice-call[data-active="false"][data-expanded="false"] .vel-call-launch { opacity:calc(1 - var(--vel-bar-jobs,0)); transition:none; }
+.vel-root[data-swipe-phase="dragging"] [data-shared-dock] .vel-text-composer,.vel-root[data-swipe-phase="dragging"] [data-shared-dock] .vel-voice-call,.vel-root[data-swipe-phase="dragging"] .vel-header-actions { transition:none!important; }
+@media (prefers-reduced-motion:reduce) { [data-shared-dock] .vel-text-composer,[data-shared-dock] .vel-voice-call { transition-duration:.001ms!important; } }
+@media (prefers-reduced-motion:reduce) { .vel-root[data-pager-ready="true"] .vel-view-layer[data-screen],.vel-root[data-pager-ready="true"] .vel-view-selection,.vel-root[data-pager-ready="true"] .vel-view-switch,.vel-resume-dock,[data-swipe-drawer],.vel-drawer-backdrop { transition-duration:.001ms; } }
 @media (max-width: 767px) {
   .vel-root, .vel-view-layer { touch-action: pan-y pinch-zoom; }
 }
@@ -249,9 +299,13 @@
   .vel-voice-spinner { animation: none !important; }
 }
 
-/* Moldura na própria página A4 (e não na largura toda), para o currículo encostar nas bordas.
-   O alvo é a caixa já escalada que o CanvaDocumentPreview desenha — o componente não muda. */
-.vel-page-frame > div > .flex > div {
+/* A moldura A4 mantém o tamanho do enquadramento. Só seu conteúdo recebe zoom;
+   o motor compartilhado com o editor clássico permanece inalterado. */
+.vel-page-frame {
+  width:var(--vel-sheet-width,100%);
+  max-width:100%;
+  margin-inline:auto;
+  aspect-ratio:794 / 1123;
   border-radius: 12px;
   overflow: hidden;
   background: #fff;
@@ -262,9 +316,15 @@
   -webkit-clip-path: inset(0 round 12px);
   isolation: isolate;
 }
-.vel-page-frame > div > .flex {
+.vel-preview-sheet-slot #resume-preview {
   filter: drop-shadow(0 1px 1px rgba(15, 23, 41, .06)) drop-shadow(0 10px 24px rgba(15, 23, 41, .08));
 }
+.vel-preview-render { transform-origin:0 0; }
+.vel-page-frame[data-preview-zoomed="true"] { cursor:grab!important; }
+.vel-page-frame[data-preview-gesture="true"] { cursor:grabbing!important; }
+.vel-page-frame[data-preview-gesture="true"] .vel-preview-render { will-change:transform; }
+.vel-preview-zoom-reset { position:absolute; z-index:6; top:10px; right:10px; display:flex; align-items:center; gap:5px; min-height:32px; padding:0 10px; border:0; border-radius:999px; background:rgba(255,255,255,.95); color:#5f6b7f; font-size:11px; box-shadow:0 2px 10px #0f17291a; cursor:pointer; }
+.vel-preview-zoom-reset:focus-visible { outline:2px solid #0056d6; outline-offset:2px; }
 
 /* Tocar numa parte do currículo abre o card dela (VelPreviewTargets.tsx).
    O contorno é filho direto da moldura e NÃO tem a classe .flex: os seletores acima não o pegam.

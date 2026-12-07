@@ -29,10 +29,11 @@ async function setup(){
   if(url.origin!==origin||/\.(onnx|wasm)$/.test(url.pathname))return route.abort();
   if(url.pathname==='/api/profile'&&url.searchParams.get('route')==='resume-conversations'){
    const id=owner(request),thread=remote.get(id);assert(thread,'Only a verified fixture account can read its own history');
-   if(request.method()==='PUT'){
+   if(request.method()==='PUT'||request.method()==='DELETE'){
     const body=request.postDataJSON();assert.equal(body.paymentId,thread.paymentId,'A request cannot write another account’s purchase');
-    writes.push({owner:id,body});remote.set(id,{...body,paidResume:thread.paidResume,createdAt:thread.createdAt,updatedAt:new Date().toISOString()});
-    return json({saved:true});
+    const deletedAt=thread.deletedAt||(request.method()==='DELETE'?new Date().toISOString():undefined);
+    writes.push({owner:id,body,method:request.method()});remote.set(id,{...body,paidResume:thread.paidResume,createdAt:thread.createdAt,updatedAt:new Date().toISOString(),...(deletedAt?{deletedAt}:{})});
+    return json({saved:true,...(deletedAt?{deletedAt}:{})});
    }
    const result=structuredClone(thread);
    if(holdNext){holdNext=false;started();await gate;return json({conversations:[result]}).catch(()=>{});}
@@ -46,6 +47,7 @@ async function setup(){
   if(!localStorage.getItem('cloud-fixture')){localStorage.setItem('cloud-fixture','1');localStorage.setItem('sb-bfvfuffwbkgncbcwcvjc-auth-token',JSON.stringify({access_token:jwt,refresh_token:'fixture',expires_at:Math.floor(Date.now()/1000)+3600,user}));}
  },{user:account(1),jwt:token(1)});
  await page.goto(origin+'/?ui=vel',{waitUntil:'networkidle'});
+ if(await page.getByRole('button',{name:'Começar',exact:true}).isVisible())await page.getByRole('button',{name:'Começar',exact:true}).click();
  return page;
 }
 async function open(page,name){await page.getByRole('button',{name:'Menu',exact:true}).click();await page.getByRole('navigation',{name:'Menu',exact:true}).getByRole('button',{name}).click();}
@@ -68,10 +70,23 @@ try{
  await second.locator('.vel-view-layer[data-active="true"]').getByText('Conversa privada da conta 1.',{exact:true}).waitFor();
  await second.close();
  console.log('PASS cloud conversations: restore purchase and messages, edit, sync, and restore on a second isolated device');
+ await first.getByRole('button',{name:'Menu',exact:true}).click();
+ await first.getByRole('navigation',{name:'Menu',exact:true}).getByRole('button',{name:'Opções do currículo de Ana Souza',exact:true}).click();
+ await first.getByRole('menuitem',{name:'Excluir',exact:true}).click();
+ await first.getByRole('alertdialog').getByRole('button',{name:'Excluir currículo',exact:true}).click();
+ const deletionDeadline=Date.now()+10000;
+ while(!writes.some(w=>w.method==='DELETE')){assert(Date.now()<deletionDeadline,'Deleted conversations must sync to the account');await new Promise(resolve=>setTimeout(resolve,50));}
+ const afterDeletion=await setup();
+ await afterDeletion.getByRole('button',{name:'Menu',exact:true}).click();
+ assert.equal(await afterDeletion.getByRole('navigation',{name:'Menu',exact:true}).getByRole('button',{name:/Atendente · Ana/}).count(),0,'Another isolated device does not restore a deleted chat');
+ assert.equal(remote.get(account(1).id).paidResume.personalInfo.name,'Ana Silva','Deleting a chat retains the purchased original');
+ await afterDeletion.close();
+ console.log('PASS cloud deletion: verified DELETE, retained purchase and no reappearance on a different device');
  gate=new Promise(resolve=>{release=resolve;});requestStarted=new Promise(resolve=>{started=resolve;});holdNext=true;
  await first.reload({waitUntil:'domcontentloaded'});await requestStarted;
  await first.evaluate(async()=>{const {supabaseBrowser}=await import('/services/supabaseClient.ts');await supabaseBrowser.auth.signOut({scope:'local'});});
  release();
+ if(await first.getByRole('button',{name:'Começar',exact:true}).isVisible())await first.getByRole('button',{name:'Começar',exact:true}).click();
  await first.getByRole('button',{name:'Menu',exact:true}).click();
  const menu=first.getByRole('navigation',{name:'Menu',exact:true});
  await menu.getByRole('button',{name:'Entrar com Google',exact:true}).waitFor();

@@ -66,7 +66,7 @@ try{
     assert.match(await page.locator('.vel-job-card').innerText(),/Designer de produto/);
     await page.getByRole('button',{name:'Limpar tudo',exact:true}).click();
     await page.getByRole('button',{name:'Salvar vaga: Assistente administrativo',exact:true}).click();
-    await page.getByRole('button',{name:/^Salvas/}).click();
+    await page.getByRole('button',{name:'Salvos',exact:true}).click();
     assert.equal(await page.locator('.vel-job-card').count(),1);
     await page.getByRole('button',{name:'Abrir vaga: Assistente administrativo',exact:true}).click();
     const jobCard=page.getByRole('region',{name:'Assistente administrativo',exact:true});
@@ -92,7 +92,7 @@ try{
     await page.waitForFunction(()=>document.querySelector('.vel-jobs-composer').getBoundingClientRect().height===76);
     await page.getByRole('button',{name:'Expandir vaga',exact:true}).click();await jobCard.waitFor();
     await jobCard.locator('[data-close-job]').click();
-    await page.getByRole('button',{name:/^Salvas/}).click();
+    await page.getByRole('button',{name:'Salvos',exact:true}).click();
     await page.waitForTimeout(350);
     await page.waitForFunction(()=>document.querySelector('.vel-jobs-composer').getBoundingClientRect().height===76);
     const geometry=await page.evaluate(()=>{
@@ -141,12 +141,11 @@ try{
   await page.addInitScript(()=>{
     const connection=new EventTarget();Object.assign(connection,{saveData:true});Object.defineProperty(navigator,'connection',{configurable:true,value:connection});
     const resume={personalInfo:{name:'Ana Teste',jobTitle:'Analista',email:'',phone:'',address:'',age:'23',maritalStatus:'',cnh:'',linkedin:'',profilePicture:''},summary:'',experiences:[],education:[],courses:[],languages:[],skills:[],style:{template:'template-classic',color:'#0078e8',showQRCode:false}};
-    localStorage.setItem('vel:draft:v1',JSON.stringify({t:Date.now(),resume,flow:{phase:2,view:'cv',step:'contact',open:false,list:false,edit:false,dir:1,done:['name','role','bin','age'],msgs:[],bin:'no',period:{start:{m:1,y:2022},end:{m:1,y:2023},current:true},expIdx:0,eduIdx:0,rateShown:false}}));
+    const now=new Date().toISOString();localStorage.setItem('vel:conversations:v1',JSON.stringify([{id:'jobs-app-fixture',resume,paidResume:resume,paymentId:'fixture-paid',createdAt:now,updatedAt:now,flow:{phase:2,view:'cv',step:'contact',open:false,list:false,edit:false,dir:1,done:['name','role','bin','age'],msgs:[],bin:'no',period:{start:{m:1,y:2022},end:{m:1,y:2023},current:true},expIdx:0,eduIdx:0,rateShown:false}}]));
   });
   await page.goto(origin+'/?ui=vel',{waitUntil:'domcontentloaded'});
-  await page.getByRole('button',{name:/^(Começar|Continuar editando)$/}).first().waitFor();
-  const start=page.getByRole('button',{name:'Começar',exact:true});if(await start.isVisible())await start.click();
-  await page.getByRole('button',{name:'Continuar editando',exact:true}).click();
+  await page.getByRole('button',{name:'Menu',exact:true}).click();
+  await page.getByRole('navigation',{name:'Menu',exact:true}).getByRole('button',{name:/Analista · Ana Teste/}).click();
   await page.getByRole('button',{name:'Vagas',exact:true}).click();
   await page.getByRole('button',{name:'Abrir vaga: Analista de atendimento',exact:true}).waitFor();
   const search=page.getByRole('textbox',{name:'Cargo ou empresa'});await search.fill('analista');
@@ -239,7 +238,7 @@ try{
   assert.equal(await detailCard.getByRole('link',{name:'Ver candidatura',exact:true}).getAttribute('href'),job.applyUrl);
   await page.waitForTimeout(550);
   const detailScroll=detailCard.locator('.vel-step-scroll');await detailScroll.evaluate(element=>{element.scrollTop=240;});
-  const title=detailCard.locator('.vel-sticky-title');
+  const title=detailCard.locator('.vel-job-details .vel-sticky-title');
   assert.equal(await title.locator('>span').first().textContent(),job.title);
   assert.equal(await title.locator('.vel-title-scroll-blur').evaluate(element=>getComputedStyle(element).opacity),'1');
   const titleBox=await title.boundingBox(),scrollBox=await detailScroll.boundingBox();

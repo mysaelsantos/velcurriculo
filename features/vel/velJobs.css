@@ -2,13 +2,10 @@
 .vel-jobs-view { position:absolute; inset:0; overflow:clip; }
 .vel-jobs-scroll { position:absolute; inset:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; }
 .vel-jobs-content { width:100%; max-width:1060px; margin:0 auto; padding:var(--vel-jobs-top,140px) 24px calc(140px + env(safe-area-inset-bottom)); box-sizing:border-box; }
-.vel-jobs-list-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; margin:0 0 18px; scroll-margin-top:var(--vel-jobs-top); }
+.vel-jobs-list-heading { display:flex; align-items:center; justify-content:center; text-align:center; margin:0 0 18px; scroll-margin-top:var(--vel-jobs-top); }
 .vel-jobs-list-heading>div { display:flex; flex-direction:column; gap:3px; min-width:0; }
-.vel-jobs-list-heading h1 { margin:0; font-size:20px; font-weight:500; letter-spacing:-.55px; }
+.vel-jobs-list-heading h1 { margin:0; font-size:24px; font-weight:500; letter-spacing:-.55px; }
 .vel-jobs-list-heading>div>span { color:#8a94a6; font-size:11px; }
-.vel-jobs-saved { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:38px; border:0; padding:8px 13px; color:#647084; font-size:11px; cursor:pointer; border-radius:999px; flex:none; }
-.vel-jobs-saved[aria-pressed="true"] { color:#0056d6; background:#e4edfc; box-shadow:inset 0 0 0 .5px rgba(0,86,214,.12); }
-.vel-jobs-saved>span { font-size:10px; }
 .vel-jobs-applied { display:flex; flex-wrap:wrap; gap:6px; margin:-3px 0 17px; }
 .vel-jobs-applied button { display:flex; align-items:center; gap:6px; max-width:100%; border:0; background:#e4edfc; color:#0056d6; border-radius:999px; padding:7px 10px; font-size:10px; cursor:pointer; overflow-wrap:anywhere; text-align:left; }
 .vel-jobs-applied button svg { flex:none; }
@@ -110,7 +107,7 @@
 @media (max-width:767px) {
   .vel-jobs-content { max-width:560px; padding-inline:16px; padding-bottom:calc(126px + env(safe-area-inset-bottom)); }
   .vel-jobs-list-heading { margin-bottom:14px; }
-  .vel-jobs-list-heading h1 { font-size:18px; }
+  .vel-jobs-list-heading h1 { font-size:22px; }
   .vel-jobs-grid { grid-template-columns:minmax(0,1fr); gap:12px; }
   .vel-job-card { padding:16px 16px 11px; border-radius:24px; }
   .vel-job-card-title { margin-top:12px; }

@@ -9,7 +9,7 @@ const aliases=new Map<string,string>([['linkedin','linkedin'],['linkedln','linke
 const labelPattern=[...aliases.keys()].sort((a,b)=>b.length-a.length).map(a=>a.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|');
 const handlePatterns:Record<string,RegExp>={github:/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/,instagram:/^[a-zA-Z0-9._]{1,30}$/,x:/^[a-zA-Z0-9_]{1,15}$/,youtube:/^[\p{L}\p{N}][\p{L}\p{N}_.·-]{1,28}[\p{L}\p{N}]$/u};
 const validHandle=(platform:string,value:string)=>(handlePatterns[platform]||/^[a-zA-Z0-9._-]{1,60}$/).test(value)&&!(platform==='github'&&value.includes('--'));
-const qrCount=(resume:ResumeData)=>getResumeQrEntries({...resume,qrLinks:[]}).length+(resume.qrLinks?.length||0);
+const qrCount=(resume:ResumeData)=>getResumeQrEntries({...resume,qrLinks:[]}).length+(resume.qrLinks?.filter(link=>link.enabled!==false).length||0);
 export function socialPlatform(url:string):string|undefined {
  try{const host=new URL(url).hostname.toLowerCase().replace(/^www\./,'');return Object.entries(domains).find(([,hosts])=>hosts.some(d=>host===d||host.endsWith('.'+d)))?.[0];}catch{return;}
 }

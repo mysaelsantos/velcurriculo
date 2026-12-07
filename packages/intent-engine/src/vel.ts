@@ -3,6 +3,7 @@ import type { ResumeData } from '../../../types.js';
 import { sanitizeVelEdits, type VelEdit, type VelOpenStep } from '../../../shared/velChatEdits.js';
 import { parseVelAge } from '../../../shared/velAge.js';
 import { buildWhatsappQrUrl, buildLinkedinQrUrl } from '../../../shared/qrContract.js';
+import { getQrPlatform } from '../../../shared/qrPlatforms.js';
 import { nameFromAnswer, looksLikeRole, isLiteralRole } from '../../../shared/velText.js';
 import { roleFromDeclaration } from '../../../shared/velRole.js';
 import { resolveVelGreetingReply } from '../../../shared/velConversation.js';
@@ -35,6 +36,36 @@ const action = '(?:coloque|colocar|altere|alterar|mude|muda|mudar|troque|troca|t
 const remove = '(?:remova|remove|remover|retire|retirar|tire|tira|tirar|exclua|exclui|excluir|apague|apaga|apagar|limpe|limpa|limpar)';
 const resumeFieldQualifier = '(?:(?:do|no) (?:meu )?curriculo|(?:neste|nesse) curriculo|que (?:aparece|esta) no (?:meu )?curriculo|(?:dos|nos) (?:meus )?dados pessoais)';
 const qrAction = '(?:ative|ativa|ativar|ligue|liga|ligar|mostre|mostra|mostrar|exiba|exibe|exibir|habilite|habilita|habilitar|desative|desativa|desativar|desligue|desliga|desligar|oculte|oculta|ocultar|esconda|esconde|esconder|desabilite|desabilita|desabilitar|remova|remove|remover|apague|apaga|apagar|tire|tira|tirar)';
+const qrNoun='(?:qrs?(?:[ -]?codes?)?|codigos? qr)';
+/** Visibility requests do not erase the contact or the stored social URL. */
+function visibilityRequest(raw:string,resume:ResumeData):Segment<VelEdit>|undefined {
+  const text=normalize(raw).replace(/ (?:do|no) (?:meu )?curriculo$/,'');
+  const photo='(?:(?:a minha|minha|a) )?(?:foto(?: de perfil)?|fotografia|imagem de perfil)';
+  const absent=(noun:string)=>new RegExp(`^(?:(?:deixe|deixar|fique|ficar) (?:(?:o meu|o|meu) curriculo )?sem ${noun}|(?:eu )?nao quero (?:mais )?${noun}|sem ${noun})$`).test(text);
+  if(new RegExp(`^${remove} ${photo}$`).test(text)||absent(photo))return edit(raw,'photo',[{op:'photo_remove'}]);
+  const match=text.match(new RegExp(`^(${qrAction}) (?:(?:todos os meus|todos os|os meus|o meu|meus|meu|os|o) )?${qrNoun}(?: (?:(?:do|de|para o|para) )?(.+))?$`));
+  if(!match&&!absent(qrNoun))return;
+  const enabled=!!match&&/^(?:ativ|lig|mostr|exib|habilit)/.test(match[1]);
+  const platform=match?.[2];
+  if(platform){
+    if(/^(?:whats ?app|zap|linked ?in)$/.test(platform)){
+      const whatsapp=/^(?:whats ?app|zap)$/.test(platform),field=whatsapp?'showQRCode':'showLinkedinQr';
+      const value=whatsapp?buildWhatsappQrUrl(resume.personalInfo.whatsappPhone||resume.personalInfo.phone):buildLinkedinQrUrl(resume.personalInfo.linkedin);
+      if(enabled&&!value)return segment(raw,'open',whatsapp?'whatsappPhone':'linkedin',[],whatsapp?'Informe o número do WhatsApp com DDD para ativar seu QR Code.':'Informe seu perfil do LinkedIn para ativar seu QR Code.');
+      return {...edit(raw,'style',[{op:'style',[field]:enabled}]),subfield:`style.${field}`};
+    }
+    const descriptor=getQrPlatform(platform),links=resume.qrLinks?.filter(link=>link.platform===descriptor?.id)||[];
+    if(links.length!==1)return clarify(raw,'qr',links.length?'Há mais de um QR dessa plataforma. Escolha o link no card.':'Adicione o link dessa plataforma no card de QR Codes.','ambiguous_target');
+    // Explicit deletion retains its existing meaning for an extra social link.
+    return edit(raw,'qr',[{op:'qr_link',platform:links[0].platform,id:links[0].id,...(new RegExp(`^${remove}$`).test(match![1])?{remove:true}:{enabled})}]);
+  }
+  const flags:Extract<VelEdit,{op:'style'}>={op:'style'};
+  if(buildWhatsappQrUrl(resume.personalInfo.whatsappPhone||resume.personalInfo.phone)||!enabled&&resume.style.showQRCode)flags.showQRCode=enabled;
+  if(buildLinkedinQrUrl(resume.personalInfo.linkedin))flags.showLinkedinQr=enabled;
+  const operations:VelEdit[]=[...(Object.keys(flags).length>1?[flags]:[]),...(resume.qrLinks||[]).map(link=>({op:'qr_link' as const,platform:link.platform,id:link.id,enabled}))];
+  if(!operations.length)return enabled?segment(raw,'open','qr',[],'Adicione um telefone ou link para ativar o QR Code.'):edit(raw,'style',[{op:'style',showQRCode:false}]);
+  return edit(raw,'qr',operations);
+}
 export const velColors: Record<string,string> = { azul:'#0078e8','azul escuro':'#002e9e',verde:'#065f46','verde claro':'#22c55e',roxo:'#7c3aed',rosa:'#db2777',cinza:'#374151',vermelho:'#dc2626',laranja:'#f97316',preto:'#0f1729' };
 // Grammatical gender describes the same closed template, not a new value.
 const velTemplates:Record<string,'classic'|'modern'|'minimalist'>={classico:'classic',classica:'classic',moderno:'modern',moderna:'modern',minimalista:'minimalist'};
@@ -320,14 +351,6 @@ function interpretLegacySegment(raw: string, resume: ResumeData): Segment<VelEdi
   const generate = generationTarget(source);
   if (generate) return segment(raw, 'generate', generate);
   if (/^(?:sugira|sugerir) habilidades/.test(t)) return segment(raw, 'conversation');
-  const contactQr = t.match(new RegExp(`^(${qrAction}) (?:(?:o|meu|o meu) )?(?:qr(?: ?code)?|codigo qr) (?:(?:do|de|para o|para) )?(whatsapp|whats app|zap|linkedin|linked in)(?: do (?:meu )?curriculo)?$`));
-  if (contactQr) {
-    const enabled = /^(?:ativ|lig|mostr|exib|habilit)/.test(contactQr[1]);
-    const whatsapp = /^(?:whats ?app|zap)$/.test(contactQr[2]);
-    const value = whatsapp ? buildWhatsappQrUrl(resume.personalInfo.whatsappPhone || resume.personalInfo.phone) : buildLinkedinQrUrl(resume.personalInfo.linkedin);
-    if (enabled && !value) return segment(raw, 'open', whatsapp ? 'whatsappPhone' : 'linkedin', [], whatsapp ? 'Informe o número do WhatsApp com DDD para ativar seu QR Code.' : 'Informe seu perfil do LinkedIn para ativar seu QR Code.');
-    return { ...edit(raw, 'style', [{ op: 'style', ...(whatsapp ? { showQRCode: enabled } : { showLinkedinQr: enabled }) }]), subfield: whatsapp ? 'style.showQRCode' : 'style.showLinkedinQr' };
-  }
   if (/^(?:eu )?nao (?:tenho|possuo) (?:cnh|habilitacao|carteira de motorista)$/.test(t)) return edit(raw, 'cnh', [{ op: 'set', field: 'cnh', value: 'Não possuo' }]);
   let v = capture(source, /^(?:eu )?tenho (.+)$/);
   if (v && / anos?(?: de idade)?$/.test(normalize(v))) return textValue(velCatalog.find(d => d.id === 'age')!, raw, v);
@@ -509,6 +532,9 @@ export function interpretVelSegment(raw:string,resume:ResumeData,options:Natural
   const analysis=analyzeMessage(raw,velEditableFields);
   if(/^(?:eu )?(?:sou|estou)\b/iu.test(trimRequest(raw))&&/\?\s*$/.test(raw))return segment(raw,'conversation');
   if(analysis.condition||analysis.reason)return clarify(raw,analysis.field,analysis.reason,'condition');
+  // A role/context asks for suggestions, not a literal skill named after the
+  // assignment delimiter ("para o cargo de vendedor"). Gate before extraction.
+  if(/^(?:adicione|adicionar|inclua|incluir|coloque|colocar|insira|inserir) (?:(?:a|as|minha|minhas) )?(?:habilidades?|competencias?|aptidoes) (?:para|pra|que|baseadas?|adequadas?|relacionadas?|compativeis|do cargo|de acordo|com base|com foco)\b/.test(normalize(analysis.literalText)))return segment(raw,'conversation');
   const generation=analysis.negated?undefined:generationTarget(analysis.literalText);
   if(generation)return segment(raw,'generate',generation);
   const clauses=unquoted(raw).split(';');
@@ -536,6 +562,7 @@ export function interpretVelSegment(raw:string,resume:ResumeData,options:Natural
   }
   const qualified=analysis.negated?undefined:scalarAssignment(analysis.literalText,'qualified')||scalarAssignment(analysis.literalText,'replacement')||scalarAssignment(analysis.literalText,'punctuation')||postposedAge(analysis.literalText);
   if(qualified){qualified.text=raw;return qualified;}
+  const visibility=analysis.negated?undefined:visibilityRequest(analysis.text,resume);if(visibility){visibility.text=raw;return visibility;}
   const visual=analysis.negated?undefined:styleRequest(analysis.text);
   if(visual){visual.text=raw;return visual;}
   const natural=interpretNatural(analysis.literalText,resume,options);

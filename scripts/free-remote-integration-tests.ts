@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 process.env.SUPABASE_URL='https://remote-controlled.supabase.invalid';process.env.SUPABASE_SERVICE_ROLE_KEY='controlled-token';
 const objects=new Map<string,string>();const binaries=new Map<string,Uint8Array>();let failCatalog=false;
 globalThis.fetch=(async(input,init={})=>{
   const url=new URL(String(input));assert.equal(url.hostname,'remote-controlled.supabase.invalid','No live requests in this suite');
   const json=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json'}});
+  if(url.pathname.startsWith('/storage/v1/object/info/pdf-renders/')){
+    const key=decodeURIComponent(url.pathname.slice('/storage/v1/object/info/pdf-renders/'.length)),value=binaries.get(key)||objects.get(key);
+    return value===undefined?json({statusCode:'404',message:'Object not found'},404):json({id:key,version:createHash('sha256').update(value).digest('hex')});
+  }
   if(url.pathname.includes('/object/list/'))return json([]);
   if(init.method==='DELETE'){const body=JSON.parse(await new Response(init.body).text());for(const name of body.prefixes)objects.delete(name);return json([]);}
   const prefix='/storage/v1/object/pdf-renders/';assert(url.pathname.startsWith(prefix));const key=decodeURIComponent(url.pathname.slice(prefix.length));

@@ -2,7 +2,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import type {JobPost} from '../../types.js';
 import {getSupabaseServerClient} from '../supabase/serverClient.js';
 import {RequestSecurityError} from '../http/requestSecurity.js';
-import {rememberCatalog} from './registry.js';
+import {rememberCatalog,readPublicJobsObject,writeJobsObject} from './registry.js';
 
 export const JOOBLE_TOPICS=[''] as const;
 export const JOOBLE_PRIORITY_LOCATION='Nova Serrana, MG';
@@ -68,8 +68,7 @@ export async function fetchJoobleCatalog(key:string,request:typeof fetch=fetch,n
 export async function saveJoobleCatalog(catalog:JobsCatalog){
   if(!validCatalog(catalog))throw new Error('Catálogo Jooble inválido.');
   await rememberCatalog(catalog);
-  const result=await getSupabaseServerClient().storage.from(process.env.SUPABASE_PDF_BUCKET||'pdf-renders').upload('jobs/jooble-br/catalog-v1.json',Buffer.from(JSON.stringify(catalog)),{contentType:'application/json',cacheControl:'0',upsert:true});
-  if(result.error)throw new RequestSecurityError(503,'Não foi possível guardar as vagas.');
+  await writeJobsObject('jobs/jooble-br/catalog-v1.json',catalog);
 }
 
 export function validCatalog(value:unknown):value is JobsCatalog {
@@ -107,9 +106,7 @@ export async function getJoobleCatalog():Promise<JobsCatalog>{
     const bucket=getSupabaseServerClient().storage.from(process.env.SUPABASE_PDF_BUCKET||'pdf-renders');
     const storage:CatalogStorage={
       read:async()=>{
-        const result=await bucket.download('jobs/jooble-br/catalog-v1.json',{cacheNonce:randomUUID()},{cache:'no-store'});
-        if(result.error){if(['404','400'].includes(String((result.error as {statusCode?:string}).statusCode)))return null;throw new RequestSecurityError(503,'Não foi possível carregar as vagas.');}
-        try{const value:unknown=JSON.parse(await result.data.text());return validCatalog(value)?value:null;}catch{return null;}
+        const value=await readPublicJobsObject<JobsCatalog>('jobs/jooble-br/catalog-v1.json',true);return validCatalog(value)?value:null;
       },
       claim:async(day)=>{
         const result=await bucket.upload(`jobs/jooble-br/locks/${day}.json`,Buffer.from(JSON.stringify({startedAt:new Date().toISOString()})),{contentType:'application/json',upsert:false});

@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {Parser} from 'htmlparser2';
 import type {JobPost} from '../../types.js';
 import {plainJobHtml} from './jobicy.js';
-import {jobsBucket,readJobsObject,writeJobsObject,rememberCatalog} from './registry.js';
+import {jobsBucket,readJobsObject,readPublicJobsObject,writeJobsObject,rememberCatalog} from './registry.js';
 import {RequestSecurityError} from '../http/requestSecurity.js';
 
 const ROOT='jobs/wwr-br',DAY=86_400_000,REFRESH=6*3_600_000;
@@ -76,7 +76,7 @@ export async function getWwrCatalog():Promise<WwrCatalog>{
   if(memory&&Date.now()<until)return memory;
   if(inflight)return inflight;
   inflight=(async()=>{
-    const value=await readJobsObject<WwrCatalog>(`${ROOT}/catalog-v1.json`),cached=valid(value)?value:null;
+    const value=await readPublicJobsObject<WwrCatalog>(`${ROOT}/catalog-v1.json`),cached=valid(value)?value:null;
     const age=cached?Date.now()-Date.parse(cached.fetchedAt):Infinity;
     const previous=()=>{if(cached&&age>=0&&age<2*DAY)return cached;throw new RequestSecurityError(503,'As vagas WWR estão sendo atualizadas.');};
     let catalog:WwrCatalog;

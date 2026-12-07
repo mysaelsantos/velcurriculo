@@ -34,9 +34,11 @@ type Params = {
   textareaRef?: RefObject<HTMLTextAreaElement | null>;
   /** Limite do campo: o texto ditado é cortado aqui (e o valor cortado é o que conta como "nosso"). */
   maxLength?: number;
+  /** A persistent field can change modes without carrying a live recording across them. */
+  contextKey?: unknown;
 };
 
-export function useVoiceDictation({ value, onChange, textareaRef, maxLength }: Params): VoiceDictation {
+export function useVoiceDictation({ value, onChange, textareaRef, maxLength,contextKey }: Params): VoiceDictation {
   const [supported] = useState(captureSupported);
   const [state, setState] = useState<DictationState>('idle');
   const [mode, setMode] = useState<DictationMode>('server');
@@ -170,6 +172,13 @@ export function useVoiceDictation({ value, onChange, textareaRef, maxLength }: P
     sessionRef.current = null;
     setStateBoth('idle');
   }, [value, setStateBoth]);
+
+  useLayoutEffect(()=>{
+    generationRef.current+=1;
+    sessionRef.current?.cancel();sessionRef.current=null;
+    revealRef.current=null;presentationRef.current?.clear();
+    setNotice(null);setStateBoth('idle');
+  },[contextKey,setStateBoth]);
 
   // Aba/app em segundo plano: o navegador corta o microfone; encerra direito em vez de ficar "ouvindo".
   useEffect(() => {

@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import type {JobPost} from '../../types.js';
 import type {PublicJob} from './registry.js';
+import {isReadOnlyJobSnapshot} from './registry.js';
 import {jobCategory,JOB_CATEGORIES,normalizeJobText as normal} from '../../shared/jobCategories.js';
 import {jobUrl,JOB_ID} from './publication.js';
 import {RequestSecurityError} from '../http/requestSecurity.js';
@@ -19,13 +20,22 @@ export function publicJobProjection(job:JobPost,summary=false):JobPost{
   const {sourceSnapshot:_,descriptionHash:__,googleJobsAllowed:___,...visible}=job;
   return {...visible,...(salaryLabel(job.baseSalary)?{salary:salaryLabel(job.baseSalary)}:{}),category:jobCategory(job),publicUrl:jobUrl(job),...(summary?{description:null,descriptionNeedsLoading:true}:{})};
 }
-export function searchJobs(entries:PublicJob[],search:JobSearch={}){
+type SearchRow={job:JobPost;text:string;place:string;category:string};
+const searchIndexes=new WeakMap<ReadonlyArray<PublicJob>,SearchRow[]>();
+function searchRows(entries:ReadonlyArray<PublicJob>){
+  const previous=isReadOnlyJobSnapshot(entries)?searchIndexes.get(entries):undefined;if(previous)return previous;
+  const rows=entries.filter(entry=>entry.state==='open').map(entry=>{
+    const job=entry.job,category=jobCategory(job);
+    return{job,category,text:normal([job.title,job.company,...job.tags,category].filter(Boolean).join(' ')),place:normalizeJobPlace([job.location,job.locationDetails?.addressLocality,job.locationDetails?.addressRegion].filter(Boolean).join(' '))};
+  });
+  rows.sort((a,b)=>Number(b.job.featured)-Number(a.job.featured)||(Date.parse(b.job.publishedAt||b.job.updatedAt||b.job.fetchedAt||'')||0)-(Date.parse(a.job.publishedAt||a.job.updatedAt||a.job.fetchedAt||'')||0)||a.job.id.localeCompare(b.job.id));
+  if(isReadOnlyJobSnapshot(entries))searchIndexes.set(entries,rows);return rows;
+}
+export function searchJobs(entries:ReadonlyArray<PublicJob>,search:JobSearch={}){
   const words=normal(search.q||'').split(/\s+/).filter(Boolean),place=normalizeJobPlace(search.location||''),ids=search.ids?new Set(search.ids):null;
-  const jobs=entries.filter(entry=>entry.state==='open').map(entry=>entry.job).filter(job=>
-    (!ids||ids.has(job.id))&&words.every(word=>normal([job.title,job.company,...job.tags,jobCategory(job)].filter(Boolean).join(' ')).includes(word))
-    &&(!place||normalizeJobPlace([job.location,job.locationDetails?.addressLocality,job.locationDetails?.addressRegion].filter(Boolean).join(' ')).includes(place))
-    &&(!search.mode||search.mode==='Todas'||job.workMode===search.mode)&&(!search.category||search.category==='Todas as áreas'||jobCategory(job)===search.category));
-  jobs.sort((a,b)=>Number(b.featured)-Number(a.featured)||(Date.parse(b.publishedAt||b.updatedAt||b.fetchedAt||'')||0)-(Date.parse(a.publishedAt||a.updatedAt||a.fetchedAt||'')||0)||a.id.localeCompare(b.id));
+  const jobs=searchRows(entries).filter(row=>(!ids||ids.has(row.job.id))&&words.every(word=>row.text.includes(word))
+    &&(!place||row.place.includes(place))&&(!search.mode||search.mode==='Todas'||row.job.workMode===search.mode)
+    &&(!search.category||search.category==='Todas as áreas'||row.category===search.category)).map(row=>row.job);
   const revision=createHash('sha256').update(jobs.map(job=>job.id+':'+(job.updatedAt||job.fetchedAt||'')).join('|')).digest('hex').slice(0,24);
   if(search.revision&&search.revision!==revision)throw new RequestSecurityError(409,'As vagas foram atualizadas. Refaça a busca.');
   const page=search.page||1,pageSize=search.pageSize||24,start=(page-1)*pageSize;

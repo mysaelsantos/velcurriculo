@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {VEL_DROPDOWN_SURFACE} from './VelResumeActions';
 import ResumeLayoutCard from '../../components/ResumeLayoutCard';
 import { withResumeScales } from '../../shared/resumeLayoutSettings';
 import { ClipboardCheck, FileText, UserRoundPlus } from 'lucide-react';
@@ -158,7 +159,7 @@ export function useStepMeta(v: VelFlow): StepMeta {
         go: () => { if (ready && v.pixState !== 'checking') void v.checkPix(true); },
       };
     }
-    case 'download': return { auto: true, ...(v.isPaid && !Object.keys(v.dl).length ? sub('Pagamento confirmado · escolha o formato', '#067647') : sub('Escolha o formato')) };
+    case 'download': return { auto: true, ...sub('') };
     case 'googleLogin': return { auto: true, sub: '', subColor: MUTED };
     case 'ownerChange': return { auto: true, sub: '', subColor: MUTED };
     case 'rate': return {
@@ -270,7 +271,7 @@ export function OptionList({ id, options, active, selected, onActive, onPick, ma
   }, [active]);
 
   return (
-    <div ref={box} id={id} role="listbox" style={{ position: 'relative', ...col(0), maxHeight, overflowY: 'auto', overscrollBehavior: 'contain', background: '#fff', borderRadius: 22, padding: 4, boxShadow: '0 0 0 1px #eceff3, 0 10px 24px rgba(15,23,41,.08)', animation: 'vin .18s ease both' }}>
+    <div ref={box} id={id} role="listbox" style={{ position: 'relative', ...col(0), maxHeight, overflowY: 'auto', overscrollBehavior: 'contain', ...VEL_DROPDOWN_SURFACE }}>
       {!options.length && empty && <span style={{ padding: '12px 16px', fontSize: 13, color: MUTED }}>{empty}</span>}
       {options.map((o, i) => (
         <div
@@ -1272,6 +1273,7 @@ function StepQr({ v, meta }: { v: VelFlow; meta: StepMeta }) {
   const setText = (text: string) => v.setQrEditor(editor => ({ ...editor, text }));
   const [q, setQ] = useState('');
   const [linkedinEnabled, setLinkedinEnabled] = useState(() => !!(p.linkedin || '').trim() && style.showLinkedinQr !== false);
+  useEffect(()=>{if(style.showLinkedinQr===false)setLinkedinEnabled(false);else if(p.linkedin?.trim())setLinkedinEnabled(true);},[style.showLinkedinQr,p.linkedin]);
   const results = useMemo(() => searchQrPlatforms(q), [q]);
   const platform = getQrPlatform(platformId ?? undefined);
   const built = platform && text.trim() ? buildQrLinkUrl(platform.id, text) : null;
@@ -1331,6 +1333,8 @@ function StepQr({ v, meta }: { v: VelFlow; meta: StepMeta }) {
           aria-label={`Usuário ou link do ${platform.name}`}
           style={inputStyle(50, { fontSize: 16 })}
         />
+        {editId&&<Toggle label="Mostrar no currículo" on={links.find(link=>link.id===editId)?.enabled!==false} disabled={full&&links.find(link=>link.id===editId)?.enabled===false}
+          onChange={on=>v.setQrLinks(list=>list.map(link=>link.id===editId?{...link,enabled:on}:link),[['qrLinks',`@${editId}`,'enabled']])} />}
         {built?.error && <span role="alert" style={{ fontSize: 12.5, lineHeight: 1.4, color: ERR }}>{built.error}</span>}
       </div>
     );
@@ -1372,7 +1376,7 @@ function StepQr({ v, meta }: { v: VelFlow; meta: StepMeta }) {
                 <QrLogo id={l.platform} size={36} />
                 <span style={{ flex: 1, minWidth: 0, ...col(2) }}>
                   <span style={{ fontSize: 14.5, fontWeight: 500, color: '#0f1729' }}>{name}</span>
-                  <span style={{ fontSize: 12, color: MUTED, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{bareUrl(l.url)}</span>
+                  <span style={{ fontSize: 12, color: MUTED, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.enabled===false?'Oculto no currículo · ':''}{bareUrl(l.url)}</span>
                 </span>
                 <RowActions handle={links.length > 1 ? handle : undefined} onRemove={() => v.setQrLinks(list => list.filter(x => x.id !== l.id))} removeTitle={`Excluir o QR Code do ${name}?`} removeMessage="Ele sai do seu currículo." />
               </div>
@@ -2033,19 +2037,21 @@ function StepDownload({ v, meta }: { v: VelFlow; meta: StepMeta }) {
 }
 
 function StepOwnerChange({v}:{v:VelFlow}) {
+  const confirm=useConfirm();
   const change=v.ownerChange;
   if(!change)return null;
+  const restorePaid=async()=>{
+    if(await confirm({title:'Voltar à versão paga?',message:'As alterações feitas neste currículo serão perdidas. Vamos restaurar a versão já paga para você escolher como baixar.',confirmLabel:'Restaurar versão paga',cancelLabel:'Manter alterações'}))v.downloadPaidVersion();
+  };
   return <div style={col(14)}>
-    <StepTitle title="Este currículo parece ser de outra pessoa" meta={sub('A compra libera novas versões para a mesma pessoa')} />
+    <StepTitle title="Currículo de outra pessoa?" meta={sub('Atualizações da mesma pessoa são gratuitas')} />
     <div style={{...col(12),background:'#f7f8fa',borderRadius:20,padding:16}}>
-      <div style={col(3)}><span style={{fontSize:11,color:MUTED}}>CURRÍCULO JÁ PAGO</span><span style={{fontSize:14,fontWeight:500}}>{change.paidResume.personalInfo.name}</span></div>
-      <div style={col(3)}><span style={{fontSize:11,color:MUTED}}>VERSÃO ATUAL</span><span style={{fontSize:14,fontWeight:500}}>{v.resume.personalInfo.name||'Nome não informado'}</span></div>
+      <div style={col(3)}><span style={{fontSize:11,color:MUTED}}>Currículo já pago</span><span style={{fontSize:14,fontWeight:500}}>{change.paidResume.personalInfo.name}</span></div>
+      <div style={col(3)}><span style={{fontSize:11,color:MUTED}}>Versão atual</span><span style={{fontSize:14,fontWeight:500}}>{v.resume.personalInfo.name||'Nome não informado'}</span></div>
     </div>
-    <p style={{margin:0,fontSize:13,lineHeight:1.55,color:'#5f6b7f'}}>Atualizações do seu próprio currículo continuam gratuitas. Como os dados desta versão mudaram, não conseguimos vinculá-la à pessoa do currículo pago.</p>
-    <div style={col(6)}>{change.assessment.reasons.map(reason=><span key={reason} style={{fontSize:12,lineHeight:1.5,color:MUTED}}>• {reason}</span>)}</div>
+    <p style={{margin:0,fontSize:13,lineHeight:1.55,color:'#5f6b7f'}}>As mudanças indicam que esta versão pode ser de outra pessoa. Para baixá-la, faça um novo pagamento de R$ 5,00.</p>
     <button type="button" className="vel-press-sm" onClick={v.payForOtherPerson} style={{...pill(true),fontSize:14}}>Pagar R$ 5,00 por este currículo</button>
-    <button type="button" className="vel-hover-gray" onClick={v.downloadPaidVersion} disabled={v.dl.pdf==='busy'} style={{...pill(false),fontSize:14,background:'#f7f8fa'}}>{v.dl.pdf==='busy'?'Gerando versão paga…':'Baixar versão já paga (PDF)'}</button>
-    <button type="button" className="vel-hover-gray" onClick={()=>v.openStep('name',true)} style={{height:40,border:0,background:'transparent',borderRadius:999,fontSize:14,fontWeight:500,color:'#5f6b7f',cursor:'pointer'}}>Revisar alterações</button>
+    <button type="button" className="vel-hover-gray" onClick={()=>void restorePaid()} style={{...pill(false),fontSize:14,background:'#f7f8fa'}}>Baixar versão já paga</button>
   </div>;
 }
 

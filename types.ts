@@ -65,6 +65,8 @@ export interface QrLink {
   id: string;
   platform: string;
   url: string;
+  /** Ausente mantém a exibição dos currículos existentes. Ocultar preserva o link. */
+  enabled?: boolean;
 }
 
 export interface ResumeData {

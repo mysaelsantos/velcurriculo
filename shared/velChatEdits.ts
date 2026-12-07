@@ -35,7 +35,7 @@ export type VelEdit =
   | { op: 'collection_clear'; collection: VelClearCollection }
   | { op: 'collection_filter'; collection: VelClearCollection; keep: string[] }
   | { op: 'photo_remove' }
-  | { op: 'qr_link'; platform: string; url?: string; id?: string; remove?: boolean }
+  | { op: 'qr_link'; platform: string; url?: string; id?: string; remove?: boolean; enabled?: boolean }
   | { op: 'experience_update'; id: string; changes: Partial<Record<ExperienceField, string>> }
   | { op: 'experience_add'; fields: Partial<Record<ExperienceField, string>> }
   | { op: 'education_update'; id: string; changes: Partial<Record<EducationField, string>> }
@@ -150,8 +150,9 @@ export function sanitizeVelEdits(raw: unknown): VelEdit[] {
         const id = text(e.id, 80) || undefined;
         if (!platform) break;
         if (e.remove === true) { if (id) out.push({ op: 'qr_link', platform: platform.id, id, remove: true }); break; }
+        if(typeof e.enabled==='boolean'&&id&&e.url===undefined){out.push({op:'qr_link',platform:platform.id,id,enabled:e.enabled});break;}
         const built = buildQrLinkUrl(platform.id, text(e.url, 2000));
-        if (built.url) out.push({ op: 'qr_link', platform: platform.id, url: built.url, ...(id ? { id } : {}) });
+        if (built.url) out.push({ op: 'qr_link', platform: platform.id, url: built.url, ...(id ? { id } : {}),...(typeof e.enabled==='boolean'?{enabled:e.enabled}:{}) });
         break;
       }
       case 'experience_update': {
@@ -265,9 +266,10 @@ export function applyVelEdits(resume: ResumeData, edits: VelEdit[]): { resume: R
         const links = r.qrLinks || [];
         if (e.id && !links.some(link => link.id === e.id && link.platform === e.platform)) break;
         const next = e.remove ? links.filter(link => link.id !== e.id)
+          : e.id&&e.enabled!==undefined ? links.map(link=>link.id===e.id&&((link.enabled!==false)!==e.enabled||e.url!==undefined&&link.url!==e.url)?{...link,enabled:e.enabled,...(e.url!==undefined?{url:e.url}:{})}:link)
           : e.id ? links.map(link => link.id === e.id ? { ...link, url: e.url! } : link)
           : getResumeQrEntries(r).length < MAX_QR_TOTAL && !links.some(link => link.platform === e.platform && link.url === e.url)
-            ? [...links, { id: newId('qr'), platform: e.platform, url: e.url! }] : links;
+            ? [...links, { id: newId('qr'), platform: e.platform, url: e.url!,...(e.enabled!==undefined?{enabled:e.enabled}:{}) }] : links;
         if (next.length) r = { ...r, qrLinks: next };
         else if (r.qrLinks) { const { qrLinks: _removed, ...rest } = r; r = rest; }
         changed.push('QR Codes');

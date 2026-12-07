@@ -43,7 +43,7 @@ import { curriculoDoWhatsapp } from '../server/supabase/whatsappLinks.js';
 import {enterWorkspace,exportWorkspace,shareWorkspaceResume} from '../server/security/workspaceTools.js';
 import {getJobsCatalog} from '../server/jobs/catalog.js';
 import {handleJobRoutes} from '../server/jobs/http.js';
-import {getPublicJobs,hydratePublicJob} from '../server/jobs/registry.js';
+import {readPublicJobSnapshot,hydratePublicJob} from '../server/jobs/registry.js';
 import {parseJobSearch,searchJobs,publicJobProjection} from '../server/jobs/search.js';
 import {jobUrl} from '../server/jobs/publication.js';
 import {reviewJob} from '../server/jobs/review.js';
@@ -100,6 +100,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (route === 'resume-conversations') {
       if(req.method==='GET')return res.status(200).json(await listResumeConversations(bearerToken(req)));
       if(req.method==='PUT')return res.status(200).json(await saveResumeConversation(bearerToken(req),req.body));
+      if(req.method==='DELETE')return res.status(200).json(await saveResumeConversation(bearerToken(req),req.body,true));
       return res.status(405).json({message:'Método não permitido.'});
     }
     if (route === 'download-authorize' || route === 'download-check') {
@@ -197,13 +198,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (route === 'jobs-feed') {
       if(req.method!=='GET')return res.status(405).json({message:'Método não permitido.'});
       const catalog=await getJobsCatalog();
-      return res.status(200).json({...searchJobs(await getPublicJobs(catalog),parseJobSearch(req.query)),source:catalog.provider,sources:catalog.sources,unavailableSources:catalog.unavailableSources,updatedAt:catalog.fetchedAt});
+      return res.status(200).json({...searchJobs(await readPublicJobSnapshot(catalog),parseJobSearch(req.query)),source:catalog.provider,sources:catalog.sources,unavailableSources:catalog.unavailableSources,updatedAt:catalog.fetchedAt});
     }
     if(route==='job-detail'){
       if(req.method!=='GET')return res.status(405).json({message:'Método não permitido.'});
       const id=typeof req.query.jobId==='string'?req.query.jobId:'';
       if(!/^[a-f0-9-]{36}$/i.test(id))return res.status(404).json({message:'Vaga não encontrada.'});
-      const catalog=await getJobsCatalog().catch(()=>undefined),entry=(await getPublicJobs(catalog)).find(entry=>entry.job.id===id);
+      const catalog=await getJobsCatalog().catch(()=>undefined),entry=(await readPublicJobSnapshot(catalog)).find(entry=>entry.job.id===id);
       if(!entry)return res.status(404).json({message:'Vaga não encontrada.'});
       const full=await hydratePublicJob(entry);return res.status(200).json({job:publicJobProjection(full.job),state:full.state});
     }

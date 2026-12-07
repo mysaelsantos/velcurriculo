@@ -3,6 +3,8 @@ import './vel.css';
 import ResumeOnePageOffer from '../../components/ResumeOnePageOffer';
 import { useGoogleAccount, type GoogleAccountState } from '../../hooks/useGoogleAccount';
 import { VelDrawerAccount, VelPaidGoogleInvite } from './VelGoogleAccount';
+import VelResumeActions,{type ResumeMenuAction} from './VelResumeActions';
+import type {ResumeConversation} from '../../shared/resumeConversation';
 import { useVelFlow, type VelFlow } from './useVelFlow';
 import { useVelPixMock } from './useVelPixMock';
 import VelPixMockControls from './VelPixMockControls';
@@ -11,9 +13,13 @@ import { StepBody, StepList, useStepMeta, type StepMeta } from './VelSteps';
 import VelIntro, { VelLogo } from './VelIntro';
 import VelResumePreview from './VelResumePreview';
 import VelViewToggle, {type VelView} from './VelViewToggle';
+import VelHeaderActions from './VelHeaderActions';
+import {useVelJobsModel} from './useVelJobsModel';
+import {useVelJobsDock} from './VelJobsDock';
+import {Search,SlidersHorizontal} from 'lucide-react';
+import './velJobs.css';
 import VelActionToast from './VelActionToast';
-import {useVelViewSwipe,hasSwipeDialog} from '../../hooks/useVelViewSwipe';
-import {viewAfterSwipe,type SwipeDirection} from '../../shared/horizontalSwipe';
+import {useVelViewSwipe} from '../../hooks/useVelViewSwipe';
 import { ConfirmProvider, useConfirm } from './VelSortable';
 import GradualBlur from './GradualBlur';
 import VoiceInput, { VoiceConversationActive } from './VoiceInput';
@@ -31,6 +37,7 @@ import { afterPanelLayout, panelScrollBehavior } from './velPanelMotion';
 import { panelOnReopen } from './velPanelReopen';
 import {useVelPanelDrag,velPanelGeometry} from './useVelPanelDrag';
 import VelPanelSurface,{VelDockBlur,VEL_PANEL_EASE,VEL_BLUR_UNDER,velPanelScrim as scrim} from './VelPanelSurface';
+import {VelPanelChatBody,VelPanelBottomScrim} from './VelPanelKinematics';
 import VelAccountScreen from './VelAccountScreen';
 import { velAccountRoute } from './velRoutes';
 import { PublicInformationLinks } from '../public/PublicInformationLinks';
@@ -102,6 +109,14 @@ function useRotatingPlaceholder(list: string[], paused: boolean) {
 
 function Drawer({ v, auth, open, onClose, onResumeSelected }: { v: VelFlow; auth: GoogleAccountState; open: boolean; onClose: () => void; onResumeSelected:()=>void }) {
   const [q, setQ] = useState('');
+  const confirm=useConfirm();
+  const action=async(saved:ResumeConversation,choice:ResumeMenuAction)=>{
+    if(choice==='delete'){
+      if(await confirm({title:'Excluir este currículo?',message:'O currículo e esta conversa serão removidos de Meus currículos. Sua compra continua válida para criar novas versões da mesma pessoa.',confirmLabel:'Excluir currículo',cancelLabel:'Cancelar'}))await v.deleteSaved(saved);
+      return;
+    }
+    onClose();onResumeSelected();v.openSaved(saved,choice);
+  };
   const items = useMemo(() => {
     const list = [...v.history].reverse();
     const nq = q.trim().toLowerCase();
@@ -116,8 +131,8 @@ function Drawer({ v, auth, open, onClose, onResumeSelected }: { v: VelFlow; auth
   };
   return (
     <>
-      <div onClick={onClose} style={{ position: 'absolute', inset: 0, background: 'rgba(15,23,41,.18)', backdropFilter: open ? 'blur(8px)' : 'none', WebkitBackdropFilter: open ? 'blur(8px)' : 'none', zIndex: 20, opacity: open ? 1 : 0, pointerEvents: open ? 'auto' : 'none', transition: 'opacity .35s ease' }} />
-      <nav aria-label="Menu" style={{ position: 'absolute', top: 12, bottom: 12, left: 0, width: 'calc(84% - 12px)', maxWidth: 308, background: '#fff', borderRadius: '0 28px 28px 0', boxShadow: '0 12px 40px -8px rgba(15,23,41,.22),0 0 0 .5px rgba(15,23,41,.05)', zIndex: 21, display: 'flex', flexDirection: 'column', padding: '18px 14px 20px', boxSizing: 'border-box', transform: open ? 'none' : 'translateX(calc(-100% - 24px))', opacity: open ? 1 : 0, transition: 'transform .42s cubic-bezier(.32,.72,0,1), opacity .3s ease' }}>
+      <div className="vel-drawer-backdrop" onClick={onClose} style={{ position: 'absolute', inset: 0, background: 'rgba(15,23,41,.18)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', zIndex: 20, opacity: 'var(--vel-drawer-progress, 0)', pointerEvents: open ? 'auto' : 'none' }} />
+      <nav data-swipe-drawer aria-label="Menu" aria-hidden={!open} {...(!open?{inert:''}:{})} style={{ position: 'absolute', top: 12, bottom: 12, left: 0, width: 'calc(84% - 12px)', maxWidth: 308, background: '#fff', borderRadius: '0 28px 28px 0', boxShadow: '0 12px 40px -8px rgba(15,23,41,.22),0 0 0 .5px rgba(15,23,41,.05)', zIndex: 21, display: 'flex', flexDirection: 'column', padding: '18px 14px 20px', boxSizing: 'border-box', transform: 'translateX(calc((var(--vel-drawer-progress, 0) - 1) * (100% + 24px)))', pointerEvents:open?'auto':'none' }}>
         <div style={{ display: 'flex', alignItems: 'center', padding: '0 10px', height: 44 }}><VelLogo /></div>
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar" style={{ background: '#f2f4f7', borderRadius: 999, height: 40, padding: '0 16px', fontSize: 14, color: '#0f1729', marginTop: 12, border: 'none', outline: 'none' }} />
         <button onClick={() => { onClose(); onResumeSelected(); v.hardReset(); }} className="vel-hover-gray" style={{ marginTop: 12, display: 'flex', alignItems: 'center', gap: 10, height: 44, border: 'none', background: 'transparent', borderRadius: 999, padding: '0 14px', fontSize: 14, fontWeight: 500, color: '#0f1729', cursor: 'pointer', textAlign: 'left' }}>
@@ -125,17 +140,20 @@ function Drawer({ v, auth, open, onClose, onResumeSelected }: { v: VelFlow; auth
           Novo currículo
         </button>
         {!!v.developerAccess&&<button onClick={()=>{onClose();onResumeSelected();v.openDeveloper();}} className="vel-hover-gray" style={{display:'flex',alignItems:'center',gap:10,minHeight:44,border:0,background:'transparent',borderRadius:999,padding:'0 14px',fontSize:14,color:BLUE,cursor:'pointer',textAlign:'left'}}>Modo desenvolvedor</button>}
-        <div style={{ fontSize: 11, fontWeight: 600, color: '#8a94a6', padding: '18px 10px 6px', letterSpacing: '.05em' }}>MEUS CURRÍCULOS</div>
+        <div style={{ fontSize: 11, fontWeight: 600, color: '#8a94a6', padding: '18px 10px 6px' }}>Meus currículos</div>
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
           {v.historyLoading && <div role="status" style={{padding:'9px 10px',fontSize:13,color:'#8a94a6'}}>Carregando seus currículos…</div>}
           {v.historyError && <div style={{padding:'9px 10px',fontSize:12,color:'#8a94a6'}}><p role="alert" style={{margin:'0 0 6px'}}>{v.historyError}</p><button type="button" onClick={()=>void v.refreshHistory()} className="vel-hover-gray" style={{border:0,background:'#f7f8fa',borderRadius:999,padding:'7px 12px',color:BLUE,cursor:'pointer'}}>Tentar novamente</button></div>}
           {!v.historyLoading && items.length === 0 && <div style={{ padding: '9px 10px', fontSize: 13, color: '#8a94a6' }}>{q ? 'Nada encontrado.' : 'Seus currículos e conversas aparecem aqui depois do download.'}</div>}
           {items.map(r => (
-            <button key={r.id} aria-current={r.id===v.activeConversationId?'page':undefined} onClick={() => { onClose(); onResumeSelected(); v.openSaved(r); }} className="vel-hover-gray" style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 3, padding: '11px 10px', borderRadius: 12, cursor: 'pointer', border: 'none', background:r.id===v.activeConversationId?'#f5f9ff':'transparent', textAlign: 'left' }}>
+            <div key={r.id} className="vel-resume-row" data-conversation-id={r.id} data-current={r.id===v.activeConversationId}>
+            <button aria-current={r.id===v.activeConversationId?'page':undefined} onClick={() => { onClose(); onResumeSelected(); v.openSaved(r); }} style={{ flex:1,minWidth:0,display: 'flex', flexDirection: 'column', gap: 3, padding: '11px 10px', borderRadius: 12, cursor: 'pointer', border: 'none', background:'transparent', textAlign: 'left' }}>
               <span style={{ width:'100%',fontSize: 14, color: '#0f1729',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis' }}>{r.resume.personalInfo.jobTitle || 'Currículo'} · {r.resume.personalInfo.name || 'Sem nome'}</span>
               <span style={{ width:'100%',fontSize: 12, color: '#8a94a6',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis' }}>{r.flow?.msgs.at(-1)?.text || 'Currículo salvo'} </span>
               <span style={{ fontSize: 10, color: '#8a94a6' }}>{fmtDate(r.updatedAt)}</span>
             </button>
+            <VelResumeActions name={r.resume.personalInfo.name||'Sem nome'} enabled={open} onAction={choice=>void action(r,choice)}/>
+            </div>
           ))}
         </div>
         <PublicInformationLinks className="vel-drawer-information" onNavigate={onClose} />
@@ -414,15 +432,16 @@ function VelScreen({ active }: { active: boolean }) {
   const chatRef = useRef<HTMLDivElement>(null);
   const modalRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const jobsContentRef=useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   const headerLogoRef = useRef<SVGSVGElement>(null);
-  const [drawer, setDrawer] = useState(false);
+  const [drawer, commitDrawer] = useState(false);
   const [rootH, setRootH] = useState(760);
   const [rootW, setRootW] = useState(390);
   const [safeTop, setSafeTop] = useState(0);
   const [modalH, setModalH] = useState(340);
-  const panelGesture=useVelPanelDrag({open:flow.open,disabled:paymentConfirmed,
+  const panelGesture=useVelPanelDrag({open:flow.open,disabled:paymentConfirmed||jobsOpen,isolateMotion:true,
     prepare:()=>{if(!welcomeActive)v.setFlow(f=>panelOnReopen(f,v.pending(f.done,f.bin).length>0,v.isPaid));},
     commit:open=>{
       if(v.workspace){if(!open)v.setWorkspace(null);return;}
@@ -441,16 +460,6 @@ function VelScreen({ active }: { active: boolean }) {
   const callLevelRef = useRef(0);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const [barH, setBarH] = useState(BAR_MIN);
-  // Campo de texto que cresce enquanto a pessoa digita; o painel recolhido cresce junto.
-  useLayoutEffect(() => {
-    const ta = textRef.current;
-    if (!ta) return;
-    ta.style.height = 'auto';
-    const next = Math.min(ta.scrollHeight, TEXT_MAX);
-    ta.style.height = `${next}px`;
-    ta.style.overflowY = ta.scrollHeight > TEXT_MAX ? 'auto' : 'hidden';
-    setBarH(Math.max(BAR_MIN, next + 14));
-  }, [input]);
   const mode = flow.list || meta.auto ? 'hidden' : meta.ok ? 'ready' : meta.sec ? 'sec' : 'hidden';
   const ctaVisible = welcomeActive || mode !== 'hidden';
   const footerSpace=welcomeActive?126:CTA_SPACE;
@@ -474,7 +483,7 @@ function VelScreen({ active }: { active: boolean }) {
   // Uma troca de card, perda de foco ou gesto manual cancela o pedido anterior.
   useEffect(() => {
     const body = bodyRef.current;
-    if (!body || !flow.open || drag.on) return;
+    if (!body || jobsOpen || !flow.open || drag.on) return;
     let timer = 0;
     let cancelLayout = () => {};
     const cancel = () => { clearTimeout(timer); cancelLayout(); };
@@ -511,7 +520,7 @@ function VelScreen({ active }: { active: boolean }) {
       body.removeEventListener('pointerdown', cancel);
       body.removeEventListener('wheel', cancel);
     };
-  }, [flow.step, flow.list, flow.open, v.workspace, v.checkoutDocument, v.cardNonce, v.qrEditor.view, v.picker, v.cropping, viewport.height, ctaVisible, drag.on]);
+  }, [jobsOpen, flow.step, flow.list, flow.open, v.workspace, v.checkoutDocument, v.cardNonce, v.qrEditor.view, v.picker, v.cropping, viewport.height, ctaVisible, drag.on]);
 
   // Após a abertura, conversa e currículo compartilham o mesmo fundo do cabeçalho.
   const chromeColor = active && !v.intro ? '#eef0f4' : '#ffffff';
@@ -532,7 +541,7 @@ function VelScreen({ active }: { active: boolean }) {
       // realimentar a transição de altura a cada frame.
       const content = modal.firstElementChild as HTMLElement | null;
       // Os 20px da alça estão no padding do scroll e são somados à altura em `full`.
-      if (content) setModalH(content.offsetHeight + 2 + (ctaVisible ? footerSpace : 18));
+      if (!jobsOpen && content) setModalH(content.offsetHeight + 2 + (ctaVisible ? footerSpace : 18));
       // Recuo do topo (entalhe, barra de status) já em px: o painel não pode subir por baixo dele.
       const header = headerRef.current;
       if (header) setSafeTop(parseFloat(getComputedStyle(header).paddingTop) || 0);
@@ -544,7 +553,7 @@ function VelScreen({ active }: { active: boolean }) {
     // content-box ignora a animação do padding, mas acompanha expansões e conteúdo assíncrono.
     ro.observe(modal);
     return () => ro.disconnect();
-  }, [ctaVisible, footerSpace, welcomeActive, flow.step, flow.list, v.workspace, v.checkoutDocument, v.cardNonce]);
+  }, [jobsOpen, ctaVisible, footerSpace, welcomeActive, flow.step, flow.list, v.workspace, v.checkoutDocument, v.cardNonce]);
 
   // Volta ao topo da folha a cada troca de etapa.
   useLayoutEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0; }, [welcomeActive, flow.step, flow.list, flow.open, v.workspace, v.checkoutDocument, v.cardNonce]);
@@ -571,7 +580,7 @@ function VelScreen({ active }: { active: boolean }) {
 
   const p2 = flow.phase === 2;
   const desktop = rootW >= 768;
-  const selectView=(next:VelView)=>{
+  const commitView=(next:VelView)=>{
     const focused=document.activeElement;
     if(focused instanceof HTMLElement&&focused.matches('input,textarea,select,[contenteditable="true"]'))focused.blur();
     setJobsOpen(next==='jobs');
@@ -580,12 +589,12 @@ function VelScreen({ active }: { active: boolean }) {
     if(next==='chat'){v.setUnread(0);v.setToast(null);}
   };
   const touchLayout=!desktop||(rootW<1024&&window.matchMedia('(pointer: coarse)').matches);
-  const viewSwipeEnabled=active&&p2&&touchLayout&&!v.intro&&!v.resumeOffer&&!drawer&&!information&&!keyboardOpen&&!inputFocused&&!v.workspace&&!v.cropping&&!v.picker&&v.importState!=='busy';
-  const onViewSwipe=(direction:SwipeDirection)=>{
-    if(!viewSwipeEnabled||hasSwipeDialog())return;
-    const next=viewAfterSwipe(view,direction);if(next)selectView(next);
-  };
-  useVelViewSwipe(rootRef,{enabled:viewSwipeEnabled,view,context:v.resume,onSwipe:onViewSwipe});
+  const viewSwipeEnabled=active&&p2&&touchLayout&&!v.intro&&!v.resumeOffer&&!drawer&&!information&&!keyboardOpen&&!inputFocused&&!voiceActive&&!callActive&&!v.workspace&&!v.cropping&&!v.picker&&v.importState!=='busy';
+  const drawerSwipeEnabled=active&&touchLayout&&!v.intro&&!v.resumeOffer&&!information&&!keyboardOpen&&!inputFocused&&!v.workspace&&!v.cropping&&!v.picker&&v.importState!=='busy';
+  const navigation=useVelViewSwipe(rootRef,{enabled:viewSwipeEnabled,drawerEnabled:drawerSwipeEnabled,drawer,view,context:v.resume,onSelect:commitView,onDrawerChange:commitDrawer});
+  const {selectView,setDrawer}=navigation;
+  useEffect(()=>{if(navigation.previewView==='jobs')setJobsVisited(true);},[navigation.previewView]);
+  useEffect(()=>{if(p2)void import('./VelJobsView');},[p2]);
   const toggleGap = desktop ? 0 : 10;
   const sideSteps = !v.intro && !jobsOpen && rootW >= 1200 && viewport.height >= 600;
   useEffect(() => {
@@ -608,10 +617,11 @@ function VelScreen({ active }: { active: boolean }) {
   /** Altura do painel recolhido: alça + barra de texto (que cresce com o texto). */
   const coll = 20 + barH;
   const {height:h,progress:p}=velPanelGeometry(coll,full,flow.open,drag);
+  const panelMotion={source:panelGesture.motion,collapsed:coll,full,open:flow.open};
   const ease = VEL_PANEL_EASE;
   const padT = (p2 ? 140 + toggleGap : 90) + (desktop ? 16 : safeTop);
   // O blur do painel sobe (6rem - BLUR_UNDER) acima do topo: a última mensagem para acima dele, com folga.
-  const padB = h + (96 - BLUR_UNDER) + 20 + (desktop ? 14 : 0);
+  const chatBottomSpace = (96 - BLUR_UNDER) + 20 + (desktop ? 14 : 0);
   /** Altura do blur do cabeçalho: até logo abaixo do seletor (fase 2) ou do logo. */
   const headerBlurH = (p2 ? (desktop ? 64 : 100 + toggleGap) : 64) + safeTop;
   // No desktop, a folha fica entre o seletor (54 - 48 + 42px) e a barra,
@@ -625,6 +635,22 @@ function VelScreen({ active }: { active: boolean }) {
   const previewBottom = keyboardOpen || previewScrollable
     ? coll + KB_PAD + (desktop ? 24 : 12) - previewScrollPadding
     : `calc(${coll + (desktop ? 48 : 22)}px + env(safe-area-inset-bottom))`;
+  const jobsModel=useVelJobsModel({active:active&&(jobsOpen||navigation.previewView==='jobs')});
+  const jobsDock=useVelJobsDock({active:active&&jobsOpen,query:jobsModel.query,onQuery:jobsModel.setQuery,
+    filters:{location:jobsModel.search.location,mode:jobsModel.mode,category:jobsModel.category},onSearch:jobsModel.searchJobs,
+    suggestedRole:v.resume.personalInfo.jobTitle,selectedJob:jobsModel.selected,availabilityConfirmed:!!jobsModel.selected&&jobsModel.jobs.some(job=>job.id===jobsModel.selected!.id),saved:!!jobsModel.selected&&jobsModel.savedIds.has(jobsModel.selected.id),onSave:jobsModel.save},
+    {layer:rootRef,panel:panelRef,body:bodyRef,content:jobsContentRef,text:textRef,top:previewTop+10});
+  const {content:jobsContent,footer:jobsFooter,...jobsSurface}=jobsDock.surface;
+  // Campo de texto que cresce enquanto a pessoa digita; o painel recolhido cresce junto.
+  useLayoutEffect(() => {
+    const ta = textRef.current;
+    if (!ta) return;
+    ta.style.height = 'auto';
+    const next = Math.min(ta.scrollHeight, TEXT_MAX);
+    ta.style.height = `${next}px`;
+    ta.style.overflowY = ta.scrollHeight > TEXT_MAX ? 'auto' : 'hidden';
+    setBarH(Math.max(BAR_MIN, next + 14));
+  }, [input,jobsOpen,jobsModel.query]);
   const rgb = v.intro ? '255,255,255' : '238,240,244';
   const doneN = v.order.filter(k => flow.done.includes(k)).length;
   const hidePlaceholder = inputFocused || voiceActive || callActive || input.length > 0;
@@ -662,23 +688,11 @@ function VelScreen({ active }: { active: boolean }) {
             <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#0f1729" strokeWidth="1.8" strokeLinecap="round"><path d="M3.5 7h13M3.5 13h8" /></svg>
           </button>
           <VelLogo logoRef={headerLogoRef} style={{ visibility: v.intro ? 'hidden' : 'visible', position: 'absolute', left: desktop ? 84 : '50%', transform: desktop ? undefined : 'translateX(-50%)' }} />
-          <div className="vel-header-actions vel-glass-pill" data-expanded={v.downloadAvailable} role="group" aria-label="Ações do currículo">
-            {v.downloadAvailable && <button type="button" aria-label="Baixar currículo" title="Baixar currículo" onClick={()=>{selectView('cv');v.openDownload();}} disabled={!v.canOpenDownload} className="vel-header-download vel-hover-gray">
-              <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 3v9M6.5 8.5 10 12l3.5-3.5M4 13v3h12v-3" /></svg>
-            </button>}
-            <button
-              type="button"
-              aria-label="Novo currículo"
-              onClick={() => { void novoCurriculo(); }}
-              className="vel-header-new vel-hover-gray"
-            >
-              <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#0f1729" strokeWidth="1.8" strokeLinecap="round"><path d="M10 4v12M4 10h12" /></svg>
-            </button>
-          </div>
+          <VelHeaderActions jobs={jobsOpen} downloadAvailable={v.downloadAvailable} downloadChecking={v.downloadChecking} canDownload={v.canOpenDownload} onlySaved={jobsModel.onlySaved} onDownload={()=>{selectView('cv');v.openDownload();}} onSaved={()=>{jobsDock.close();jobsModel.setSelected(null);jobsModel.setOnlySaved(value=>!value);jobsModel.changePage(1);}} onNew={()=>{void novoCurriculo();}}/>
         </div>
         {p2 && !v.intro && (
           <div className="vel-view-toggle" style={{ display: 'flex', justifyContent: 'center', marginTop: desktop ? -48 : toggleGap, padding: '0 0 10px' }}>
-            <VelViewToggle view={view} count={v.unread || flow.msgs.length} unread={!!v.unread} onSelect={selectView} />
+            <VelViewToggle view={view} onSelect={selectView} />
           </div>
         )}
       </div>
@@ -696,8 +710,8 @@ function VelScreen({ active }: { active: boolean }) {
 
       <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
         {/* Conversa */}
-        <div ref={chatRef} className="vel-view-layer" data-active={view === 'chat'} aria-hidden={view !== 'chat'} {...(view !== 'chat' ? { inert: '' } : {})} style={{ position: 'absolute', inset: 0, overflowY: 'auto' }}>
-          <div style={{ maxWidth: 720, margin: '0 auto', boxSizing: 'border-box', ...(sideSteps ? { width: 'calc(100% - 704px)' } : {}), padding: `${padT}px 20px ${padB}px`, display: 'flex', flexDirection: 'column', gap: 18 }}>
+        <div ref={chatRef} className="vel-view-layer" data-screen="chat" data-active={view === 'chat'} aria-hidden={view !== 'chat'} {...(view !== 'chat' ? { inert: '' } : {})} style={{ position: 'absolute', inset: 0, overflowY: 'auto' }}>
+          <VelPanelChatBody motion={panelMotion} bottomSpace={chatBottomSpace} style={{ maxWidth: 720, margin: '0 auto', boxSizing: 'border-box', ...(sideSteps ? { width: 'calc(100% - 704px)' } : {}), padding: `${padT}px 20px 0`, display: 'flex', flexDirection: 'column', gap: 18 }}>
             {(v.intro ? [] : flow.msgs).map((m, i) => (
               <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: 10, animation: 'vin .32s cubic-bezier(.2,.8,.2,1) both' }}>
                 {m.role === 'user'
@@ -731,19 +745,19 @@ function VelScreen({ active }: { active: boolean }) {
               </div>
             ))}
             {v.typing && <div style={{ padding: '6px 0', animation: 'vin .3s ease both' }}><Dots /></div>}
-          </div>
+          </VelPanelChatBody>
         </div>
 
         {/* Mantém a folha montada na fase do currículo, inclusive durante a conversa.
             O recorte fica na vel-root, na borda da tela: as margens do preview só enquadram
             a folha e não devem cortar sua sombra nem o deslocamento durante o swipe. */}
         {(p2 || flow.view === 'cv') && (
-          <div className="vel-preview-viewport vel-view-layer" data-active={view === 'cv'} data-scrollable={previewScrollable} aria-hidden={view !== 'cv'} {...(view !== 'cv' ? { inert: '' } : {})} style={{ position: 'absolute', top: previewTop - previewScrollPadding, left: desktop ? 64 : 0, right: desktop ? 64 : 0, bottom: previewBottom, padding: desktop ? 0 : `${previewScrollPadding}px 16px`, boxSizing: 'border-box' }}>
-            <VelResumePreview resume={v.resume} isPaid={v.isPaid} showFillHints={v.pending().length > 0} keyboardOpen={previewScrollable} onEditTarget={editFromPreview} editEnabled={view === 'cv' && v.canEditFromPreview} onEdgeSwipe={viewSwipeEnabled&&view==='cv'?onViewSwipe:undefined} showFitStatus={!(flow.open && flow.step === 'layout' && !flow.list && !v.workspace && !welcomeActive)} />
+          <div className="vel-preview-viewport vel-view-layer" data-screen="cv" data-active={view === 'cv'} data-scrollable={previewScrollable} aria-hidden={view !== 'cv'} {...(view !== 'cv' ? { inert: '' } : {})} style={{ position: 'absolute', top: previewTop - previewScrollPadding, left: desktop ? 64 : 0, right: desktop ? 64 : 0, bottom: previewBottom, padding: desktop ? 0 : `${previewScrollPadding}px 16px`, boxSizing: 'border-box' }}>
+            <VelResumePreview resume={v.resume} isPaid={v.isPaid} showFillHints={v.pending().length > 0} keyboardOpen={previewScrollable} onEditTarget={editFromPreview} editEnabled={view === 'cv' && v.canEditFromPreview} delegateScreenSwipe={viewSwipeEnabled&&view==='cv'} showFitStatus={!(flow.open && flow.step === 'layout' && !flow.list && !v.workspace && !welcomeActive)} />
           </div>
         )}
 
-        {p2&&jobsVisited&&<React.Suspense fallback={null}><VelJobsView active={jobsOpen&&active} top={previewTop+10} suggestedRole={v.resume.personalInfo.jobTitle} onResume={()=>selectView('cv')}/></React.Suspense>}
+        {p2&&<div className="vel-view-layer" data-screen="jobs" data-active={jobsOpen} aria-hidden={!jobsOpen} {...(!jobsOpen?{inert:''}:{})} style={{position:'absolute',inset:0}}>{(jobsVisited||navigation.previewView==='jobs')&&<React.Suspense fallback={<div style={{padding:`${previewTop+10}px 24px`}}>Carregando vagas…</div>}><VelJobsView model={jobsModel} active={(jobsOpen||navigation.previewView==='jobs')&&active} top={previewTop+10} suggestedRole={v.resume.personalInfo.jobTitle} onResume={()=>selectView('cv')}/></React.Suspense>}</div>}
 
         {/*
           Cabeçalho com o mesmo GradualBlur do painel (mesmas props), ancorado no topo: borra o
@@ -753,29 +767,32 @@ function VelScreen({ active }: { active: boolean }) {
         <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, top: 0, height: headerBlurH, zIndex: 4, pointerEvents: 'none' }}>
           <GradualBlur target="parent" position="top" height={`${headerBlurH}px`} strength={2} divCount={5} curve="bezier" exponential={true} opacity={1} />
         </div>
-        <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, bottom: -16, height: view === 'cv' && !flow.open ? coll + 12 : Math.round(h * 0.5 + 80), zIndex: 5, pointerEvents: 'none', opacity:jobsOpen?0:1, ...scrim(rgb, 'bottom'), transition: drag.on ? 'none' : `height .5s ${ease}` }} />
+        <VelPanelBottomScrim motion={panelMotion} collapsed={view==='cv'&&!flow.open} style={{ position: 'absolute', left: 0, right: 0, bottom: -16, zIndex: 5, pointerEvents: 'none', opacity:'var(--vel-dock-alpha, 1)', ...scrim(rgb, 'bottom'), transition: drag.on ? 'none' : `height .5s ${ease}` }} />
+        {jobsOpen&&jobsDock.open&&!jobsDock.showJob&&<button type="button" className="vel-jobs-filter-backdrop" style={{zIndex:8}} tabIndex={-1} aria-label="Fechar filtros" onClick={jobsDock.close}/>}
 
         {/* Painel inferior. Fica acima do cabeçalho (zIndex 8): quando sobe, ele e o blur cobrem o seletor e o logo, em vez de o seletor aparecer por cima do card. */}
-        <div aria-hidden={jobsOpen||undefined} {...(jobsOpen?{inert:''}:{})} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 9, display: jobsOpen ? 'none' : 'flex', justifyContent: 'center', padding: keyboardOpen ? `0 ${desktop ? 24 : 12}px ${KB_PAD}px` : `0 ${desktop ? 24 : 12}px calc(${desktop ? 24 : 10}px + env(safe-area-inset-bottom))`, pointerEvents: 'none', visibility: v.intro||jobsOpen ? 'hidden' : 'visible' }}>
+        <div className="vel-resume-dock" data-shared-dock data-dock-mode={jobsOpen?'jobs':'resume'} data-active={true} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 9, display: 'flex', justifyContent: 'center', padding: keyboardOpen ? `0 ${desktop ? 24 : 12}px ${KB_PAD}px` : `0 ${desktop ? 24 : 12}px calc(${desktop ? 24 : 10}px + env(safe-area-inset-bottom))`, pointerEvents: 'none', visibility: v.intro ? 'hidden' : undefined }}>
           <div data-view-swipe-ignore style={{ position: 'relative', width: '100%', maxWidth: desktop ? 520 : 460, pointerEvents: 'auto' }}>
             <VelActionToast key={v.voiceContext} toast={v.toast} active={showToast} onOpen={() => selectView('chat')} onAction={v.runAction} />
 
-            <VelDockBlur progress={p} dragging={drag.on} hidden={!!v.intro || callActive && !flow.open}/>
-            <VelVoiceBackdrop levelRef={voiceLevelRef} active={voiceListening && !callActive && !v.intro && !flow.open && !drag.on} />
-            {active && !jobsOpen && <VelVoiceCall value={input} onSend={send} onUtterance={v.handleText} busy={v.typing || v.processingText} dictationActive={voiceActive} enabled={!v.intro && !v.workspace} contextKey={v.voiceContext} expanded={flow.open} levelRef={callLevelRef} onActiveChange={setCallActive} />}
-            <VelPanelSurface panelRef={panelRef} bodyRef={bodyRef} contentRef={modalRef}
-              open={flow.open} height={h} progress={p} dragging={drag.on} barHeight={barH}
+            <VelDockBlur motion={jobsOpen?jobsDock.surface.motion:panelMotion} bandClass={jobsOpen?'vel-jobs-dock-blur':''} fillClass={jobsOpen?'vel-jobs-dock-blur-fill':''} progress={jobsOpen?jobsDock.surface.progress:p} dragging={jobsOpen?jobsDock.surface.dragging:drag.on} hidden={!!v.intro || callActive && !flow.open}/>
+            <VelVoiceBackdrop levelRef={voiceLevelRef} active={!jobsOpen && voiceListening && !callActive && !v.intro && !flow.open && !drag.on} />
+            {active && <div className="vel-dock-resume-call" style={{display:'contents'}} aria-hidden={jobsOpen||undefined} {...(jobsOpen?{inert:''}:{})}><VelVoiceCall value={input} onSend={send} onUtterance={v.handleText} busy={v.typing || v.processingText} dictationActive={voiceActive} enabled={!jobsOpen && !v.intro && !v.workspace} contextKey={v.voiceContext} expanded={!jobsOpen && flow.open} levelRef={callLevelRef} onActiveChange={setCallActive} /></div>}
+            <VelPanelSurface stateProps={jobsOpen?jobsSurface:undefined} panelRef={panelRef} bodyRef={bodyRef} contentRef={modalRef}
+              motion={panelMotion} open={flow.open} height={h} progress={p} dragging={drag.on} barHeight={barH}
               scrollable={modalH>cap} handle={panelGesture} barGesture={panelGesture}
               footerSpace={footerSpace} footerVisible={ctaVisible} barHidden={callActive}
               panelProps={{role:welcomeActive&&flow.open?'dialog':undefined,'aria-labelledby':welcomeActive&&flow.open?'vel-wa-t':undefined,tabIndex:welcomeActive?-1:undefined,'data-call-active':callActive,'data-payment-confirmed':paymentConfirmed,'aria-hidden':information || callActive && !flow.open || undefined,...(information || callActive && !flow.open?{inert:''}:{}),style:{background:paymentConfirmed?PAYMENT_CONFIRMATION_COLOR:undefined,...(paymentConfirmed?{boxShadow:'0 0 0 1px #07834c,0 10px 30px #07834c33'}:{})}}}
               content={<>
-                    <div key={`${welcomeActive}-${!!v.workspace}-${flow.list}-${flow.step}-${v.checkoutDocument}-${v.cardNonce}`} onPointerDown={onTitlePointerDown} onPointerMove={onDragMove} onPointerUp={onTitlePointerUp} onPointerCancel={onDragCancel} style={{ display: 'flex', flexDirection: 'column', gap: 4, minHeight: flow.list ? 0 : 120, opacity: !v.workspace && v.typing && !p2 ? 0.45 : 1, transition: 'opacity .25s', animation: `${flow.dir > 0 ? 'vR' : 'vL'} .45s cubic-bezier(.2,.8,.2,1) both` }}>
+                    <div hidden={jobsOpen} aria-hidden={jobsOpen||undefined} {...(jobsOpen?{inert:''}:{})}><div key={`${welcomeActive}-${!!v.workspace}-${flow.list}-${flow.step}-${v.checkoutDocument}-${v.cardNonce}`} onPointerDown={onTitlePointerDown} onPointerMove={onDragMove} onPointerUp={onTitlePointerUp} onPointerCancel={onDragCancel} style={{ display: 'flex', flexDirection: 'column', gap: 4, minHeight: flow.list ? 0 : 120, opacity: !v.workspace && v.typing && !p2 ? 0.45 : 1, transition: 'opacity .25s', animation: `${flow.dir > 0 ? 'vR' : 'vL'} .45s cubic-bezier(.2,.8,.2,1) both` }}>
                       <VoiceConversationActive.Provider value={callActive}>
                         {v.workspace ? <React.Suspense fallback={<div style={{height:120}}/>}><VelWorkspaceCard access={v.workspace} resume={v.resume} onClose={()=>v.setWorkspace(null)} onStartPixMock={v.startPixMock}/></React.Suspense> : v.onePageOffer.offer ? <ResumeOnePageOffer onAccept={v.onePageOffer.accept} onDismiss={v.onePageOffer.dismiss}/> : welcomeActive ? <SharedWelcomeBody v={v}/> : flow.list ? <StepList v={v} /> : flow.step === 'googleLogin' ? <VelPaidGoogleInvite auth={googleAccount} onSkip={v.finishGoogleInvite} /> : <StepBody v={v} meta={meta} />}
                         {v.pixMockActive && !v.workspace && !paymentConfirmed && <VelPixMockControls v={v}/>}
                       </VoiceConversationActive.Provider>
-                    </div>
+                    </div></div>
+                    <div ref={jobsContentRef} hidden={!jobsOpen} aria-hidden={!jobsOpen||undefined} {...(!jobsOpen?{inert:''}:{})}>{jobsContent}</div>
               </>} footer={<>
+                <div style={{display:jobsOpen?'none':'contents'}} aria-hidden={jobsOpen||undefined} {...(jobsOpen?{inert:''}:{})}>
                   <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, top: -28, bottom: 0, zIndex: -1, pointerEvents: 'none', ...scrim('255,255,255', 'bottom') }} />
                   {welcomeActive?<SharedWelcomeActions v={v} onInformation={()=>setInformation(true)}/>:<button onClick={ctaGo} disabled={meta.disabled} className="vel-press-sm" style={{ position: 'relative', width: '100%', height: 50, border: 'none', borderRadius: 999, background: ctaBg, cursor: meta.disabled ? 'default' : 'pointer', overflow: 'hidden', transition: 'background .4s ease' }}>
                     <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14.5, fontWeight: 500, color: '#0f1729', opacity: mode === 'ready' ? 0 : 1, transform: mode === 'ready' ? 'translateY(-16px)' : 'none', transition: `opacity .3s, transform .45s ${ease}` }}>{meta.sec || ''}</span>
@@ -783,7 +800,10 @@ function VelScreen({ active }: { active: boolean }) {
                       {ctaLabel}
                     </span>
                   </button>}
+                </div><div style={{display:jobsOpen?'contents':'none'}} aria-hidden={!jobsOpen||undefined} {...(!jobsOpen?{inert:''}:{})}>{jobsFooter}</div>
               </>} bar={<>
+                  <span className="vel-dock-mode-stack">
+                   <span className="vel-dock-resume-controls" aria-hidden={jobsOpen||undefined} {...(jobsOpen?{inert:''}:{})}>
                   <button aria-label={sideSteps ? 'Anexos' : 'Etapas'} onClick={() => sideSteps ? v.openStep('attachments') : v.setFlow(f => ({ ...f, open: true, list: true }))} className="vel-hover-gray" style={{ position: 'relative', width: 40, height: 40, flex: 'none', border: 'none', background: 'transparent', borderRadius: '50%', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     {sideSteps ? <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0f1729" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 16V3M7 8l5-5 5 5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" /></svg> : <><svg width="36" height="36" viewBox="0 0 36 36" style={{ position: 'absolute', inset: 2, transform: 'rotate(-90deg)' }}>
                       <circle cx="18" cy="18" r="16" fill="none" stroke="#e6e9ee" strokeWidth="2.5" />
@@ -791,13 +811,27 @@ function VelScreen({ active }: { active: boolean }) {
                     </svg>
                     <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="#0f1729" strokeWidth="2" strokeLinecap="round" style={{ position: 'relative' }}><path d="M3.5 7h13M3.5 13h8" /></svg></>}
                   </button>
+                   </span><span className="vel-dock-jobs-controls" aria-hidden={!jobsOpen||undefined} {...(!jobsOpen?{inert:''}:{})}>
+                    <button ref={jobsDock.filterButton} type="button" className="vel-jobs-filter-toggle vel-hover-gray" aria-label={jobsDock.count?`Filtros de vagas, ${jobsDock.count} ativos`:'Filtros de vagas'} aria-expanded={jobsDock.open} aria-controls={jobsDock.id} onClick={jobsDock.expand}><SlidersHorizontal size={20}/>{jobsDock.count>0&&<span>{jobsDock.count}</span>}</button>
+                   </span>
+                  </span>
                   <div style={{ position: 'relative', flex: 1, minWidth: 0, display: 'flex' }}>
                     {/* Cresce com o texto (até ~5 linhas). Enter envia; Shift+Enter quebra a linha. */}
-                    <textarea ref={textRef} className="vel-message-input" rows={1} value={input} onFocus={() => setInputFocused(true)} onBlur={() => setInputFocused(false)} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} aria-label="Mensagem para a Vel" style={{ flex: 1, minWidth: 0, height: 42, border: 'none', outline: 'none', resize: 'none', fontSize: 16, lineHeight: '22px', padding: '10px 2px', background: 'transparent', color: '#0f1729', position: 'relative', zIndex: 1, boxSizing: 'border-box', display: 'block', overflowY: 'hidden', fontFamily: 'inherit' }} />
-                    {!hidePlaceholder && <span aria-hidden="true" style={{ position: 'absolute', left: 2, right: 0, top: 10, lineHeight: '22px', fontSize: 15, color: '#8a94a6', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', pointerEvents: 'none', opacity: ph.visible ? 1 : 0, transform: `translateY(${ph.visible ? 0 : -6}px)`, transition: 'opacity 1s ease, transform 1s cubic-bezier(.4,0,.2,1)' }}>{ph.text}</span>}
+                    <textarea ref={textRef} className="vel-message-input" rows={1} wrap={jobsOpen?'off':'soft'}
+                      value={jobsOpen?jobsModel.query:input} onFocus={() => setInputFocused(true)} onBlur={() => setInputFocused(false)}
+                      onChange={e => jobsOpen?jobsModel.setQuery(e.target.value.replace(/\n/g,' ')):setInput(e.target.value)}
+                      onKeyDown={e => { if (e.key === 'Enter' && (jobsOpen||!e.shiftKey)) { e.preventDefault(); if(jobsOpen)jobsDock.submit();else send(); } }}
+                      aria-label={jobsOpen?'Cargo ou empresa':'Mensagem para a Vel'} enterKeyHint={jobsOpen?'search':'send'}
+                      style={{ flex: 1, minWidth: 0, height: 42, border: 'none', outline: 'none', resize: 'none', fontSize: 16, lineHeight: '22px', padding: '10px 2px', background: 'transparent', color: '#0f1729', position: 'relative', zIndex: 1, boxSizing: 'border-box', display: 'block', overflowY: 'hidden', fontFamily: 'inherit' }} />
+                    {!hidePlaceholder && <span className="vel-dock-resume-placeholder" aria-hidden="true" style={{ position: 'absolute', left: 2, right: 0, top: 10, lineHeight: '22px', fontSize: 15, color: '#8a94a6', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', pointerEvents: 'none', opacity: ph.visible ? 'calc(1 - var(--vel-bar-jobs,0))' : 0, transform: `translateY(${ph.visible ? 0 : -6}px)`, transition: 'opacity 1s ease, transform 1s cubic-bezier(.4,0,.2,1)' }}>{ph.text}</span>}
+                    {!jobsModel.query&&!inputFocused&&!voiceActive&&<span className="vel-dock-jobs-placeholder" aria-hidden="true">Buscar vagas</span>}
+                    <span className="vel-dock-draft-preview vel-dock-resume-controls" style={{color:input?'#0f1729':'#8a94a6',fontSize:input?16:15}} aria-hidden="true">{input||ph.text}</span>
+                    <span className="vel-dock-draft-preview vel-dock-jobs-controls" style={{color:jobsModel.query?'#0f1729':'#8a94a6',fontSize:jobsModel.query?16:15}} aria-hidden="true">{jobsModel.query||'Buscar vagas'}</span>
                   </div>
-                  {active && !jobsOpen && <VoiceConversationActive.Provider value={callActive}><VoiceInput value={input} onChange={setInput} textareaRef={textRef} label="Ditar mensagem" onActiveChange={setVoiceActive} onListeningChange={setVoiceListening} levelRef={voiceLevelRef} /></VoiceConversationActive.Provider>}
-                  <span aria-hidden="true" style={{ width: 40, flex: 'none' }} />
+                  {active && <VoiceConversationActive.Provider value={callActive}><VoiceInput contextKey={v.voiceContext*2+Number(jobsOpen)} value={jobsOpen?jobsModel.query:input} onChange={jobsOpen?jobsModel.setQuery:setInput} textareaRef={textRef} label={jobsOpen?'Ditar busca de vagas':'Ditar mensagem'} onActiveChange={setVoiceActive} onListeningChange={setVoiceListening} levelRef={voiceLevelRef} /></VoiceConversationActive.Provider>}
+                  <span className="vel-dock-mode-stack">
+                    <span className="vel-dock-jobs-controls" aria-hidden={!jobsOpen||undefined} {...(!jobsOpen?{inert:''}:{})}><button type="button" className="vel-jobs-search-submit vel-hover-gray" aria-label="Buscar vagas" onClick={jobsDock.submit}><Search size={20}/></button></span>
+                  </span>
               </>}/>
           </div>
         </div>

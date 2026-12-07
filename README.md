@@ -1,22 +1,63 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# VelCurrículo
 
-# Run and deploy your AI Studio app
+Gerador de currículos para quem busca emprego no Brasil, muitas vezes o
+primeiro. A pessoa preenche um formulário guiado, vê o currículo montado em
+tempo real e baixa o PDF pronto, compatível com sistemas de triagem (ATS).
 
-This contains everything you need to run your app locally.
+*A resume builder for Brazilian job seekers: guided form, live preview,
+ATS-friendly PDF export, AI-assisted writing. MIT licensed.*
 
-View your app in AI Studio: https://ai.studio/apps/drive/1yKfl62RhBStwCUl5U5UfjwfxFw-RO5xL
+## O que faz
 
-## Run Locally
+- Formulário guiado com pré-visualização ao vivo do currículo
+- Exportação em PDF com camada de texto legível por ATS
+- Importação de currículo existente (PDF e Word) com leitura por IA
+- Sugestões de texto e de habilidades com IA (Google Gemini)
+- Currículos salvos e painel administrativo (Firebase)
+- Pagamento por Pix (Mercado Pago) para liberar o download
 
-**Prerequisites:**  Node.js
+## Tecnologias
 
+React 18 + TypeScript + Vite no navegador; funções Netlify no servidor;
+Firebase (Auth e Firestore); pdf.js, jsPDF e mammoth para documentos.
 
-1. Install dependencies:
-   `npm install`
-2. Copy [.env.example](.env.example) to `.env.local` and set:
-   - `DEEPSEEK_API_KEY` for resume extraction, writing and skills.
-   - `GEMINI_API_KEY` only for OCR on images and scanned PDFs.
-3. Run the app:
-   `npm run dev`
+## Rodar localmente
+
+Pré-requisito: Node.js 18 ou mais novo.
+
+```bash
+cd curriculo
+npm install
+npm run dev
+```
+
+Crie `curriculo/.env.local` (nunca faça commit desse arquivo) com:
+
+| Variável | Para quê |
+|---|---|
+| `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`, `VITE_FIREBASE_MEASUREMENT_ID` | Configuração web do Firebase |
+| `GEMINI_API_KEY` | Funções de IA (servidor) |
+| `MERCADO_PAGO_ACCESS_TOKEN` | Pagamento por Pix (servidor) |
+| `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` | Firebase Admin nas funções Netlify |
+
+As variáveis sem `VITE_` só são lidas pelas funções Netlify; para testá-las
+localmente use `netlify dev`.
+
+## Estrutura
+
+```
+curriculo/
+  components/          telas e modais (formulário, prévia, Pix, painel)
+  services/            Firebase, Gemini, rastreio
+  hooks/               rolagem, zoom, navegação por gesto
+  netlify/functions/   IA, leitura de PDF e pagamento
+```
+
+## Contribuir
+
+Issues e pull requests são bem-vindos. Para mudanças maiores, abra uma issue
+antes para combinarmos o caminho.
+
+## Licença
+
+[MIT](LICENSE) © Marcos Santos

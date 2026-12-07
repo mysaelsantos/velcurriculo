@@ -1,11 +1,13 @@
 import {createHash} from 'node:crypto';
-import {gzipSync,gunzipSync} from 'node:zlib';
+import {gzipSync} from 'node:zlib';
 import type {JobPost} from '../../types.js';
 import {plainJobHtml} from './jobicy.js';
 import {jobCategory} from '../../shared/jobCategories.js';
 import {jobsBucket,readJobsObject,readImmutableJobsObject,writeJobsObject,clearPublicationCache} from './registry.js';
 import {RequestSecurityError} from '../http/requestSecurity.js';
 import {acquireJobsWorker} from './workerLease.js';
+import {readRevalidatedJobCatalog,invalidateRevalidatedJobCatalog} from './catalogStorage.js';
+import {publicCatalogJson} from './catalogJson.js';
 
 const ROOT='jobs/free-remote',DAY=86_400_000;
 export const FREE_REMOTE_SOURCES=['Himalayas','Remotive'] as const;
@@ -117,14 +119,14 @@ export function validFreeRemoteCatalog(value:FreeRemoteCatalog|null):value is Fr
 }
 export async function getFreeRemoteCatalog():Promise<FreeRemoteCatalog>{
   if(memory&&Date.now()<until)return memory;
-  const response=await jobsBucket().download(`${ROOT}/catalog-v1.json.gz`,{cacheNonce:String(Date.now())},{cache:'no-store'});
+  const response=await readRevalidatedJobCatalog(`${ROOT}/catalog-v1.json.gz`);
   let catalog:FreeRemoteCatalog|null;
   if(response.error){
-    if(!['404','400'].includes(String((response.error as {statusCode?:string}).statusCode))||!/not.found|does.not.exist/i.test(response.error.message))throw new RequestSecurityError(503,'Não foi possível ler as fontes gratuitas.');
+    const error=response.error as {statusCode?:string;message?:string};
+    if(!['404','400'].includes(String(error.statusCode))||!/not.found|does.not.exist/i.test(error.message||''))throw new RequestSecurityError(503,'Não foi possível ler as fontes gratuitas.');
     catalog=await readJobsObject<FreeRemoteCatalog>(`${ROOT}/catalog-v1.json`);
   }else{
-    const bytes=Buffer.from(await response.data.arrayBuffer());if(bytes.length>8_000_000)throw Error('Índice acima do orçamento.');
-    catalog=JSON.parse(gunzipSync(bytes,{maxOutputLength:25_000_000}).toString('utf8'));
+    catalog=await publicCatalogJson.read<FreeRemoteCatalog>(response.data!,'gzip');
   }
   if(!validFreeRemoteCatalog(catalog))throw new RequestSecurityError(503,'As fontes remotas gratuitas ainda não estão disponíveis.');
   memory=catalog;until=Date.now()+60_000;return catalog;
@@ -135,6 +137,7 @@ export async function saveFreeRemoteCatalog(jobs:JobPost[],now=new Date()){
   const compressed=gzipSync(Buffer.from(JSON.stringify(catalog)),{level:6});
   const result=await jobsBucket().upload(`${ROOT}/catalog-v1.json.gz`,compressed,{contentType:'application/gzip',cacheControl:'0',upsert:true});
   if(result.error)throw new RequestSecurityError(503,'Não foi possível publicar as fontes gratuitas.');
+  invalidateRevalidatedJobCatalog(`${ROOT}/catalog-v1.json.gz`);
   clearPublicationCache();memory=catalog;until=Date.now()+60_000;return catalog;
 }
 export const freshProgress=(now=new Date()):FreeRemoteProgress=>({version:1,day:now.toISOString().slice(0,10),requestsToday:0,nextPage:1,cycleStartedAt:now.toISOString(),received:0,excluded:0});

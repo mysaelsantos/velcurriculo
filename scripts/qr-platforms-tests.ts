@@ -184,6 +184,12 @@ igual(registrarFalha, 'extras invalidos nao entram', getResumeQrEntries(curricul
 igual(registrarFalha, 'id repetido ganha id novo (chave do React)', new Set(getResumeQrEntries(curriculo({ qrLinks: [gh, { ...ig, id: 'q1' }] }, { showQRCode: false, showLinkedinQr: false })).map(e => e.id)).size, 2);
 // O mesmo conteudo nos dois motores.
 const comExtras = curriculo({ qrLinks: [gh, ig] });
+const ocultos=curriculo({qrLinks:[{...gh,enabled:false},{...ig,enabled:false}]},{showQRCode:false,showLinkedinQr:false});
+igual(registrarFalha,'QRs ocultos preservam links sem aparecer na lista de renderização',getResumeQrEntries(ocultos),[]);
+igual(registrarFalha,'prévia não monta QRs ocultos',getCanvasQrItems(ocultos),[]);
+igual(registrarFalha,'contrato de QR oculto não cria o card',createCanvasQrContract(ocultos),null);
+igual(registrarFalha,'ocultar não altera as URLs armazenadas',ocultos.qrLinks?.map(link=>link.url),[gh.url,ig.url]);
+igual(registrarFalha,'reativar exibe novamente o mesmo link',getResumeQrEntries({...ocultos,qrLinks:[{...gh,enabled:true},{...ig,enabled:false}]}).map(entry=>entry.id),['q1']);
 igual(registrarFalha, 'Canva usa a mesma lista', getCanvasQrItems(comExtras).map(i => [i.id, i.value, i.iconSrc]), getResumeQrEntries(comExtras).map(e => [e.id, e.value, `/${e.icon}`]));
 // Premissa do desenho: [] e ausente NAO tem o mesmo hash — por isso a chave e apagada, nunca zerada.
 verdade(registrarFalha, 'premissa: qrLinks [] muda o hash de "mesma versao" (por isso a chave e apagada)', resumeSnapshotKey(curriculo({ qrLinks: [] })) !== resumeSnapshotKey(curriculo()));
@@ -243,6 +249,8 @@ console.log('Servidor (SVG da pagina)');
   const quatro = curriculo({ qrLinks: [gh, ig] }, { template: 'template-modern' });
   const antigo = await svgDe(curriculo());
   const novo = await svgDe(quatro);
+  const semQr=await svgDe(ocultos);
+  igual(registrarFalha,'arquivo do servidor não desenha QRs ocultos',[semQr.itens,imagens(semQr.svg)],[0,0]);
   igual(registrarFalha, 'antigo: 2 QRs = 2 selos + 2 codigos', [antigo.itens, imagens(antigo.svg)], [2, 4]);
   igual(registrarFalha, 'com 2 extras: 4 QRs = 4 selos + 4 codigos', [novo.itens, imagens(novo.svg)], [4, 8]);
   // Mutacao: selo que nao existe em public/ some em silencio do arquivo pago — o teste tem de acusar.

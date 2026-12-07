@@ -1,17 +1,18 @@
-import { useCallback,useEffect,useRef,useState } from 'react';
+import { useCallback,useEffect,useMemo,useRef,useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import type { ResumeConversation } from '../shared/resumeConversation';
 import { isGoogleSession } from '../shared/googleIdentity';
 import { supabaseBrowser } from '../services/supabaseClient';
-import { hydrateConversations,persistConversation,subscribeConversations,visibleConversations,type LocalConversation } from '../services/resumeConversations';
+import { accountConversations,hydrateConversations,persistConversation,subscribeConversations,type LocalConversation } from '../services/resumeConversations';
 import { readProfileResponse } from '../services/profileAccess';
 
 export function useResumeHistory(enabled=true){
-  const [history,setHistory]=useState<LocalConversation[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState('');
+  const [purchaseHistory,setHistory]=useState<LocalConversation[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState('');
+  const history=useMemo(()=>purchaseHistory.filter(entry=>!entry.deletedAt),[purchaseHistory]);
   const [authReady,setAuthReady]=useState(false);
   const session=useRef<Session|null>(null),alive=useRef(true),generation=useRef(0),controller=useRef<AbortController>(),syncTimer=useRef<ReturnType<typeof setTimeout>>(),saving=useRef(false);
   const ownedPayments=useRef(new Set<string>());
-  const update=useCallback(()=>{if(alive.current)setHistory(visibleConversations(session.current?.user.id));},[]);
+  const update=useCallback(()=>{if(alive.current)setHistory(accountConversations(session.current?.user.id));},[]);
   const flushRef=useRef<()=>Promise<void>>(async()=>{});
   const schedule=useCallback(()=>{clearTimeout(syncTimer.current);syncTimer.current=setTimeout(()=>void flushRef.current(),1200);},[]);
   const save=useCallback(async(entry:ResumeConversation)=>{
@@ -26,16 +27,16 @@ export function useResumeHistory(enabled=true){
     if(saving.current){schedule();return;}
     saving.current=true;
     try{
-      const local=visibleConversations(current.user.id).filter(c=>c.dirty&&c.paymentId&&ownedPayments.current.has(c.paymentId));
+      const local=accountConversations(current.user.id).filter(c=>c.dirty&&c.paymentId&&ownedPayments.current.has(c.paymentId));
       for(const entry of local){
         if(epoch!==generation.current)return;
-        await readProfileResponse(await fetch('/api/profile?route=resume-conversations',{method:'PUT',headers:{'Content-Type':'application/json',Authorization:`Bearer ${current.access_token}`},body:JSON.stringify({id:entry.id,paymentId:entry.paymentId,resume:entry.resume,flow:entry.flow}),signal:controller.current?.signal}));
+        const result=await readProfileResponse<{deletedAt?:string}>(await fetch('/api/profile?route=resume-conversations',{method:entry.deletedAt?'DELETE':'PUT',headers:{'Content-Type':'application/json',Authorization:`Bearer ${current.access_token}`},body:JSON.stringify({id:entry.id,paymentId:entry.paymentId,resume:entry.resume,flow:entry.flow}),signal:controller.current?.signal}));
         if(epoch!==generation.current)return;
-        const latest=visibleConversations(current.user.id).find(c=>c.id===entry.id);
-        if(latest?.updatedAt===entry.updatedAt)await persistConversation({...entry,ownerId:current.user.id,dirty:false});
+        const latest=accountConversations(current.user.id).find(c=>c.id===entry.id);
+        if(latest?.updatedAt===entry.updatedAt||result.deletedAt)await persistConversation({...entry,...(result.deletedAt?{deletedAt:result.deletedAt}:{}),ownerId:current.user.id,dirty:false});
         else schedule();
       }
-    }catch(cause){if(alive.current&&epoch===generation.current&&!controller.current?.signal.aborted)setError('Sua conversa está salva neste aparelho. Não conseguimos sincronizar com a conta agora.');}
+    }catch(cause){if(alive.current&&epoch===generation.current&&!controller.current?.signal.aborted)setError('A alteração está salva neste aparelho. Não conseguimos sincronizar com a conta agora.');}
     finally{saving.current=false;}
   };
   const refresh=useCallback(async()=>{
@@ -52,11 +53,11 @@ export function useResumeHistory(enabled=true){
       for(const remote of data.conversations){
         if(!remote.id||!remote.resume?.personalInfo||!remote.paidResume?.personalInfo)continue;
         if(epoch!==generation.current)return;
-        const local=visibleConversations(current.user.id);
+        const local=accountConversations(current.user.id);
         const newer=local.find(c=>c.id===remote.id&&(c.dirty||c.updatedAt>remote.updatedAt));
         // Purchase-only fallbacks must not duplicate a richer local chat for the same payment.
-        if(!remote.flow&&local.some(c=>c.paymentId===remote.paymentId&&c.flow))continue;
-        if(!newer)await persistConversation({...remote,ownerId:current.user.id,dirty:false});
+        if(!remote.deletedAt&&!remote.flow&&local.some(c=>c.paymentId===remote.paymentId&&c.flow))continue;
+        if(!newer||remote.deletedAt)await persistConversation({...remote,ownerId:current.user.id,dirty:false});
       }
       update();schedule();
     }catch(cause){if(alive.current&&epoch===generation.current&&!controller.current?.signal.aborted)setError('Não foi possível carregar os currículos da sua conta. Tente novamente.');}
@@ -84,5 +85,6 @@ export function useResumeHistory(enabled=true){
     if(!supabaseBrowser)setAuthReady(true);
     return()=>{mounted=false;alive.current=false;generation.current++;session.current=null;ownedPayments.current.clear();controller.current?.abort();clearTimeout(syncTimer.current);subscription?.data.subscription.unsubscribe();unsubscribe();};
   },[enabled,refresh,update]);
-  return {history,historyLoading:loading,historyError:error,refreshHistory:refresh,saveConversation:save,historyOwnerId:session.current?.user.id,historyAuthReady:authReady};
+  const removeConversation=useCallback((entry:ResumeConversation)=>save({...entry,deletedAt:new Date().toISOString(),updatedAt:new Date().toISOString()}),[save]);
+  return {history,purchaseHistory,historyLoading:loading,historyError:error,refreshHistory:refresh,saveConversation:save,removeConversation,historyOwnerId:session.current?.user.id,historyAuthReady:authReady};
 }

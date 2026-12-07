@@ -80,7 +80,8 @@ Operações de edição permitidas (use só estas):
 {"op":"course_update","id":"<id existente>","changes":{"name":"...","institution":"...","completionDate":"2023"}}
 {"op":"remove","collection":"experiences|education|courses","id":"<id existente>"}
 {"op":"photo_remove"}
-{"op":"qr_link","platform":"<id da plataforma>","url":"<usuário ou URL fornecido pela pessoa>","id":"<opcional, para editar link existente>","remove":false}
+{"op":"qr_link","platform":"<id da plataforma>","url":"<usuário ou URL fornecido pela pessoa>","id":"<opcional, para editar link existente>","remove":false,"enabled":true}
+  - Para ocultar ou reativar um QR extra existente sem apagar o link, envie id, platform e enabled:false/true, sem url. Pedidos gerais como "Desativar o QR Code" desativam os QRs do currículo: flags de style para WhatsApp/LinkedIn e enabled:false para extras. Preserve contatos e URLs.
   - Plataformas: ${QR_PLATFORMS.map(p => p.id).join(', ')}. Para excluir, informe id, platform e remove:true. WhatsApp e LinkedIn usam os campos de contato e os controles de style, não qr_link. Nunca invente um usuário ou endereço. Sem dados, abra qr.
 {"op":"experience_update","id":"<id existente>","changes":{"jobTitle":"...","company":"...","location":"...","startDate":"...","endDate":"...","description":"..."}}
 {"op":"experience_add","fields":{"jobTitle":"...","company":"...","location":"...","startDate":"...","endDate":"...","description":"..."}}

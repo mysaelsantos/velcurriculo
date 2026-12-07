@@ -1,5 +1,5 @@
 import type {VercelRequest,VercelResponse} from '../http/vercelTypes.js';
-import {getPublicJobs,hydratePublicJob,type PublicJob} from './registry.js';
+import {getPublicJobs,readPublicJobSnapshot,hydratePublicJob,type PublicJob} from './registry.js';
 import {parseJobSearch,searchJobs} from './search.js';
 import {getEmpregandoCatalog} from './empregando.js';
 import {syncFreeRemoteBatch} from './freeRemote.js';
@@ -45,13 +45,13 @@ export async function handleJobRoutes(req:VercelRequest,res:VercelResponse,route
   if(route==='sitemap-pages'){send(pagesSitemap(),'application/xml');return true;}
   // Public crawling reads the synchronized registry. Feed updates belong to the
   // scheduled workers, never to every individual page a crawler opens.
-  const entries=await getPublicJobs();
+  const snapshot=await readPublicJobSnapshot(),entries=[...snapshot];
   if(route==='sitemap-jobs'||route==='sitemap-google-jobs'){send(jobsSitemap(entries,new Date(),route==='sitemap-google-jobs'),'application/xml',200,'noindex,follow',publicJobsCacheControl(entries));return true;}
   if(route==='jobs-directory'){
     const q=typeof req.query.q==='string'?req.query.q.slice(0,120):'';
     const local=typeof req.query.local==='string'?req.query.local.slice(0,120):'';
     const filters=parseJobSearch({...req.query,q,local});
-    const result=searchJobs(entries,{...filters,pageSize:24}),outOfRange=result.page>1&&!result.jobs.length,robots=outOfRange||q||local||filters.category!=='Todas as áreas'||filters.mode!=='Todas'?'noindex,follow':'index,follow';
+    const result=searchJobs(snapshot,{...filters,pageSize:24}),outOfRange=result.page>1&&!result.jobs.length,robots=outOfRange||q||local||filters.category!=='Todas as áreas'||filters.mode!=='Todas'?'noindex,follow':'index,follow';
     send(jobDirectory(entries,q,local,filters.page,filters.category,filters.mode,result),'text/html',outOfRange?404:200,robots,outOfRange?'no-store':publicJobsCacheControl(entries,new Date(),60));return true;
   }
   const id=typeof req.query.jobId==='string'?req.query.jobId:'';

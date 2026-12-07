@@ -112,6 +112,7 @@ export function executionReply(result:ReturnType<typeof executeVelGroups>):strin
         else if(e.op==='experience_update'||e.op==='education_update'){const previous=(e.op==='experience_update'?receipt.before.experiences:receipt.before.education).find(item=>item.id===e.id);const fields:Record<string,string>={company:'empresa',jobTitle:'cargo',location:'local',description:'descrição',startDate:'início',endDate:'fim',degree:'formação',institution:'instituição'};for(const [field,value]of Object.entries(e.changes))if((previous as any)?.[field]!==value)replies.push(`Atualizei ${fields[field]}${itemName(previous)?` de ${itemName(previous)}`:''}${value&&field!=='description'?` para ${field.endsWith('Date')?value:resumeText(value)}`:value?'':': campo removido'}.`);}
         else if(e.op==='skills'){const added=receipt.after.skills.filter(v=>!receipt.before.skills.includes(v)),removed=receipt.before.skills.filter(v=>!receipt.after.skills.includes(v));if(removed.length)replies.push(`Removi ${removed.map(resumeText).join(', ')} das habilidades.`);if(added.length)replies.push(`Adicionei ${added.map(resumeText).join(', ')} às habilidades.`);}
         else if(e.op==='photo_remove')replies.push('Removi a foto do currículo.');
+        else if(e.op==='qr_link'&&e.enabled!==undefined){const before=receipt.before.qrLinks?.find(link=>link.id===e.id),after=receipt.after.qrLinks?.find(link=>link.id===e.id);if(before&&after&&(before.enabled!==false)!==(after.enabled!==false))replies.push(`${e.enabled?'Ativei':'Desativei'} o QR Code do ${getQrPlatform(e.platform)?.name||e.platform}.`);}
         else replies.push(`Atualizei ${receipt.changed.join(', ')} do currículo.`);
       }
     }
@@ -119,7 +120,7 @@ export function executionReply(result:ReturnType<typeof executeVelGroups>):strin
   return [...(replies.length?replies:result.receipts.length?['O currículo já está assim.']:[]),...result.rejected.map(x=>x.reason)].join(' ');
 }
 /** Used before undo/import; does not rewrite old snapshots or normalize optional keys. */
-function qrCount(resume:ResumeData):number {return getResumeQrEntries({...resume,qrLinks:[]}).length+(resume.qrLinks?.length||0);}
+function qrCount(resume:ResumeData):number {return getResumeQrEntries({...resume,qrLinks:[]}).length+(resume.qrLinks?.filter(link=>link.enabled!==false).length||0);}
 function validateResumeStructure(resume:ResumeData):string|null {
   if(resume.experiences.length>MAX_PROFESSIONAL_EXPERIENCES)return 'Não há espaço para restaurar a experiência sem ultrapassar o limite de 10.';
   if(resume.skills.length>30)return 'A restauração ultrapassaria o limite de habilidades.';

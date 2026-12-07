@@ -6,7 +6,7 @@ import {horizontalSwipe,swipeAxis,type SwipeDirection} from '../shared/horizonta
  * The legacy fourth argument remains compatible; CSS owns vertical scrolling,
  * and direction locking prevents accidental page changes in either mode. */
 const useSwipeNavigation=(totalPages:number,currentPage:number,setCurrentPage:(page:number)=>void,_allowVerticalScroll=false,
- options:{onEdgeSwipe?:(direction:SwipeDirection)=>void;context?:unknown}={})=>{
+ options:{onEdgeSwipe?:(direction:SwipeDirection)=>void;context?:unknown;delegateEdge?:boolean}={})=>{
  const [swipeOffset,setSwipeOffset]=useState(0),[isDragging,setIsDragging]=useState(false);
  const live=useRef({totalPages,currentPage,setCurrentPage,options});live.current={totalPages,currentPage,setCurrentPage,options};
  const gesture=useRef<{x:number;y:number;width:number;dx:number;dy:number;axis:'horizontal'|'vertical'|null;page:number;pages:number;context:unknown;touchId?:number}|null>(null);
@@ -20,7 +20,7 @@ const useSwipeNavigation=(totalPages:number,currentPage:number,setCurrentPage:(p
   if(g.axis==='vertical'){cancel();return;}
   if(g.axis!=='horizontal')return;
   const edge=g.page===1&&g.dx>0||g.page===g.pages&&g.dx<0;
-  setSwipeOffset(edge?g.dx*.3:Math.max(-g.width*.3,Math.min(g.width*.3,g.dx)));
+  setSwipeOffset(edge?(live.current.options.delegateEdge?0:g.dx*.3):Math.max(-g.width*.3,Math.min(g.width*.3,g.dx)));
  },[cancel]);
  const end=useCallback((touchOnly=false)=>{
   const g=gesture.current,l=live.current;cancel();

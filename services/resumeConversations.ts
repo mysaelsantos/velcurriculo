@@ -31,14 +31,15 @@ function merge(entry:LocalConversation){
   if(entry.ownerId)entries.delete(conversationStorageKey({id:entry.id}));
   entry={...entry,updatedAt:typeof entry.updatedAt==='string'?entry.updatedAt:new Date(0).toISOString()};
   const key=conversationStorageKey(entry),old=entries.get(key);
-  if(!old||old.updatedAt<entry.updatedAt)entries.set(key,{...entry,flow:conversationFlow(entry.flow)});
+  if(!old||(!old.deletedAt&&entry.deletedAt)||(!old.deletedAt&&!entry.deletedAt&&old.updatedAt<entry.updatedAt))entries.set(key,{...entry,flow:conversationFlow(entry.flow)});
 }
-export function visibleConversations(ownerId?:string){
+export function accountConversations(ownerId?:string){
   const visible=[...entries.values()].filter(c=>!c.ownerId||c.ownerId===ownerId);
   const result=new Map<string,LocalConversation>();
   for(const item of visible){const old=result.get(item.id);if(!old||old.updatedAt<item.updatedAt)result.set(item.id,item);}
   return [...result.values()].sort((a,b)=>a.updatedAt.localeCompare(b.updatedAt));
 }
+export function visibleConversations(ownerId?:string){return accountConversations(ownerId).filter(c=>!c.deletedAt);}
 export function subscribeConversations(fn:()=>void){listeners.add(fn);return()=>{listeners.delete(fn);};}
 export function hydrateConversations(){
   return hydration ||= (async()=>{
@@ -55,6 +56,8 @@ export function hydrateConversations(){
 }
 export async function persistConversation(entry:LocalConversation){
   const clean={...entry,flow:conversationFlow(entry.flow)};
+  const previous=entries.get(conversationStorageKey(clean))||entries.get(conversationStorageKey({id:entry.id}));
+  if(previous?.deletedAt&&!clean.deletedAt)return;
   const deviceKey=conversationStorageKey({id:entry.id});
   if(clean.ownerId){
     entries.delete(deviceKey);

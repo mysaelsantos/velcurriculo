@@ -60,8 +60,10 @@ try{for(const width of [320,390]){
  const frame=page.locator('.vel-page-frame');await frame.locator('canvas').first().waitFor();assert.equal(await frame.getAttribute('data-page-count'),'1');const touch=await page.context().newCDPSession(page);
  const move=async(x,y,dx)=>{await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});for(let i=1;i<=4;i++)await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+dx*i/4,y}]});await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await page.waitForTimeout(350);};
  const b=await frame.boundingBox();await move(270,b.y+b.height/2,-150);await page.locator('.vel-preview-viewport[data-active="false"]').waitFor({state:'attached'});
- await move(250,300,-140);assert.equal(await page.locator('.vel-preview-viewport').getAttribute('data-active'),'false','No third view');
+ await move(250,300,-140);await page.waitForFunction(()=>document.querySelector('[data-active-view]')?.dataset.activeView==='jobs');
+ await move(250,300,-140);assert.equal(await page.locator('[data-active-view]').getAttribute('data-active-view'),'jobs','No screen after Jobs');
  await move(5,300,160);assert.equal(await page.locator('.vel-preview-viewport').getAttribute('data-active'),'false','System edge preserved');
+ await move(80,300,180);await page.waitForFunction(()=>document.querySelector('[data-active-view]')?.dataset.activeView==='chat');
  await move(80,300,180);await page.locator('.vel-preview-viewport[data-active="true"]').waitFor();
  await page.getByRole('button',{name:'Menu',exact:true}).click();await move(100,180,170);assert.equal(await page.locator('.vel-preview-viewport').getAttribute('data-active'),'true','Drawer does not change views');
  await page.getByRole('navigation',{name:'Menu',exact:true}).getByRole('button',{name:'Novo currículo',exact:true}).click();await page.waitForTimeout(350);await move(80,220,180);assert.equal(await page.locator('.vel-view-toggle').count(),0,'Initial flow cannot open curriculum by swipe');assert.equal(await page.locator('.vel-preview-viewport').count(),0);

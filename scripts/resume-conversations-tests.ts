@@ -18,7 +18,7 @@ globalThis.fetch=(async(input:any,init:RequestInit={})=>{
   if(url.pathname.endsWith('/transactions'))return json(status==='succeeded'?[{...purchase,status,customer_email:profile.email}]:[]);
   if(url.pathname.endsWith('/resume_conversations')){
     if(method==='POST'){const row=JSON.parse(String(init.body));const old=stored.findIndex(r=>r.profile_id===row.profile_id&&r.id===row.id);if(old>=0)stored.splice(old,1);stored.push({...row,created_at:'2026-10-21T00:00:00Z'});return json(null,201);}
-    return json(stored.filter(r=>'eq.'+r.profile_id===url.searchParams.get('profile_id')));
+    return json(stored.filter(r=>'eq.'+r.profile_id===url.searchParams.get('profile_id')&&(!url.searchParams.has('id')||'eq.'+r.id===url.searchParams.get('id'))));
   }
   throw new Error('Unexpected route '+url.pathname);
 })as typeof fetch;
@@ -35,7 +35,21 @@ result=await listResumeConversations(token);
 assert.equal(result.conversations.length,1);assert.equal(result.conversations[0].resume.personalInfo.name,'Bruno Costa','Draft edits remain editable even when they need a different purchase');
 assert.equal(result.conversations[0].paidResume.personalInfo.name,'Ana Silva','A submitted baseline cannot replace the original purchased person');
 await assert.rejects(()=>saveResumeConversation(token,{...thread,paymentId:'someone-elses-purchase'}),(e:any)=>e.status===403);
+await assert.rejects(()=>saveResumeConversation(token,{...thread,paymentId:'someone-elses-purchase'},true),(e:any)=>e.status===403);
+const removed=await saveResumeConversation(token,thread,true);
+assert(removed.deletedAt,'Deletion records a durable tombstone');
+result=await listResumeConversations(token);
+assert.equal(result.conversations.length,1);assert.equal(result.conversations[0].id,thread.id);
+assert.equal(result.conversations[0].deletedAt,removed.deletedAt,'A deleted chat is not recovered as a new purchase-only conversation');
+const lateSave=await saveResumeConversation(token,thread);
+assert.equal(lateSave.deletedAt,removed.deletedAt,'A late save cannot resurrect a deleted conversation');
+assert.equal(purchase.resume_snapshot.personalInfo.name,'Ana Silva','Deleting a conversation never revokes or mutates the purchase');
+stored.length=0;
+await saveResumeConversation(token,{...thread,id:'purchase_paid-row',resume:original,flow:null},true);
+result=await listResumeConversations(token);
+assert.equal(result.conversations.length,1);assert(result.conversations[0].deletedAt,'An old purchase-only fallback also stays deleted');
+await assert.rejects(()=>saveResumeConversation(token,{...thread,id:stored[0].id}),(e:any)=>e.status===400,'Internal deletion IDs cannot be forged by ordinary saves');
 status='refunded';assert.equal((await listResumeConversations(token)).conversations.length,0,'Refunded purchases do not grant cloud entitlements');
 await assert.rejects(()=>saveResumeConversation(token,thread),(e:any)=>e.status===403);
 authenticated=false;await assert.rejects(()=>listResumeConversations(token),(e:any)=>e.status===401);
-console.log('PASS résumé conversations: purchase recovery, chat persistence, verified ownership, original identity anchor, refunds and account isolation');
+console.log('PASS résumé conversations: recovery, persistence, verified ownership, deletion, stale saves, retained purchases, refunds and account isolation');

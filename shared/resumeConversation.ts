@@ -11,6 +11,8 @@ export type ResumeConversation = {
   flow: Flow | null;
   createdAt: string;
   updatedAt: string;
+  /** Hides a deleted conversation while retaining its purchase entitlement. */
+  deletedAt?: string;
   /** Local partition: a signed-out browser must not show another account's cloud history. */
   ownerId?: string;
 };

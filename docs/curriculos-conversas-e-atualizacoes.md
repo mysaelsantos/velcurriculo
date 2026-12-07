@@ -10,6 +10,9 @@ A compra de R$ 5 libera novas versões para a pessoa do currículo originalmente
 - Após entrar com Google com o mesmo e-mail da compra, a API recupera compras e sincroniza as conversas permitidas. Os registros locais da conta ficam separados de outras contas e são ocultados ao sair.
 - A API valida o perfil no servidor e consulta compras aprovadas. Um ID de pagamento fornecido pelo cliente não concede acesso a outro perfil.
 - Compras antigas sem histórico podem recuperar o currículo original; mensagens que nunca foram salvas não são inventadas. Se a sincronização falhar, a interface avisa e mantém a cópia local.
+- Cada linha do menu lateral oferece Baixar (abre os formatos), Editar (abre a edição) e Excluir (pede confirmação), no dropdown padrão da Vel. Os rótulos usam escrita normal, como “Meus currículos”.
+- Excluir remove a conversa da lista e sincroniza a exclusão com a conta. Registros de exclusão separados, identificados por hash do ID, usam o JSON já existente em `resume_conversations`; uma gravação atrasada ou a recuperação de compras antigas não recria a conversa excluída. Não é necessária uma nova migração.
+- A exclusão não apaga transações nem cancela o direito às atualizações da mesma pessoa. As referências de compra continuam disponíveis para autorização, mesmo com a conversa oculta.
 
 ## Regra de reutilização
 
@@ -19,7 +22,9 @@ A compra de R$ 5 libera novas versões para a pessoa do currículo originalmente
 - Reconhece abreviações, continuidade de sobrenomes e alterações acompanhadas de contato e histórico em comum.
 - Mudanças de cor, modelo, foto, resumo, competências, cargo ou experiências, isoladamente, não geram nova cobrança.
 - Nome incompatível, ou troca conjunta de nome, contatos e referências profissionais, pode indicar outra pessoa.
-- Esta é uma regra heurística de cobrança, não verificação documental de identidade. Em situações inconclusivas, o card permite revisar os dados, baixar o original ou contratar o novo currículo. Não há cobrança automática.
+- Esta é uma regra heurística de cobrança, não verificação documental de identidade. Em situações inconclusivas, o card oferece contratar o novo currículo ou voltar à versão paga. Não há cobrança automática.
+- Voltar à versão paga exige confirmação de descarte das edições. Cancelar mantém tudo; confirmar restaura o original na conversa e abre a escolha de PDF, Word ou imagem, sem iniciar o download. O original também substitui a versão editada no histórico.
+- O botão de baixar permanece disponível durante a verificação da compra. Uma nova solicitação substitui a anterior; editar os dados cancela a consulta obsoleta. Consultas têm limite de 15 segundos, sem alterar as regras de autorização do arquivo.
 
 ## Autorização dos arquivos
 

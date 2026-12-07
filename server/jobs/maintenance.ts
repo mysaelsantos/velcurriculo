@@ -6,6 +6,7 @@ import {getPublicJobs,saveSourceChecks,type SourceCheck,readJobsObject,jobsBucke
 import {indexingIssues} from './publication.js';
 import {processIndexingQueue,GOOGLE_DAILY_LIMIT} from './googleIndexing.js';
 import {RequestSecurityError} from '../http/requestSecurity.js';
+import {collectCatalogCopies} from './catalogGc.js';
 
 export function maintenanceAuthorized(header:unknown){
   const expected=process.env.CRON_SECRET;
@@ -29,7 +30,13 @@ export async function maintainJobs(){
     if(['409','400'].includes(String((lease.error as {statusCode?:string}).statusCode))&&/exist|duplicate/i.test(lease.error.message))return {skipped:true,reason:'already-started-today'};
     throw new RequestSecurityError(503,'Não foi possível iniciar a atualização das vagas.');
   }
-  try{return await runMaintenance(deadline);}catch(error){await jobsBucket().remove([path]);throw error;}
+  try{
+    const result=await runMaintenance(deadline);
+    // Business maintenance has priority. Collection is bounded and affects
+    // reconstructible derivatives only; failure must not replay indexing.
+    if(Date.now()+20_000<deadline)try{await collectCatalogCopies(jobsBucket());}catch{console.warn('jobs.catalog_gc_unavailable');}
+    return result;
+  }catch(error){await jobsBucket().remove([path]);throw error;}
 }
 async function runMaintenance(deadline:number){
   const catalog=await getJobsCatalog();

@@ -97,6 +97,7 @@ export function getResumeQrEntries(resume: ResumeData): QrEntry[] {
 
   const seen = new Set<string>(entries.map(entry => entry.id));
   for (const link of resume.qrLinks ?? []) {
+    if(link?.enabled===false)continue;
     const platform = getQrPlatform(link?.platform);
     const normalized = normalizeQrUrl(link?.url ?? '');
     if (!platform || !normalized.url) continue;

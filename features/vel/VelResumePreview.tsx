@@ -2,13 +2,14 @@ import UnpaidPrintGuard from '../../components/UnpaidPrintGuard';
 import ResumeFitStatus from '../../components/ResumeFitStatus';
 import { isLegacyResumeFitEnabled } from '../../shared/resumeLayoutSettings';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { FileText } from 'lucide-react';
+import { FileText, Minimize2 } from 'lucide-react';
 import type { ResumeData } from '../../types';
 import type { CanvasDocument } from '../../services/canvaDocument';
 import { A4_HEIGHT_PX, A4_WIDTH_PX } from '../../services/resumeLayout';
 import { buildCanvaResumeDocument } from '../../services/canvaPdfDownload';
 import { getHeaderContrastColors } from '../../services/themeContrast';
 import useSwipeNavigation from '../../hooks/useSwipeNavigation';
+import {usePreviewZoom} from '../../hooks/usePreviewZoom';
 import ErrorBoundary from '../../components/ErrorBoundary';
 import type { PageHit } from '../../services/canvaHitTest';
 import PreviewTargetLayer from './VelPreviewTargets';
@@ -26,7 +27,7 @@ const CanvaEnginePreview = React.lazy(() => import('../../components/CanvaEngine
  * Tocar numa parte do currículo (`onEditTarget`) também não mexe neles: a camada
  * `PreviewTargetLayer` fica na moldura desta tela e lê o documento que já temos aqui.
  */
-export default function VelResumePreview({ resume, isPaid, showFillHints, onEditTarget, editEnabled = false, keyboardOpen = false,onEdgeSwipe, showFitStatus = true }: {
+export default function VelResumePreview({ resume, isPaid, showFillHints, onEditTarget, editEnabled = false, keyboardOpen = false,onEdgeSwipe,delegateScreenSwipe=false, showFitStatus = true }: {
   resume: ResumeData;
   isPaid: boolean;
   showFillHints: boolean;
@@ -36,6 +37,7 @@ export default function VelResumePreview({ resume, isPaid, showFillHints, onEdit
   /** Preserva o enquadramento anterior enquanto a área do preview rola acima do teclado. */
   keyboardOpen?: boolean;
   onEdgeSwipe?: (direction:SwipeDirection)=>void;
+  delegateScreenSwipe?: boolean;
   showFitStatus?: boolean;
 }) {
   const layoutRef = useRef<HTMLDivElement>(null);
@@ -116,7 +118,12 @@ export default function VelResumePreview({ resume, isPaid, showFillHints, onEdit
   }, [resume]);
 
   const pageCount = canvaDocument?.pages.length || 1;
-  const { handlers: swipeHandlers, swipeStyle } = useSwipeNavigation(pageCount, currentPage, setCurrentPage, keyboardOpen,{onEdgeSwipe,context:resume});
+  const { handlers: swipeHandlers, swipeStyle } = useSwipeNavigation(pageCount, currentPage, setCurrentPage, keyboardOpen,{onEdgeSwipe,context:resume,delegateEdge:delegateScreenSwipe});
+  const clearLongPress = () => {
+    if (longPress.current.timer) clearTimeout(longPress.current.timer);
+    longPress.current.timer = null;
+  };
+  const zoom=usePreviewZoom(frameRef,hostRef,{context:resume,page:currentPage,onGestureStart:()=>{swipeHandlers.onTouchCancel();clearLongPress();}});
   const color = resume.style?.color || '#002e9e';
   const paginationTextColor = useMemo(() => getHeaderContrastColors(color).primary, [color]);
   const isTemplateTransitioning = isLoading && Boolean(canvaDocument) && canvaDocument?.theme.template !== (resume.style?.template || 'template-modern');
@@ -128,11 +135,6 @@ export default function VelResumePreview({ resume, isPaid, showFillHints, onEdit
     shieldTimer.current = window.setTimeout(() => setShield(false), 1400);
   };
 
-  const clearLongPress = () => {
-    if (longPress.current.timer) clearTimeout(longPress.current.timer);
-    longPress.current.timer = null;
-  };
-
   return (
     <div ref={layoutRef} className="vel-preview-layout" style={keyboardOpen && fullHeight.current ? { height: fullHeight.current } : undefined}>
       <UnpaidPrintGuard active={!isPaid} />
@@ -142,8 +144,9 @@ export default function VelResumePreview({ resume, isPaid, showFillHints, onEdit
             ref={frameRef}
             className="vel-page-frame w-full"
             data-page={currentPage} data-page-count={pageCount}
-            style={{ position: 'relative', touchAction: keyboardOpen ? 'pan-y pinch-zoom' : 'pinch-zoom', userSelect: 'none', ...swipeStyle }}
+            style={{ position: 'relative', touchAction: keyboardOpen&&!zoom.zoomed ? 'pan-y' : 'none', userSelect: 'none', ...swipeStyle }}
             onTouchStart={event => {
+              if(zoom.ownsGesture()||event.currentTarget.closest('[data-gesture-owner]')){swipeHandlers.onTouchCancel();clearLongPress();return;}
               swipeHandlers.onTouchStart(event);
               const touch = event.touches[0];
               clearLongPress();
@@ -151,23 +154,24 @@ export default function VelResumePreview({ resume, isPaid, showFillHints, onEdit
               longPress.current = { x: touch.clientX, y: touch.clientY, timer: window.setTimeout(pulseShield, 550) };
             }}
             onTouchMove={event => {
+              if(zoom.ownsGesture()||event.currentTarget.closest('[data-gesture-owner]')){swipeHandlers.onTouchCancel();clearLongPress();return;}
               swipeHandlers.onTouchMove(event);
               if(event.touches.length!==1){clearLongPress();return;}
               const touch = event.touches[0];
               if (touch && Math.hypot(touch.clientX - longPress.current.x, touch.clientY - longPress.current.y) > 10) clearLongPress();
             }}
             onTouchEnd={event => {
-              swipeHandlers.onTouchEnd(event);
+              if(zoom.ownsGesture())swipeHandlers.onTouchCancel();else swipeHandlers.onTouchEnd(event);
               clearLongPress();
             }}
             onTouchCancel={() => {
               swipeHandlers.onTouchCancel();
               clearLongPress();
             }}
-            onMouseDown={swipeHandlers.onMouseDown}
-            onMouseMove={swipeHandlers.onMouseMove}
-            onMouseUp={swipeHandlers.onMouseUp}
-            onMouseLeave={swipeHandlers.onMouseLeave}
+            onMouseDown={event=>{if(!zoom.ownsGesture())swipeHandlers.onMouseDown(event);}}
+            onMouseMove={event=>{if(!zoom.ownsGesture())swipeHandlers.onMouseMove(event);}}
+            onMouseUp={()=>{if(!zoom.ownsGesture())swipeHandlers.onMouseUp();}}
+            onMouseLeave={()=>{if(!zoom.ownsGesture())swipeHandlers.onMouseLeave();}}
             onContextMenu={event => {
               if (isPaid) return;
               event.preventDefault();
@@ -183,23 +187,24 @@ export default function VelResumePreview({ resume, isPaid, showFillHints, onEdit
                 <p className="mt-1 max-w-[240px] text-xs leading-relaxed text-slate-500">Baixe o PDF e o Word em alta qualidade para guardar sem cortes.</p>
               </div>
             )}
+            <div ref={hostRef} className={`vel-preview-render transition-opacity duration-300 ease-out ${isTemplateTransitioning ? 'opacity-0' : 'opacity-100'}`}>
             <ErrorBoundary>
               <React.Suspense fallback={<div className="flex items-center justify-center text-sm text-gray-500">Carregando preview Canva...</div>}>
-                <div ref={hostRef} className={`transition-all duration-300 ease-out ${isTemplateTransitioning ? 'opacity-0 scale-[0.985]' : 'opacity-100 scale-100'}`}>
                   <CanvaEnginePreview documentModel={canvaDocument} currentPage={currentPage} showFillHints={showFillHints} fitHeight={fitHeight} />
-                </div>
               </React.Suspense>
             </ErrorBoundary>
+            </div>
             {onEditTarget && (
               <PreviewTargetLayer
                 frameRef={frameRef}
                 hostRef={hostRef}
                 page={canvaDocument?.pages[currentPage - 1] ?? null}
-                enabled={editEnabled && !shield && !isTemplateTransitioning && Boolean(canvaDocument)}
+                enabled={editEnabled && !zoom.zoomed && !zoom.interacting && !shield && !isTemplateTransitioning && Boolean(canvaDocument)}
                 bandIsDark={!getHeaderContrastColors(color).isLight}
                 onSelect={onEditTarget}
               />
             )}
+            {zoom.zoomed&&<button type="button" data-preview-zoom-reset className="vel-preview-zoom-reset vel-hover-gray" aria-label="Restaurar zoom" title="Ajustar currículo à tela" onClick={zoom.reset}><Minimize2 size={14} aria-hidden="true"/>Ajustar</button>}
           </div>
         </div>
       </div>

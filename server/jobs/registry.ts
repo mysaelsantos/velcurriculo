@@ -3,6 +3,9 @@ import {randomUUID,createHash} from 'node:crypto';
 import {getSupabaseServerClient} from '../supabase/serverClient.js';
 import {RequestSecurityError} from '../http/requestSecurity.js';
 import {availability,JOB_ID,type JobAvailability} from './publication.js';
+import {isRevalidatedJobCatalog,readRevalidatedJobCatalog,invalidateRevalidatedJobCatalog} from './catalogStorage.js';
+import {uploadCatalog} from './catalogCompression.js';
+import {publicCatalogJson,freezeCatalog,isFrozenCatalog} from './catalogJson.js';
 
 export type JobEntry={job:JobPost;firstSeenAt:string;lastSeenAt:string;contentRevision?:string;contentUpdatedAt?:string};
 export type JobOverride={jobId:string;reviewedAt:string;reviewerId:string;evidenceUrl:string;fields:Partial<JobPost>;closed:boolean};
@@ -32,16 +35,33 @@ export function jobsBucket(){return getSupabaseServerClient().storage.from(proce
 export async function readJobsObject<T>(path:string):Promise<T|null>{
   // These objects contain mutable publication and delivery state. A CDN copy
   // can otherwise hide a successful write and cause duplicate Google sends.
-  const result=await jobsBucket().download(path,{cacheNonce:randomUUID()},{cache:'no-store'});
+  const result=isRevalidatedJobCatalog(path)?await readRevalidatedJobCatalog(path):await jobsBucket().download(path,{cacheNonce:randomUUID()},{cache:'no-store'});
   if(result.error){
-    if(['404','400'].includes(String((result.error as {statusCode?:string}).statusCode))&&/not.found|does.not.exist/i.test(result.error.message))return null;
+    const error=result.error as {statusCode?:string;message?:string};
+    if(['404','400'].includes(String(error.statusCode))&&/not.found|does.not.exist/i.test(error.message||''))return null;
     throw new RequestSecurityError(503,'Não foi possível carregar as vagas agora.');
   }
-  try{return JSON.parse(await result.data.text()) as T;}catch{throw new RequestSecurityError(503,'Não foi possível ler o catálogo de vagas.');}
+  try{return JSON.parse(await result.data!.text()) as T;}catch{throw new RequestSecurityError(503,'Não foi possível ler o catálogo de vagas.');}
+}
+export async function readPublicJobsObject<T>(path:string,invalidJsonAsMissing=false):Promise<T|null>{
+  if(!isRevalidatedJobCatalog(path)||path.endsWith('.gz'))throw Error('Objeto fora do catálogo JSON público.');
+  const result=await readRevalidatedJobCatalog(path);
+  if(result.error){
+    const error=result.error as {statusCode?:string;message?:string};
+    if(['404','400'].includes(String(error.statusCode))&&/not.found|does.not.exist/i.test(error.message||''))return null;
+    throw new RequestSecurityError(503,'Não foi possível carregar as vagas agora.');
+  }
+  try{return await publicCatalogJson.read<T>(result.data!);}catch{
+    if(invalidJsonAsMissing)return null;
+    throw new RequestSecurityError(503,'Não foi possível ler o catálogo de vagas.');
+  }
 }
 export async function writeJobsObject(path:string,value:unknown){
-  const result=await jobsBucket().upload(path,Buffer.from(JSON.stringify(value)),{contentType:'application/json',cacheControl:'0',upsert:true});
+  const body=Buffer.from(JSON.stringify(value));
+  const result=isRevalidatedJobCatalog(path)?await uploadCatalog(jobsBucket(),path,body)
+    :await jobsBucket().upload(path,body,{contentType:'application/json',cacheControl:'0',upsert:true});
   if(result.error)throw new RequestSecurityError(503,'Não foi possível guardar a atualização das vagas.');
+  invalidateRevalidatedJobCatalog(path);
   immutableObjects.delete(path);
   clearPublicationCache();
 }
@@ -64,7 +84,12 @@ export async function rememberCatalog(catalog:PublicationCatalog){
 export type PublicJob={job:JobPost;state:JobAvailability;firstSeenAt:string;lastSeenAt:string;contentUpdatedAt?:string;sourceCheck?:SourceCheck};
 type PublicationRecords={until:number;entries:JobEntry[];overrides:Map<string,JobOverride>;checks:Record<string,SourceCheck>};
 let cached:PublicationRecords|null=null,recordsPending:Promise<PublicationRecords>|null=null,recordsGeneration=0;
-export function clearPublicationCache(){cached=null;recordsPending=null;recordsGeneration++;}
+type PublicSnapshot={source:PublicationRecords;from:number;until:number;value:PublicJob[]};
+let publicSnapshot:PublicSnapshot|undefined;
+const mergedSnapshots=new WeakMap<PublicationCatalog,PublicSnapshot>();
+const readOnlySnapshots=new WeakSet<object>();
+export function isReadOnlyJobSnapshot(value:object){return readOnlySnapshots.has(value);}
+export function clearPublicationCache(){cached=null;recordsPending=null;publicSnapshot=undefined;recordsGeneration++;}
 async function records(){
   if(cached&&Date.now()<cached.until)return cached;
   if(recordsPending)return recordsPending;
@@ -73,10 +98,10 @@ async function records(){
 }
 async function loadRecords(generation:number):Promise<PublicationRecords>{
   const [registry,jobicyRegistry,wwrRegistry,checks,empregando,freeRemote,employers]=await Promise.all([
-    readJobsObject<Registry>(`${ROOT}/registry-v1.json`),readJobsObject<Registry>(`${ROOT}/registry-jobicy-v1.json`),
-    readJobsObject<Registry>(`${ROOT}/registry-wwr-v1.json`),
-    readJobsObject<Record<string,SourceCheck>>(`${ROOT}/checks-v1.json`),
-    Promise.all(Array.from({length:16},(_,index)=>readJobsObject<Registry>(`${ROOT}/registry-empregando-${index.toString(16)}-v1.json`))),
+    readPublicJobsObject<Registry>(`${ROOT}/registry-v1.json`),readPublicJobsObject<Registry>(`${ROOT}/registry-jobicy-v1.json`),
+    readPublicJobsObject<Registry>(`${ROOT}/registry-wwr-v1.json`),
+    readPublicJobsObject<Record<string,SourceCheck>>(`${ROOT}/checks-v1.json`),
+    Promise.all(Array.from({length:16},(_,index)=>readPublicJobsObject<Registry>(`${ROOT}/registry-empregando-${index.toString(16)}-v1.json`))),
     import('./freeRemote.js').then(module=>module.getFreeRemoteCatalog()).catch(()=>null),
     import('./employers.js').then(module=>module.readEmployerRegistry()),
   ]);
@@ -108,7 +133,29 @@ export async function hydratePublicJob(entry:PublicJob):Promise<PublicJob>{
   return {...entry,job:await getEmpregandoDetail(entry.job)};
 }
 export async function getPublicJobs(catalog?:PublicationCatalog,now=new Date()):Promise<PublicJob[]>{
-  const data=await records(),entries=new Map(data.entries.map(entry=>[entry.job.id,entry]));
+  // Operational callers own every nested field, including tags and checks.
+  return structuredClone(projectPublicJobs(await records(),catalog,now));
+}
+/** Read-only public projection. Revalidate the records on their original TTL,
+ * and expire earlier at every clock-dependent availability transition. */
+export async function readPublicJobSnapshot(catalog?:PublicationCatalog,now=new Date()):Promise<ReadonlyArray<PublicJob>>{
+  const data=await records(),time=now.getTime(),reusable=!catalog||isFrozenCatalog(catalog);
+  const previous=reusable?(catalog?mergedSnapshots.get(catalog):publicSnapshot):undefined;
+  if(previous?.source===data&&time>=previous.from&&time<previous.until)return previous.value;
+  // Never freeze caller-owned fields or cache a mutable catalog by identity.
+  const value=projectPublicJobs(data,catalog&&!reusable?structuredClone(catalog):catalog,now);let until=time+60_000;
+  for(const entry of value){
+    const confirmed=Date.parse(entry.lastSeenAt);
+    for(const boundary of [confirmed,confirmed+48*3_600_000,Date.parse(entry.job.validThrough||'')])
+      if(Number.isFinite(boundary)&&boundary>time)until=Math.min(until,boundary);
+  }
+  const snapshot={source:data,from:time,until,value:freezeCatalog(value)};
+  readOnlySnapshots.add(snapshot.value);
+  if(catalog){if(reusable)mergedSnapshots.set(catalog,snapshot);}else publicSnapshot=snapshot;
+  return snapshot.value;
+}
+function projectPublicJobs(data:PublicationRecords,catalog:PublicationCatalog|undefined,now:Date):PublicJob[]{
+  const entries=new Map(data.entries.map(entry=>[entry.job.id,entry]));
   for(const job of catalog?.jobs||[]){const previous=entries.get(job.id),observedAt=job.fetchedAt||catalog!.fetchedAt;entries.set(job.id,rememberedJob(job,previous,observedAt));}
   return [...entries.values()].map(entry=>{
     const override=data.overrides.get(entry.job.id),check=data.checks[entry.job.id];
