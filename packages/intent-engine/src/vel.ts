@@ -539,6 +539,12 @@ export function interpretVelSegment(raw:string,resume:ResumeData,options:Natural
   if(generation)return segment(raw,'generate',generation);
   const clauses=unquoted(raw).split(';');
   if(clauses.length>1&&clauses.slice(1).some(clause=>{const head=clause.match(/^(.+?)(?:[:=]|\s+(?:é|eh|para)\s+)/iu)?.[1];return !!head&&!!fieldInHeader(head);}))return {...clarify(raw,undefined,'Não consegui separar todos os campos desse pedido. Informe os campos e os valores desejados.','unsupported'),requiresExtraction:true};
+  // "Coloque o mesmo telefone no WhatsApp" tem a forma "coloque X no campo": a extração
+  // genérica abaixo leria "o mesmo telefone" como o número e pediria DDD. Cópia vem antes.
+  if(!analysis.negated&&contactCopy(analysis.literalText)){
+    const copied=interpretNatural(analysis.literalText,resume,options);
+    if(copied)return copied.kind==='edit'?{...copied,...edit(raw,copied.target!,copied.operations)}:copied;
+  }
   const extracted=extractLocalValues(raw);
   if(extracted.length===1)return compileExtractedValue(raw,extracted[0],resume,options);
   const header=unquoted(analysis.text).split(/\s+(?:para|pra|por|como|em|é|eh)\s+|[:,=]|\s+[-–—]\s+/iu)[0];

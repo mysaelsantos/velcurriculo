@@ -70,9 +70,10 @@ try {
         await new Promise(requestAnimationFrame);
       }
       const frames = [], started = performance.now();
-      while (performance.now() - started < 600) {
+      // Pelo menos 600 ms e, sob carga, até a pílula assentar em 88 px (máximo 3 s).
+      while (performance.now() - started < 600 || (Math.abs(element.getBoundingClientRect().width - 88) > .05 && performance.now() - started < 3000)) {
         const button = element.querySelector('.vel-header-new');
-        frames.push({ width: element.getBoundingClientRect().width, plusRight: button.getBoundingClientRect().right, iconOpacity: Number(getComputedStyle(element.querySelector('.vel-header-download svg')).opacity) });
+        frames.push({ width: element.getBoundingClientRect().width, plusRight: button.getBoundingClientRect().right, iconVisible: (() => { const pill = element.getBoundingClientRect(), icon = element.querySelector('.vel-header-download').getBoundingClientRect(); return Math.max(0, Math.min(icon.right, pill.right) - Math.max(icon.left, pill.left)) / icon.width; })() });
         await new Promise(requestAnimationFrame);
       }
       return frames;
@@ -82,7 +83,8 @@ try {
     const frames = await capture;
     assert(frames.some(frame => frame.width > 44 && frame.width < 87.5), 'Circle grows gradually into a pill');
     assert(Math.abs(frames.at(-1).width - 88) < .1);
-    assert(frames.some(frame => frame.iconOpacity < 1) && frames.at(-1).iconOpacity === 1, 'Download icon appears during the expansion');
+    // O ícone não esmaece: a pílula (overflow hidden) cresce para a esquerda e o revela aos poucos.
+    assert(frames.some(frame => frame.iconVisible > 0 && frame.iconVisible < 1) && Math.abs(frames.at(-1).iconVisible - 1) < .01, 'Download icon appears during the expansion');
     assert(frames.every(frame => Math.abs(frame.plusRight - initialPlus.x - initialPlus.width) < .1), 'Plus keeps its position during the animation');
     for (const button of await header(page).getByRole('button').all()) {
       const box = await button.boundingBox();
@@ -94,7 +96,7 @@ try {
     assert(logo && logo.x + logo.width <= pill.x, 'Expanding pill does not cover the logo');
     assert.equal(await page.locator('.vel-view-toggle').count(), 1, 'Download follows preview/toggle availability');
     const toggleBox = await page.locator('.vel-view-toggle > div').boundingBox();
-    assert.equal(toggleBox.width, 232);
+    assert(Math.abs(toggleBox.width - Math.min(264, viewport.width - 24)) < .01, `Toggle width ${toggleBox.width}`);
     assert.equal(toggleBox.height, pill.height, 'View toggle matches the header buttons vertically');
     const glassSurfaces=await page.locator('.vel-header-actions, .vel-view-switch, button[aria-label="Menu"]').evaluateAll(els=>els.map(el=>{const s=getComputedStyle(el);return {blur:s.backdropFilter,background:s.backgroundImage,shadow:s.boxShadow};}));
     assert.equal(glassSurfaces.length,3);assert(glassSurfaces.every(s=>s.blur==='blur(16px) saturate(1.2)'&&s.background.includes('linear-gradient')),'Header and toggle use the same glass');

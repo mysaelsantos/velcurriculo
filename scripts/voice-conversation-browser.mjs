@@ -85,8 +85,11 @@ try {
     await page.waitForFunction(() => window.voiceCallbacks && document.querySelector('.vel-voice-call [role="status"]')?.textContent.includes('Ouvindo'));
     assert.equal(await page.getByRole('textbox', { name: 'Mensagem para a Vel' }).count(), 0, 'chamada manteve barra acessível');
     assert.equal(await composer.getAttribute('data-call-active'), 'true');
-    await page.waitForTimeout(500);
     const controls=page.getByRole('group',{name:'Controles da conversa por voz'});
+    // Amostra a opacidade a cada quadro: sob carga, um único instante fixo pode cair antes ou depois do fade.
+    const midFade=()=>page.evaluate(()=>new Promise(resolve=>{const ring=document.querySelector('.vel-call-loading-ring'),end=performance.now()+1500;const tick=()=>{const o=Number(getComputedStyle(ring).opacity);if(o>0&&o<1)return resolve(true);if(performance.now()>end)return resolve(false);requestAnimationFrame(tick);};tick();}));
+    // A pílula cresce com uma transição de ~0,5 s: espera ela assentar em vez de um tempo fixo.
+    await page.waitForFunction(()=>{const el=document.querySelector('[role="group"][aria-label="Controles da conversa por voz"]');if(!el)return false;const r=el.getBoundingClientRect();return r.width===88&&r.height===44&&!el.getAnimations({subtree:true}).some(a=>a instanceof CSSTransition);},null,{timeout:5000});
     const pillBox=await controls.boundingBox();assert.equal(pillBox.width,88);assert.equal(pillBox.height,44);
     const glass=await controls.evaluate(el=>getComputedStyle(el).backdropFilter);assert(glass.includes('blur'),'Voice controls need glass');
     const buttons=await controls.getByRole('button').evaluateAll(els=>els.map(el=>el.getBoundingClientRect().toJSON()));
@@ -97,11 +100,11 @@ try {
     assert.equal(await controls.locator('.vel-call-loading-ring rect').evaluate(el=>getComputedStyle(el).animationName),'vel-call-loading');
     const dash=await controls.locator('.vel-call-loading-ring rect').evaluate(el=>getComputedStyle(el).strokeDashoffset);await page.waitForTimeout(80);
     assert.notEqual(await controls.locator('.vel-call-loading-ring rect').evaluate(el=>getComputedStyle(el).strokeDashoffset),dash,'Contour travels around the pill');
-    const enteringOpacity=Number(await controls.locator('.vel-call-loading-ring').evaluate(el=>getComputedStyle(el).opacity));assert(enteringOpacity>0&&enteringOpacity<1,'Contour fades in');
+    assert(await midFade(),'Contour fades in');
     await page.waitForFunction(()=>getComputedStyle(document.querySelector('.vel-call-loading-ring')).opacity==='1');
     await page.evaluate(()=>window.voiceCallbacks.onText({phrases:[],tentative:'',pending:0}));
     await page.waitForFunction(()=>document.querySelector('.vel-call-pill').dataset.processing==='false');
-    await page.waitForTimeout(80);const exitingOpacity=Number(await controls.locator('.vel-call-loading-ring').evaluate(el=>getComputedStyle(el).opacity));assert(exitingOpacity>0&&exitingOpacity<1,'Contour fades out');
+    assert(await midFade(),'Contour fades out');
     assert.equal(await controls.locator('.vel-call-loading-ring rect').evaluate(el=>getComputedStyle(el).animationName),'vel-call-loading','Contour keeps moving during fade-out');
     await page.waitForFunction(()=>document.querySelector('.vel-call-pill').dataset.loadingRunning==='false');
     assert.equal(await controls.locator('.vel-call-loading-ring rect').evaluate(el=>getComputedStyle(el).animationName),'none','Invisible animation stops');

@@ -104,7 +104,9 @@ async function setup(width,reducedMotion='no-preference'){
  assert.equal(await page.getByRole('button',{name:'Salvos',exact:true}).count(),0,'Returning restores the download action');
  await tabs.getByRole('button',{name:'Currículo',exact:true}).click();await current('cv');await persistent();assert.equal(await field.inputValue(),'Mensagem que ainda não enviei');
  await page.getByRole('button',{name:width>=1200?'Anexos':'Etapas',exact:true}).click();await page.waitForFunction(()=>document.querySelector('[data-shared-dock] .vel-composer-glass')?.dataset.collapsed==='false');
+ // O cartão sobe com animação; sob carga 550 ms fixos podiam medir o puxador ainda em movimento.
  await page.waitForTimeout(550);
+ await page.evaluate(()=>new Promise(resolve=>{const handle=document.querySelector('[data-shared-dock] .vel-panel-handle');let last=null,since=performance.now();const end=since+5000;const tick=()=>{const y=handle.getBoundingClientRect().y;if(y!==last){last=y;since=performance.now();}if(performance.now()-since>300||performance.now()>end)return resolve();requestAnimationFrame(tick);};tick();}));
  const handleBox=await panel.locator('.vel-panel-handle').boundingBox();
  await page.mouse.move(handleBox.x+handleBox.width/2,handleBox.y+10);await page.mouse.down();await page.mouse.move(handleBox.x+handleBox.width/2,handleBox.y+40);
  assert.equal(await panel.getAttribute('data-dragging'),'true');

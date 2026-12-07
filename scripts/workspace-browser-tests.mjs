@@ -35,6 +35,11 @@ try{
   await message.waitFor({state:'visible'});
   const send=async()=>{
    const composer=page.locator('.vel-composer-glass');
+   // Depois de uma resposta na etapa inicial, o painel reabre ~200ms mais tarde para mostrar as
+   // opções de início. Espera o estado ficar estável por 600ms antes de decidir se recolhe.
+   for(let last=null,stableSince=Date.now(),start=Date.now();Date.now()-start<10000;await page.waitForTimeout(100)){
+    const now=await composer.getAttribute('data-collapsed');if(now!==last){last=now;stableSince=Date.now();}else if(Date.now()-stableSince>=600)break;
+   }
    if(await composer.getAttribute('data-collapsed')==='false')await composer.locator(':scope > div').first().click();
    await page.waitForFunction(()=>document.querySelector('.vel-composer-glass')?.getAttribute('data-collapsed')==='true');
    await message.fill('314159');await message.press('Enter');
@@ -72,7 +77,10 @@ try{
   await dialog.getByRole('button',{name:'Voltar às ferramentas',exact:true}).click();await diagnostics.waitFor({state:'hidden'});
   await dialog.getByRole('button',{name:/^Teste de voz /}).click();
   const voiceTest=dialog.getByRole('complementary',{name:'Teste de voz',exact:true});await voiceTest.waitFor();
-  assert.equal(await voiceTest.getByRole('combobox',{name:'Motor de transcrição'}).inputValue(),'servidor');
+  // Desde 11/10/2026 (a3a2c91) a transcrição é só pelo Groq no servidor: não há mais seletor de motor.
+  assert.match(await voiceTest.innerText(),/Transcrição pelo Groq/);
+  assert.equal(await voiceTest.getByRole('combobox').count(),0,'Voice test has a single server engine');
+  assert.equal(await voiceTest.getByRole('status').innerText(),'Microfone desligado.','Opening voice diagnostics keeps the microphone off');
   assert.equal(await page.locator('body > aside[aria-label="Teste de voz"]').count(),0,'Voice diagnostics stay inside developer card');
   assert.equal(aiCalls,0,'Opening voice diagnostics does not send audio');
   await dialog.getByRole('button',{name:'Voltar às ferramentas',exact:true}).click();await voiceTest.waitFor({state:'hidden'});

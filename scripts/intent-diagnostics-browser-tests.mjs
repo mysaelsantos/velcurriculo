@@ -51,7 +51,7 @@ try {
   assert.equal(await panel.locator('[data-processing-diagnostics]').getAttribute('open'),null);
   assert.equal(await toggle.getAttribute('aria-checked'),'true');
   await toggle.click();assert.equal(await toggle.getAttribute('aria-checked'),'false');
-  await send('Qual o preço?');await waitReply('Custa R$ 5,00, em um pagamento único por Pix. Você pode baixar essa versão do currículo em PDF, Word e PNG quantas vezes quiser.');assert.equal(requests.length,0);
+  await send('Qual o preço?');await waitReply('Custa R$ 5,00, em um pagamento único por Pix para o currículo de uma pessoa. Você pode atualizar o próprio currículo e baixar novas versões em PDF, Word e PNG sem pagar novamente. Para outra pessoa, é necessário um novo pagamento.');assert.equal(requests.length,0);
   await send('Coloque a idade como 23 anos.');
   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.personalInfo.age==='23');
   await page.waitForFunction(()=>window.__intentMeasurements?.trials.at(-1)?.visibleMs!==undefined);

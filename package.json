@@ -144,7 +144,7 @@
     "test:customizer-browser": "node scripts/customizer-browser-tests.mjs",
     "test:portal-preview": "tsx scripts/portal-preview-tests.ts",
     "test:portal-preview-browser": "node scripts/portal-preview-browser-tests.mjs",
-    "test:security:postgres": "powershell -NoProfile -File scripts/security-postgres-tests.ps1",
+    "test:security:postgres": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/security-postgres-tests.ps1",
     "audit:security:remote": "tsx scripts/security-remote-validation.ts",
     "audit:portal:routes": "tsx scripts/portal-route-audit.ts",
     "test:checkout-contract": "tsx scripts/checkout-contract-tests.ts",

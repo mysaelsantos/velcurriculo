@@ -7,6 +7,9 @@ const origin=process.env.INTENT_TEST_ORIGIN||'http://127.0.0.1:3006';
 const browser=await chromium.launch({channel:'chrome',headless:true});
 const directory='artifacts/intent-engine/browser';fs.mkdirSync(directory,{recursive:true});
 const reports=[];
+// Desde 21/10/2026 o modelo de extração (ptbr-slots-*) também tem um model_quantized.onnx e é baixado
+// depois do de intenções. Esta suíte mede só o modelo de intenções publicado no manifest.
+const intentModel=JSON.parse(fs.readFileSync('public/models/vel-intent/manifest.json','utf8')).model;
 try{
  const context=await browser.newContext({viewport:{width:1440,height:900}});
  const page=await context.newPage(),errors=[],modelRequests=[];let releaseModel;
@@ -22,7 +25,7 @@ try{
  await page.route('**/*',async route=>{
   const url=new URL(route.request().url());if(url.origin!==origin)return route.abort();
   if(url.pathname.startsWith('/api/')){if(url.pathname==='/api/enhance-text')apiCalls++;return route.fulfill({contentType:'application/json',body:'{}'});}
-  if(url.pathname.endsWith('model_quantized.onnx')){modelRequests.push(url.pathname);if(held)await new Promise(resolve=>{releaseModel=resolve;});}
+  if(url.pathname.endsWith('model_quantized.onnx')&&url.pathname.includes(`/${intentModel}/`)){modelRequests.push(url.pathname);if(held)await new Promise(resolve=>{releaseModel=resolve;});}
   return route.continue();
  });
  await mockDeveloperAccess(page);

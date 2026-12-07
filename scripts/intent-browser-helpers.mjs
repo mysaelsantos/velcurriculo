@@ -4,9 +4,17 @@ export async function collapseComposer(page){const composer=page.locator('.vel-r
 export async function openIntentPanel(page){
  const card=page.getByRole('region',{name:'Modo desenvolvedor'});
  if(!await card.isVisible()){
-   const reopen=page.getByRole('button',{name:'Modo desenvolvedor',exact:true});
-   if(await reopen.count()){await page.getByRole('button',{name:'Menu',exact:true}).click();await reopen.click();}
-   else {const chat=page.getByRole('button',{name:/^Conversa/});if(await chat.isVisible())await chat.click();await collapseComposer(page);const input=page.getByRole('textbox',{name:'Mensagem para a Vel'});await input.fill('314159');await input.press('Enter');}
+   // O menu lateral fechado é inerte (fora da árvore de acessibilidade): o item "Modo desenvolvedor"
+   // só pode ser encontrado depois de abrir o menu. Sem o item, fecha o menu e usa o código.
+   let reopened=false;
+   const menu=page.getByRole('button',{name:'Menu',exact:true});
+   if(await menu.isVisible()){
+     await menu.click();
+     const reopen=page.getByRole('button',{name:'Modo desenvolvedor',exact:true});
+     try{await reopen.waitFor({state:'visible',timeout:1500});await reopen.click();reopened=true;}
+     catch{await page.locator('.vel-drawer-backdrop').click({position:{x:5,y:5}});await page.getByRole('navigation',{name:'Menu'}).waitFor({state:'hidden'});}
+   }
+   if(!reopened){const chat=page.getByRole('button',{name:/^Conversa/});if(await chat.isVisible())await chat.click();await collapseComposer(page);const input=page.getByRole('textbox',{name:'Mensagem para a Vel'});await input.fill('314159');await input.press('Enter');}
    await card.waitFor({state:'visible'});
  }
  const panel=card.getByRole('region',{name:'Medições de interpretação'});

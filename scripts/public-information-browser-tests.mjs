@@ -128,7 +128,7 @@ try {
   await page.getByRole('button', { name: 'Voltar', exact: true }).click();
   assert.equal(await page.getByRole('checkbox').getAttribute('aria-checked'), 'false');
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('vel:draft:v1')).resume), draftBefore);
-  await page.getByPlaceholder('Cupom de desconto', { exact: true }).fill('TESTE');
+  // Desde 21/10/2026 o cupom fica numa etapa própria, coberta por vel-coupon-card-browser.mjs.
   for (const accepted of [false, true]) {
     if (accepted) await page.getByRole('checkbox').click();
     await page.getByRole('link', { name: 'Como usamos seus dados', exact: true }).click();
@@ -139,7 +139,6 @@ try {
     assert.equal(await page.locator('.vel-step-scroll').getByText('10. Crianças, adolescentes e atualizações', { exact: true }).count(), 1, 'All privacy sections are available');
     await page.getByRole('button', { name: 'Voltar ao pagamento', exact: true }).click();
     assert.equal(await page.getByRole('checkbox').getAttribute('aria-checked'), String(accepted));
-    assert.equal(await page.getByPlaceholder('Cupom de desconto', { exact: true }).inputValue(), 'TESTE');
     assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('vel:draft:v1')).resume), draftBefore);
   }
   console.log('PASS checkout: draft preserved and reading documents never changes acceptance');

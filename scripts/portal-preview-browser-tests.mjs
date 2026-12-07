@@ -8,6 +8,7 @@ try {
  let privateRequests=0;
  await page.route('**/*',route=>{
   const url=new URL(route.request().url());
+  if(/\/auth\/v1\/(authorize|token)/.test(url.pathname)||url.hostname==='accounts.google.com')privateRequests++;
   if(url.origin!==origin)return route.abort();
   if(url.pathname==='/api/portal/settings')return route.fulfill({contentType:'application/json',body:JSON.stringify({settings:[{key:'loading.enabled',value:'false'},{key:'hero.title',value:'Saved portal title'}]})});
   if(url.pathname.startsWith('/api/')){if(['/api/profile/login','/api/profile/setup-pin','/api/portal/dashboard'].includes(url.pathname))privateRequests++;return route.fulfill({contentType:'application/json',body:'{}'});}
@@ -74,10 +75,13 @@ try {
   await portal.getByText('Saved portal title',{exact:true}).waitFor();
  }
  await portal.getByRole('button',{name:'Entrar',exact:true}).first().click();
- const profileForm=portal.locator('form').first();
- await profileForm.waitFor();
- await profileForm.evaluate(form=>form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
- await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
- assert.equal(privateRequests,0,'A preview form cannot submit private authentication even if its disabled button is bypassed');
+ // Desde o login com Google, a prévia mostra o botão do Google desabilitado e a sessão fica desligada.
+ const google=portal.getByRole('button',{name:'Continuar com Google',exact:true});
+ await google.waitFor();
+ assert.equal(await google.isDisabled(),true,'Preview sign-in is disabled');
+ // O React ignora cliques em botão com a prop disabled; o contorno real chama o handler direto.
+ await google.evaluate(button=>{const key=Object.keys(button).find(name=>name.startsWith('__reactProps$'));button[key].onClick();});
+ await page.waitForTimeout(500);
+ assert.equal(privateRequests,0,'A preview cannot start private authentication even if its disabled button is bypassed');
  console.log('PASS preview hooks and actual PublicSite iframe reject invalid senders/drafts; live updates, reset and private-submit guard work');
 }finally{await browser.close();}

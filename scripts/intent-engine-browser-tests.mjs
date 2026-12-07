@@ -134,7 +134,7 @@ try {
   await send('Desfazer');await page.waitForFunction(()=>JSON.parse(localStorage.getItem('vel:draft:v1')).resume.experiences.length===2);assert.equal((await read(page)).flow.expIdx,1);
   const prior=JSON.stringify((await read(page)).resume);
   await send('Não altere minha idade');await waitMessage(page,'Nenhuma alteração foi feita.');assert.equal(JSON.stringify((await read(page)).resume),prior);assert.equal(requests.length,0);
-  await send('Quanto custa baixar em Word?');await waitMessage(page,'Custa R$ 5,00, em um pagamento único por Pix. Você pode baixar essa versão do currículo em PDF, Word e PNG quantas vezes quiser.');
+  await send('Quanto custa baixar em Word?');await waitMessage(page,'Custa R$ 5,00, em um pagamento único por Pix para o currículo de uma pessoa. Você pode atualizar o próprio currículo e baixar novas versões em PDF, Word e PNG sem pagar novamente. Para outra pessoa, é necessário um novo pagamento.');
   assert.equal(requests.length,0);assert.equal(JSON.stringify((await read(page)).resume),prior);
   await send('Como me preparo para a entrevista?');await waitMessage(page,'Prepare exemplos das suas experiências para a entrevista.');
   assert.equal(requests.at(-1).mode,'conversation');assert.equal(JSON.stringify((await read(page)).resume),prior);
@@ -178,7 +178,11 @@ try {
   }
   // Pending slots survive independent edits; an older choice cannot answer a newer request.
   const beforeDialogueCalls=requests.length;
-  await send('Adicione espanhol');await page.getByRole('button',{name:'Intermediário',exact:true}).waitFor();
+  await send('Adicione espanhol');
+  // Na tela larga a edição manual acima deixa a aba Currículo aberta: a pergunta chega pelo aviso
+  // flutuante, e as opções ficam na Conversa. Abrir pelo aviso é o caminho real da pessoa.
+  if((await read(page)).flow.view==='cv'){const toast=page.getByRole('button',{name:'Abrir conversa',exact:true});await toast.waitFor();await toast.click();}
+  await page.getByRole('button',{name:'Intermediário',exact:true}).waitFor();
   await send('Coloque a idade como 26 anos');await waitAge('26');
   await page.getByRole('button',{name:'Intermediário',exact:true}).click();
   await waitMessage(page,'Essa escolha pertence a um pedido anterior. Envie novamente.');
