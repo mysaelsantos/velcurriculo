@@ -43,6 +43,7 @@ import { curriculoDoWhatsapp } from '../server/supabase/whatsappLinks.js';
 import {enterWorkspace,exportWorkspace,shareWorkspaceResume} from '../server/security/workspaceTools.js';
 import {getJobsCatalog} from '../server/jobs/catalog.js';
 import {handleJobRoutes} from '../server/jobs/http.js';
+import {publicJobApiCache} from '../server/jobs/publicApiCache.js';
 import {readPublicJobSnapshot,hydratePublicJob} from '../server/jobs/registry.js';
 import {parseJobSearch,searchJobs,publicJobProjection} from '../server/jobs/search.js';
 import {jobUrl} from '../server/jobs/publication.js';
@@ -198,15 +199,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (route === 'jobs-feed') {
       if(req.method!=='GET')return res.status(405).json({message:'Método não permitido.'});
       const catalog=await getJobsCatalog();
-      return res.status(200).json({...searchJobs(await readPublicJobSnapshot(catalog),parseJobSearch(req.query)),source:catalog.provider,sources:catalog.sources,unavailableSources:catalog.unavailableSources,updatedAt:catalog.fetchedAt});
+      const filters=parseJobSearch(req.query);
+      const now=new Date(),snapshot=await readPublicJobSnapshot(catalog,now);
+      const result=searchJobs(snapshot,filters);
+      // Personal searches, favorites, pagination revisions and partial upstream
+      // responses keep the original no-store behavior.
+      if(!filters.q&&!filters.location&&!filters.ids&&!filters.revision&&!catalog.unavailableSources.length)
+        res.setHeader('Cache-Control',publicJobApiCache(req.headers,snapshot,now,new Date()));
+      return res.status(200).json({...result,source:catalog.provider,sources:catalog.sources,unavailableSources:catalog.unavailableSources,updatedAt:catalog.fetchedAt});
     }
     if(route==='job-detail'){
       if(req.method!=='GET')return res.status(405).json({message:'Método não permitido.'});
       const id=typeof req.query.jobId==='string'?req.query.jobId:'';
       if(!/^[a-f0-9-]{36}$/i.test(id))return res.status(404).json({message:'Vaga não encontrada.'});
-      const catalog=await getJobsCatalog().catch(()=>undefined),entry=(await readPublicJobSnapshot(catalog)).find(entry=>entry.job.id===id);
+      const catalog=await getJobsCatalog().catch(()=>undefined),now=new Date();
+      const entry=(await readPublicJobSnapshot(catalog,now)).find(entry=>entry.job.id===id);
       if(!entry)return res.status(404).json({message:'Vaga não encontrada.'});
-      const full=await hydratePublicJob(entry);return res.status(200).json({job:publicJobProjection(full.job),state:full.state});
+      const full=await hydratePublicJob(entry),job=publicJobProjection(full.job);
+      if(full.state==='open'&&catalog&&!catalog.unavailableSources.length)
+        res.setHeader('Cache-Control',publicJobApiCache(req.headers,[full],now,new Date()));
+      return res.status(200).json({job,state:full.state});
     }
     if (route === 'portal-jobs') {
       if(req.method!=='GET')return res.status(405).json({message:'Método não permitido.'});
